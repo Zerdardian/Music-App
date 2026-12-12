@@ -1,10 +1,10 @@
 # Music Player
 
-This is a music player created and assisted with Claude.AI. I, myself wanted to try Claud in its whole picture in this case. And what it is capable of as a Developer. Of course, vibecoded but I wanted a MP3 player that I can call my own and Use as my own.
+This is a music player created and assisted with Claude.AI. I, myself wanted to try Claude as AI. I wanted to see what it is capable of as a Developer. Of course, vibecoded but I wanted a MP3 player that I can call my own and Use as my own.
 
 This music player is for PC, currently only supported on Windows! It displays your downloaded Albums, Artists, you can create custom playlists and more. You can play almost all audio files without a problem (MP3, FLAC, OGG, Opus and WAV)!
 
-You are able to create your own Plugins in the plugin folder if you are missing something for yourself!. Future updates are on the way! And also mostly trying out Claude at its full potential as a rookie Developer.
+You are able to create your own Plugins in the plugin folder if you are missing something for yourself! Future updates are on the way! And also mostly trying out Claude at its full potential as a rookie Developer.
 
 For more information about Installing, look no further!
 
@@ -18,7 +18,7 @@ For more information about Installing, look no further!
 
 Add your music in **Settings › Library**. New versions show up in **Settings › Updates**.
 
-Your library, playlists and settings are kept in the `data` folder. Updates don't touch it. I cannot touch them. They stay on your pc at all times, I have no interest to them in anyway regardless!
+Your library, playlists and settings are kept in the `data` folder. Updates don't touch it. I cannot touch them. They stay on your pc at all times, I have no interest to them in any way regardless!
 
 ## Plugins
 
@@ -34,7 +34,10 @@ To make your own, see [plugins/README.md](plugins/README.md).
 ## Stream Deck
 
 If you own a streamdeck, you can also install the plugin with python. Use `python streamdeck/install.py` to install the plugin for Elgato's Stream Deck. It restarts the
-Stream Deck app as a note. It will be a future update for a plugin.
+Stream Deck app as a note.
+
+**Planned:** Installing it straight from the Stream Deck App without Python. 
+Maybe even through the app itself!
 
 What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
