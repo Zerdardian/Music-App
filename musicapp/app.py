@@ -1,0 +1,3671 @@
+"""Music player desktop app (Tkinter GUI)."""
+
+import os
+import queue
+import threading
+import datetime
+import random
+import sys
+import time
+import tkinter as tk
+import unicodedata
+from collections import defaultdict
+from tkinter import filedialog, messagebox, ttk
+
+from .ui.albums import AlbumGrid
+from .core.added import AddedDates
+from .core.favourites import Favourites
+from .core.analysis import MAX_LEVEL_SECONDS, MAX_TAIL_SECONDS, Analyzer
+from .core.listens import ListenLog
+from .core.watcher import FolderWatcher, is_there
+from . import __version__
+from .plugins import PluginManager
+from .core.themes import (ACCENTS, DEFAULT_ACCENT, DEFAULT_THEME, ROLES, THEMES, accent_from_cover,
+                          palette, set_title_bar)
+from .ui.stats import StatsPanel
+from .core.history import HEARD_SECONDS, PLAY_FRACTION, PLAY_SECONDS, PlayHistory
+from .core.jsonfile import load_json, write_json
+from .core.loudness import LoudnessStore
+from .core.recycle import to_recycle_bin
+from .core.artists import UNKNOWN as UNKNOWN_ARTIST, artist_keys, display_name, is_artist, split_names
+from .core.covers import THUMB_SIZE, CoverStore, album_key
+from .ui.dragdrop import SongDrag
+from .core.logs import DayLog, ErrorStream
+from .core.library import Loader, MetaCache
+from .control.mediakeys import MediaKeys
+from .core.player import (CROSSFADE_CHOICES, SOFT_CHOICES, SUPPORTED_EXTENSIONS, Player,
+                          output_devices, read_metadata)
+from .control.remote import RemoteServer, png_bytes
+from .control.instance import InstanceGuard
+from .control.tray import Tray
+from .ui.duplicates import DuplicatesWindow
+from .ui.settings import SettingsWindow
+from .core.storage import Storage
+from .ui.tageditor import TagEditor
+from .core.tags import TagError, write_tags
+
+# The project folder (one up from this package): data/ lives there, next to main.py.
+APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA_DIR = os.path.join(APP_DIR, "data")  # settings, library, playlists, session (see storage.py)
+PLUGINS_DIR = os.path.join(APP_DIR, "plugins")   # one folder per plugin (see plugins.py)
+# Older versions kept everything in these two files; they're converted on first start.
+STATE_FILE = os.path.join(APP_DIR, "playlist.json")
+CACHE_FILE = os.path.join(APP_DIR, "library_cache.json")
+
+# Colours: set from the theme (core/themes.py) by _set_palette; these are the
+# default dark theme with the green accent.
+BG = "#181a20"
+PANEL = "#22252d"
+FG = "#e8e8ec"
+MUTED = "#8a8f9c"
+ACCENT = "#1db954"
+TRACK_BG = "#3a3e49"
+SOFT = "#c8cad0"            # the ⚙ button
+ACCENT_ACTIVE = "#25d865"   # accent buttons under the mouse
+ON_ACCENT = "#000000"       # text on accent buttons
+
+
+def _set_palette(p):
+    globals().update({role: p[role] for role in ROLES})
+
+# Song table columns: id -> (heading, width, stretch, anchor)
+COLUMNS = {
+    "num": ("#", 44, False, "e"),
+    "title": ("Title", 240, True, "w"),
+    "artist": ("Artist", 160, True, "w"),
+    "album": ("Album", 180, True, "w"),
+    "year": ("Year", 56, False, "center"),
+    "length": ("Length", 64, False, "e"),
+    "stat": ("Plays", 120, False, "e"),   # only in Recently / Most played
+}
+SLEEP_MINUTES = (15, 30, 45, 60, 90)   # the sleep timer's choices
+SLEEP_FADE = 10       # seconds the music fades out before the sleep timer pauses it
+TAIL_LEAD = 45   # seconds before a crossfade: get the end of the song ready (decoding a
+                 # long song being measured in the background can hold it up a few seconds)
+
+# Gradual loading. Files are read on a background thread; every POLL_MS the
+# window adds the rows that are ready, at most MAX_ROWS_PER_POLL of them and
+# for at most POLL_BUDGET seconds, so it always stays responsive.
+POLL_MS = 30
+MAX_ROWS_PER_POLL = 250
+POLL_BUDGET = 0.012
+
+# Views (what the main area shows). Playlists are identified by their name
+# (a string); one album by its album key, a tuple ("album", artist, title);
+# one artist by ("artist", name in lower case).
+LIBRARY = None          # "All music"
+ALBUMS = ("albums",)    # the grid of album covers
+ARTISTS = ("artists",)  # the grid of artists
+QUEUE = ("queue",)      # "Up next": songs queued with Play next / Add to queue
+RECENT = ("recent",)    # songs heard lately, newest first
+MOST = ("most",)        # most played songs
+GRIDS = (ALBUMS, ARTISTS)
+ADDED = ("added",)      # songs added lately, newest first
+FAVOURITES = ("favourites",)
+NEVER = ("never",)      # songs never listened to
+REDISCOVER = ("rediscover",)    # played often, but not lately
+FORGOTTEN = ("forgotten",)      # favourites not heard lately
+STATS = ("stats",)              # listening stats (a page, not a list of songs)
+HISTORY_VIEWS = (RECENT, MOST)
+SMART_VIEWS = (ADDED, RECENT, MOST, NEVER, REDISCOVER, FORGOTTEN)   # the sidebar's SMART LISTS
+LIST_VIEWS = (FAVOURITES,) + SMART_VIEWS   # lists the app puts together (with an extra column)
+NAV_VIEWS = (LIBRARY, ALBUMS, ARTISTS, FAVOURITES, QUEUE, STATS)   # the sidebar's LIBRARY list, top to bottom
+FAVOURITES_NAV_INDEX = NAV_VIEWS.index(FAVOURITES)
+# Remote names for the app's own lists ("smart:favourites" etc.), so they can't clash with playlists.
+REMOTE_LISTS = {"smart:" + view[0]: view for view in LIST_VIEWS}
+STAT_HEADINGS = {ADDED: "Added", RECENT: "Last played", MOST: "Plays", FAVOURITES: "Favourited",
+                 NEVER: "Added", REDISCOVER: "Last played", FORGOTTEN: "Last played"}
+REDISCOVER_PLAYS = 3            # Rediscover: played at least this often…
+REDISCOVER_DAYS = 60            # …but not in this many days
+FORGOTTEN_DAYS = 30             # Forgotten favourites: not heard in this many days
+ADDED_LIMIT = 500   # songs in Recently added (an album at the end is shown whole)
+QUEUE_NAV_INDEX = NAV_VIEWS.index(QUEUE)
+
+
+def is_album(view):
+    return isinstance(view, tuple) and len(view) == 3 and view[0] == "album"
+
+
+def fmt_when(timestamp):
+    """When a song was last heard: "Today 14:32", "Yesterday 09:10", "Mon 20:15", "3 Dec"."""
+    if not timestamp:
+        return ""
+    then = time.localtime(timestamp)
+    days = (datetime.date.today() - datetime.date(then.tm_year, then.tm_mon, then.tm_mday)).days
+    clock = time.strftime("%H:%M", then)
+    if days <= 0:
+        return f"Today {clock}"
+    if days == 1:
+        return f"Yesterday {clock}"
+    if days < 7:
+        return f"{time.strftime('%a', then)} {clock}"
+    if then.tm_year == time.localtime().tm_year:
+        return f"{then.tm_mday} {time.strftime('%b', then)}"
+    return f"{then.tm_mday} {time.strftime('%b', then)} {then.tm_year}"
+
+
+def fmt_day(timestamp):
+    """When a song was added: "Today", "Yesterday", "Monday", "3 Dec", "3 Dec 2024"."""
+    if not timestamp:
+        return ""
+    then = time.localtime(timestamp)
+    days = (datetime.date.today() - datetime.date(then.tm_year, then.tm_mon, then.tm_mday)).days
+    if days <= 0:
+        return "Today"
+    if days == 1:
+        return "Yesterday"
+    if days < 7:
+        return time.strftime("%A", then)
+    if then.tm_year == time.localtime().tm_year:
+        return f"{then.tm_mday} {time.strftime('%b', then)}"
+    return f"{then.tm_mday} {time.strftime('%b', then)} {then.tm_year}"
+
+
+def view_to_json(view):
+    """Views as saved in the state file (tuples can't go in JSON as-is)."""
+    if view == ALBUMS:
+        return {"special": "albums"}
+    if view == ARTISTS:
+        return {"special": "artists"}
+    if view in LIST_VIEWS:
+        return {"special": view[0]}
+    if view == QUEUE:
+        return {"special": "queue"}
+    if view == STATS:
+        return {"special": "stats"}
+    if is_album(view):
+        return {"album": list(view)}
+    if is_artist(view):
+        return {"artist": view[1]}
+    return view  # None (All music) or a playlist name
+
+
+def view_from_json(value):
+    if isinstance(value, dict):
+        if value.get("special") == "albums":
+            return ALBUMS
+        if value.get("special") == "artists":
+            return ARTISTS
+        for view in LIST_VIEWS:
+            if value.get("special") == view[0]:
+                return view
+        if isinstance(value.get("artist"), str):
+            return ("artist", value["artist"])
+        if value.get("special") == "queue":
+            return QUEUE
+        if value.get("special") == "stats":
+            return STATS
+        if isinstance(value.get("album"), list) and len(value["album"]) == 3:
+            return tuple(value["album"])
+        return LIBRARY
+    return value if isinstance(value, str) else LIBRARY
+
+
+def iter_audio_files(folder):
+    """Yield audio files in a folder (and subfolders), one directory at a time."""
+    for dirpath, dirnames, files in os.walk(folder):
+        dirnames.sort()
+        for name in sorted(files):
+            if os.path.splitext(name)[1].lower() in SUPPORTED_EXTENSIONS:
+                yield os.path.join(dirpath, name)
+
+
+def is_mac_leftover(path):
+    """A Mac puts a small "._Song.mp3" next to "Song.mp3" (often in a __MACOSX folder of a zip).
+    It looks like a song, but there's no music in it."""
+    if not os.path.basename(path).startswith("._"):
+        return False
+    try:
+        with open(path, "rb") as f:
+            return f.read(4) == b"\x00\x05\x16\x07"
+    except OSError:
+        return False
+
+
+def is_inside(path, folder):
+    try:
+        return os.path.commonpath([os.path.normcase(path), os.path.normcase(folder)]) == os.path.normcase(folder)
+    except ValueError:  # different drives
+        return False
+
+
+def fmt_time(seconds):
+    seconds = int(max(0, seconds))
+    return f"{seconds // 60}:{seconds % 60:02d}"
+
+
+def normalise(text):
+    """Lower-case and without accents, so "beyonce" finds "Beyoncé"."""
+    decomposed = unicodedata.normalize("NFKD", text.casefold())
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+
+
+def plural(n, word="song"):
+    return f"{n:,} {word}{'' if n == 1 else 's'}"
+
+
+class SeekBar(tk.Canvas):
+    """A clickable/draggable progress bar."""
+
+    def __init__(self, master, on_seek, **kw):
+        super().__init__(master, height=14, bg=BG, highlightthickness=0, cursor="hand2", **kw)
+        self.on_seek = on_seek
+        self.fraction = 0.0
+        self.dragging = False
+        self.bind("<Configure>", lambda e: self.redraw())
+        self.bind("<ButtonPress-1>", self._press)
+        self.bind("<B1-Motion>", self._drag)
+        self.bind("<ButtonRelease-1>", self._release)
+
+    def _fraction_at(self, x):
+        width = max(1, self.winfo_width())
+        return max(0.0, min(1.0, x / width))
+
+    def _press(self, event):
+        self.dragging = True
+        self.set(self._fraction_at(event.x), force=True)
+
+    def _drag(self, event):
+        self.set(self._fraction_at(event.x), force=True)
+
+    def _release(self, event):
+        self.dragging = False
+        self.on_seek(self._fraction_at(event.x))
+
+    def set(self, fraction, force=False):
+        if self.dragging and not force:
+            return
+        self.fraction = fraction
+        self.redraw()
+
+    def redraw(self):
+        self.delete("all")
+        w, h = self.winfo_width(), self.winfo_height()
+        mid = h // 2
+        self.create_line(6, mid, w - 6, mid, fill=TRACK_BG, width=4, capstyle="round")
+        x = 6 + (w - 12) * self.fraction
+        self.create_line(6, mid, x, mid, fill=ACCENT, width=4, capstyle="round")
+        self.create_oval(x - 6, mid - 6, x + 6, mid + 6, fill=FG, outline="")
+
+
+def ask_name(parent, title, prompt, initial=""):
+    """Small dark dialog asking for a name. Returns the text, or None if cancelled."""
+    win = tk.Toplevel(parent, bg=BG)
+    win.title(title)
+    win.transient(parent)
+    win.resizable(False, False)
+    result = {"value": None}
+    ttk.Label(win, text=prompt, padding=(16, 14, 16, 6)).pack(anchor="w")
+    var = tk.StringVar(value=initial)
+    entry = tk.Entry(win, textvariable=var, width=36, bg=PANEL, fg=FG, insertbackground=FG,
+                     relief="flat", font=("Segoe UI", 11), highlightthickness=1,
+                     highlightbackground=TRACK_BG, highlightcolor=ACCENT)
+    entry.pack(padx=16, ipady=4, fill="x")
+    entry.select_range(0, "end")
+    entry.focus_set()
+
+    def ok(event=None):
+        if var.get().strip():
+            result["value"] = var.get().strip()
+            win.destroy()
+
+    buttons = ttk.Frame(win, padding=(16, 12, 16, 14))
+    buttons.pack(fill="x")
+    ttk.Button(buttons, text="Cancel", command=win.destroy).pack(side="right")
+    ttk.Button(buttons, text="OK", command=ok).pack(side="right", padx=6)
+    win.bind("<Return>", ok)
+    win.bind("<Escape>", lambda e: win.destroy())
+    win.update_idletasks()
+    x = parent.winfo_rootx() + (parent.winfo_width() - win.winfo_width()) // 2
+    y = parent.winfo_rooty() + (parent.winfo_height() - win.winfo_height()) // 3
+    win.geometry(f"+{max(0, x)}+{max(0, y)}")
+    win.grab_set()
+    parent.wait_window(win)
+    return result["value"]
+
+
+class MusicApp:
+    QUEUE_NAV_INDEX = QUEUE_NAV_INDEX
+    FAVOURITES_NAV_INDEX = FAVOURITES_NAV_INDEX
+    def __init__(self, root):
+        self.root = root
+        self.player = Player(schedule=root.after)
+        self.player.on_error = self._cant_play
+
+        # Library ("All music") and playlists. Playlists store file paths; a
+        # playlist shows the songs that are currently in the library.
+        self.library = []           # every song that has been added, in display order
+        self._known = set()         # same paths, for fast lookups
+        self.playlists = {}         # name -> list of paths (in playlist order)
+        self.meta = {}              # path -> tags (title, artist, album, ...)
+
+        # What's on screen: the current view and the paths shown in the table.
+        self.view = LIBRARY
+        self.rows = self.library    # for the library view this IS self.library
+        self._sorts = {}            # view -> (column, descending) of its last header click
+
+        # Playback: which list the music is playing from, and where in it.
+        self.queue_src = LIBRARY
+        self._queue_pos = 0
+
+        self.covers = CoverStore(placeholder_bg=TRACK_BG, placeholder_fg=MUTED)
+        self.track_album = {}       # path -> album key
+        self.album_rows = defaultdict(set)  # album key -> paths in the library
+        self.artist_rows = defaultdict(set)  # artist key -> paths (see core/artists.py)
+        self.track_artists = {}     # path -> its artist keys
+        self._artist_infos = {}     # artist key -> grid item (name, counts, picture), until they change
+        self._row_image = {}        # path -> image name shown on that row (current view)
+        self._highlighted = None
+        self.folders = []           # music folders, rescanned on every start
+        # Read the saved data first: converting an old save also moves the tag cache.
+        self.storage = Storage(DATA_DIR, legacy_state=STATE_FILE, legacy_cache=CACHE_FILE)
+        self._saved = self.storage.load()
+        self.cache = MetaCache(self.storage.cache_file)
+        self.covers.load_thumb_cache(self.storage.thumbs_file)
+        library_dir = os.path.dirname(self.storage.cache_file)
+        self.history = PlayHistory(os.path.join(library_dir, "history.json"))
+        self.added = AddedDates(os.path.join(library_dir, "added.json"))
+        self.favourites = Favourites(os.path.join(library_dir, "favourites.json"))
+        self.loudness = LoudnessStore(os.path.join(library_dir, "loudness.json"))
+        self.listens = ListenLog(os.path.join(library_dir, "listens.jsonl"))   # for the stats
+        self._stats_refreshed = 0.0
+        self.analyzer = Analyzer()  # helper process: loudness + the ends of songs for crossfades
+        # Songs removed from the library that sit in a music folder: the folder
+        # scan at start-up leaves them out, so removing them sticks.
+        self._excluded_file = os.path.join(library_dir, "removed.json")
+        self.excluded = set(load_json(self._excluded_file, {}).get("paths", []))
+        # Groups of songs the user said aren't duplicates of each other.
+        self._not_dupes_file = os.path.join(library_dir, "not_duplicates.json")
+        self.not_duplicates = [set(g) for g in load_json(self._not_dupes_file, {}).get("groups", [])]
+        self.duplicates_window = None
+        self.loader = Loader(self.covers, self.cache)  # reads files in the background
+        self._polling = False
+        self._scan_added = 0
+        self._unloaded_saved = []   # saved library entries not loaded yet
+        self._startup_known = None  # while the saved library loads at start-up: its songs
+        self.shuffle = tk.BooleanVar(value=False)
+        self.repeat = tk.StringVar(value="off")   # off | all | one
+        self.output_var = tk.StringVar(value="")  # selected output device ("" = default)
+        self.output_pref = None     # the device the user chose (kept even while unplugged)
+        self._notice = None         # message to show in the status area once loading is done
+        self.query = []             # search words (normalised); empty = show everything
+        self._search_job = None
+        self._search_text = {}      # path -> normalised "title artist album ..." for searching
+        self.autoplay = tk.BooleanVar(value=False)  # start playing the resumed song on launch
+        self.crossfade = tk.IntVar(value=6)         # Settings: crossfade seconds (0 = off)
+        self.crossfade_albums = tk.BooleanVar(value=False)  # also between songs of one album
+        self.levelling = tk.BooleanVar(value=True)  # Settings: volume levelling
+        self.tray_var = tk.BooleanVar(value=True)   # Settings: closing the window keeps playing in the tray
+        self.notify_var = tk.BooleanVar(value=True)  # Settings: notification when a song starts
+        self.theme_var = tk.StringVar(value=DEFAULT_THEME)     # Settings › Appearance
+        self.accent_var = tk.StringVar(value=DEFAULT_ACCENT)
+        self.watch_var = tk.BooleanVar(value=True)   # Settings › Library: add new songs right away
+        self.watcher = FolderWatcher(SUPPORTED_EXTENSIONS, iter_audio_files, lambda: set(self._known))
+        self._gone_playing = set()    # the playing song's file was deleted: dropped once it's done
+        self.cover_accent = tk.BooleanVar(value=False)         # accent from the playing song's cover
+        self._palette = palette(DEFAULT_THEME, DEFAULT_ACCENT)
+        _set_palette(self._palette)
+        self._cover_accents = {}      # album key -> accent colour from its cover (None: no clear colour)
+        self._cover_accent_key = None  # the album whose colour is in use
+        self._cover_results = queue.Queue()
+        self.tray = None            # the system tray icon, while it's on
+        self.instance_guard = None  # set by main(): another start-up asks this one to show itself
+        self._told_about_tray = False
+        # Sleep timer: None, or {"mode": "time", "end": monotonic time} / {"mode": "song"} / {"mode": "album"}
+        self.sleep = None
+        self._closed = False
+        self._listen = None         # [path, seconds heard, in Recently played yet, counted as a play, started]
+        self._last_tick = time.monotonic()
+        self._tail = None           # (path, start, pcm): end of the current song, ready to crossfade
+        self._tail_asked = None     # the song whose end was asked for
+        self._fade_next = 0.0       # crossfade: the next song fades in over this many seconds
+        self._shuffle_pick = None   # in shuffle: the song chosen to come next
+        self._level_urgent = set()  # songs about to play, being measured
+        self._level_pending = set()  # background measurements in progress
+        self._level_todo = None     # iterator over songs still to measure (False: all done)
+        self._history_lists = {}    # Recently added / played, Most played: the list as it was when opened
+        self._resume = None         # song from last time, waiting for it to load
+        self._ticks = 0
+        self.up_next = []           # songs to play before the list carries on
+        self._playing_queued = False  # the current song came from Up next
+        self._albums_job = None     # pending refresh of the album grid
+        self._grid_shown = None     # the grid (albums/artists) shown instead of the song table
+        self.media_keys = None
+        self.media_var = tk.BooleanVar(value=True)  # Settings: use keyboard media keys
+        self.remote = None          # local control server (Stream Deck plugin)
+        self.remote_var = tk.BooleanVar(value=True)  # Settings: allow Stream Deck control
+        self._unmute_volume = None  # volume to go back to after "mute"
+        self.settings_window = None  # the Settings window while it's open
+
+        root.title("Music Player")
+        root.geometry("1060x740")
+        root.minsize(820, 560)
+        root.configure(bg=BG)
+
+        self.plugins = PluginManager(self, PLUGINS_DIR, os.path.join(DATA_DIR, "plugins"),
+                                     DayLog(os.path.join(DATA_DIR, "logs", "plugins")))
+        self.plugins.on_change = self._refresh_plugin_nav
+        self._build_styles()
+        self._build_ui()
+        self._no_button_focus(root)
+        self._bind_keys()
+        self.drag = SongDrag(self, (BG, PANEL, FG, MUTED, ACCENT, TRACK_BG))  # songs -> sidebar
+        self._load_state()
+
+        # Plugins the user turned on (after everything else is ready).
+        self.plugins.discover()
+        self.plugins.start_enabled()
+        root.protocol("WM_DELETE_WINDOW", self.close_window)
+        # New windows (Settings, dialogs) get a title bar that matches the theme.
+        root.bind_class("Toplevel", "<Map>", self._on_window_map, add="+")
+        self._tick()
+
+    # ------------------------------------------------------------------ UI
+    def _build_styles(self):
+        style = ttk.Style()
+        style.theme_use("clam")
+        style.configure("TFrame", background=BG)
+        style.configure("Side.TFrame", background=PANEL)
+        style.configure("TLabel", background=BG, foreground=FG)
+        style.configure("Muted.TLabel", background=BG, foreground=MUTED)
+        style.configure("Title.TLabel", background=BG, foreground=FG, font=("Segoe UI", 15, "bold"))
+        style.configure("View.TLabel", background=BG, foreground=FG, font=("Segoe UI", 18, "bold"))
+        style.configure("SideHead.TLabel", background=PANEL, foreground=MUTED,
+                        font=("Segoe UI", 8, "bold"))
+        style.configure("TButton", background=PANEL, foreground=FG, borderwidth=0,
+                        focusthickness=0, padding=(10, 6), font=("Segoe UI", 10))
+        style.map("TButton", background=[("active", TRACK_BG)])
+        style.configure("Side.TButton", background=PANEL, foreground=MUTED, padding=(8, 4),
+                        font=("Segoe UI", 9))
+        style.map("Side.TButton", background=[("active", TRACK_BG)], foreground=[("active", FG)])
+        style.configure("Accent.TButton", background=ACCENT, foreground=ON_ACCENT,
+                        font=("Segoe UI", 10, "bold"), padding=(16, 6))
+        style.map("Accent.TButton", background=[("active", ACCENT_ACTIVE)])
+        style.configure("Gear.TButton", background=BG, foreground=SOFT, padding=(8, 0),
+                        font=("Segoe UI Symbol", 17))
+        style.map("Gear.TButton", background=[("active", PANEL)], foreground=[("active", FG)])
+        style.configure("Section.TLabel", background=BG, foreground=MUTED,
+                        font=("Segoe UI", 8, "bold"))
+        style.configure("Status.TLabel", background=PANEL, foreground=MUTED, font=("Segoe UI", 9))
+        style.configure("TCombobox", fieldbackground=PANEL, background=TRACK_BG, foreground=FG,
+                        arrowcolor=FG, bordercolor=TRACK_BG, lightcolor=PANEL, darkcolor=PANEL,
+                        padding=(6, 4))
+        style.map("TCombobox", fieldbackground=[("readonly", PANEL)], foreground=[("readonly", FG)],
+                  selectbackground=[("readonly", PANEL)], selectforeground=[("readonly", FG)],
+                  background=[("active", MUTED)])
+        # The drop-down list of a combobox is a plain Tk listbox.
+        self.root.option_add("*TCombobox*Listbox.background", PANEL)
+        self.root.option_add("*TCombobox*Listbox.foreground", FG)
+        self.root.option_add("*TCombobox*Listbox.selectBackground", TRACK_BG)
+        self.root.option_add("*TCombobox*Listbox.selectForeground", ACCENT)
+        self.root.option_add("*TCombobox*Listbox.font", ("Segoe UI", 10))
+        style.configure("Play.TButton", background=ACCENT, foreground=ON_ACCENT,
+                        font=("Segoe UI", 14, "bold"), padding=(16, 6))
+        style.map("Play.TButton", background=[("active", ACCENT_ACTIVE)])
+        style.configure("TCheckbutton", background=BG, foreground=FG)
+        style.map("TCheckbutton", background=[("active", BG)])
+        style.configure("Horizontal.TScale", background=MUTED, troughcolor=TRACK_BG,
+                        bordercolor=BG, lightcolor=MUTED, darkcolor=MUTED)
+        style.configure("Vertical.TScrollbar", background=TRACK_BG, troughcolor=PANEL,
+                        bordercolor=PANEL, lightcolor=TRACK_BG, darkcolor=TRACK_BG,
+                        arrowcolor=MUTED, gripcount=0)
+        style.map("Vertical.TScrollbar", background=[("active", MUTED)])
+        style.configure("Treeview", background=PANEL, fieldbackground=PANEL, foreground=FG,
+                        borderwidth=0, rowheight=THUMB_SIZE + 8, font=("Segoe UI", 10),
+                        indent=0)
+        # No foreground rule for selected rows: that would hide the green
+        # colour of the playing song while it's selected.
+        style.map("Treeview", background=[("selected", TRACK_BG)], foreground=[])
+        style.configure("Treeview.Heading", background=BG, foreground=MUTED, borderwidth=0,
+                        relief="flat", font=("Segoe UI", 9, "bold"), padding=(6, 4))
+        style.map("Treeview.Heading", background=[("active", PANEL)],
+                  foreground=[("active", FG)])
+        style.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
+        # Rows: just the cover image in the first column, no expand arrow.
+        style.layout("Treeview.Item", [("Treeitem.padding", {"sticky": "nswe", "children": [
+            ("Treeitem.image", {"side": "left", "sticky": ""}),
+            ("Treeitem.text", {"side": "left", "sticky": ""}),
+        ]})])
+        style.configure("Treeview.Item", padding=(8, 0, 0, 0))
+
+    def set_output(self, device, parent=None):
+        """User picked an output device in Settings > Audio output."""
+        if self.player.set_device(device):
+            self.output_pref = device
+            self._flash(f"Playing on: {device or 'System default'}")
+        else:
+            self.output_pref = None
+            messagebox.showwarning(
+                "Audio output",
+                f"Couldn't open “{device}”.\nIt may have been unplugged. "
+                "Playing on the system default instead.", parent=parent or self.root)
+        self.output_var.set(self.player.device or "")
+        self._save_state()
+
+    def _build_ui(self):
+        # Bottom area (now playing + controls) is packed first so it always
+        # keeps its height; the sidebar and song table share what's left.
+        bottom_area = ttk.Frame(self.root)
+        bottom_area.pack(side="bottom", fill="x")
+        self._build_player_area(bottom_area)
+
+        body = ttk.Frame(self.root)
+        body.pack(side="top", fill="both", expand=True)
+        self._build_sidebar(body)
+
+        main = ttk.Frame(body)
+        main.pack(side="left", fill="both", expand=True)
+
+        head = ttk.Frame(main, padding=(16, 16, 10, 0))
+        head.pack(fill="x")
+        ttk.Button(head, text="⚙", style="Gear.TButton", cursor="hand2",
+                   command=self.open_settings).pack(side="right", padx=(6, 0))
+        self.back_btn = ttk.Button(head, text="←  Albums", command=self._go_back)
+        self.view_label = ttk.Label(head, text="All music", style="View.TLabel")
+        self.view_label.pack(side="left")
+        self.view_count = ttk.Label(head, text="", style="Muted.TLabel")
+        self.view_count.pack(side="left", padx=10, pady=(8, 0))
+        ttk.Button(head, text="🔀  Play random", command=lambda: self.play_random(self.view)
+                   ).pack(side="right", pady=(4, 0))
+        self._build_search(head)
+
+        # Album grid (shown instead of the song table in the Albums view)
+        self.album_grid = AlbumGrid(main, self.covers, (PANEL, FG, MUTED, ACCENT),
+                                    on_open=self.show_view, on_play=self.play_album,
+                                    on_menu=self._on_album_right_click)
+        self.artist_grid = AlbumGrid(main, self.covers, (PANEL, FG, MUTED, ACCENT),
+                                     on_open=self.show_view, on_play=self.play_artist,
+                                     on_menu=self._on_artist_right_click, round=True)
+        self.artist_grid.empty_text = "No artists yet"
+        self.stats_panel = StatsPanel(main, self, (BG, PANEL, FG, MUTED, ACCENT, TRACK_BG))
+        self.stats_panel.hover = ACCENT_ACTIVE
+
+        # Song table
+        list_frame = tk.Frame(main, bg=PANEL)
+        list_frame.pack(fill="both", expand=True, padx=16, pady=8)
+        self.table_frame = list_frame
+        self.tree = ttk.Treeview(list_frame, columns=tuple(COLUMNS), show="tree headings",
+                                 selectmode="extended")
+        self.tree.heading("#0", text="")  # cover column
+        self.tree.column("#0", width=THUMB_SIZE + 16, minwidth=THUMB_SIZE + 16, stretch=False)
+        for col, (heading, width, stretch, anchor) in COLUMNS.items():
+            self.tree.heading(col, text=heading, anchor=anchor,
+                              command=lambda c=col: self.sort_by(c))
+            self.tree.column(col, width=width, minwidth=40, stretch=stretch, anchor=anchor)
+        self.tree.tag_configure("current", foreground=ACCENT)
+        scroll = ttk.Scrollbar(list_frame, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=scroll.set)
+        # Pack the scrollbar first so wide columns can't push it out of view.
+        scroll.pack(side="right", fill="y")
+        self.tree.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=8)
+        self.tree.bind("<Double-Button-1>", self._on_double_click)
+        self.tree.bind("<Return>", lambda e: self.play_selected())
+        self.tree.bind("<Button-3>", self._on_song_right_click)
+
+    def _build_search(self, parent):
+        box = tk.Frame(parent, bg=PANEL, highlightthickness=1, highlightbackground=TRACK_BG,
+                       highlightcolor=ACCENT)
+        box.pack(side="right", padx=(0, 10), pady=(4, 0))
+        tk.Label(box, text="🔍", bg=PANEL, fg=MUTED, font=("Segoe UI", 9)).pack(side="left", padx=(8, 2))
+        self.search_var = tk.StringVar()
+        self.search_entry = tk.Entry(box, textvariable=self.search_var, width=26, bg=PANEL, fg=FG,
+                                     insertbackground=FG, relief="flat", font=("Segoe UI", 10))
+        self.search_entry.pack(side="left", ipady=5)
+        # Grey "Search…" hint, shown while the box is empty.
+        self.search_hint = tk.Label(box, text="Search songs, artists, albums", bg=PANEL,
+                                    fg=MUTED, font=("Segoe UI", 10), cursor="xterm")
+        self.search_hint.place(in_=self.search_entry, x=1, rely=0.5, anchor="w")
+        self.search_hint.bind("<Button-1>", lambda e: self.search_entry.focus_set())
+        self.search_clear = tk.Label(box, text="✕", bg=PANEL, fg=MUTED, cursor="hand2",
+                                     font=("Segoe UI", 9))
+        self.search_clear.bind("<Button-1>", lambda e: self.clear_search())
+        self.search_var.trace_add("write", self._on_search_change)
+        self.search_entry.bind("<Escape>", lambda e: self.clear_search())
+        self.search_entry.bind("<Return>", lambda e: self._search_enter())
+        self.search_entry.bind("<Down>", lambda e: self._search_enter(play=False))
+
+    def _build_sidebar(self, parent):
+        side = ttk.Frame(parent, style="Side.TFrame", width=210)
+        side.pack(side="left", fill="y")
+        side.pack_propagate(False)
+
+        box_opts = dict(bg=PANEL, fg=FG, selectbackground=TRACK_BG, selectforeground=ACCENT,
+                        activestyle="none", borderwidth=0, highlightthickness=0,
+                        font=("Segoe UI", 10), exportselection=False)
+
+        ttk.Label(side, text="LIBRARY", style="SideHead.TLabel",
+                  padding=(16, 16, 16, 4)).pack(anchor="w")
+        self.nav_lib = tk.Listbox(side, height=len(NAV_VIEWS), **box_opts)
+        for label in ("  ♫   All music", "  ▦   Albums", "  ◉   Artists", "  ♥   Favourites", "  ☰   Up next",
+                      "  ◔   Listening stats"):
+            self.nav_lib.insert("end", label)
+        self.nav_lib.pack(fill="x", padx=8)
+        self.nav_lib.bind("<<ListboxSelect>>", self._on_library_nav)
+        self.nav_lib.bind("<Button-3>", self._on_library_right_click)
+
+        ttk.Label(side, text="SMART LISTS", style="SideHead.TLabel",
+                  padding=(16, 18, 16, 4)).pack(anchor="w")
+        self.nav_smart = tk.Listbox(side, height=len(SMART_VIEWS), **box_opts)
+        for label in ("  ✚   Recently added", "  ◷   Recently played", "  ★   Most played",
+                      "  ○   Never played", "  ↺   Rediscover", "  ♡   Forgotten favourites"):
+            self.nav_smart.insert("end", label)
+        self.nav_smart.pack(fill="x", padx=8)
+        self.nav_smart.bind("<<ListboxSelect>>", self._on_smart_nav)
+        self.nav_smart.bind("<Button-3>", self._on_smart_right_click)
+
+        # PLUGINS: items added by plugins (only shown when there are any).
+        self.plugin_head = ttk.Label(side, text="PLUGINS", style="SideHead.TLabel",
+                                     padding=(16, 18, 16, 4))
+        self.nav_plugins = tk.Listbox(side, height=1, **box_opts)
+        self.nav_plugins.bind("<<ListboxSelect>>", self._on_plugin_nav)
+        self._plugin_nav_items = []
+
+        head = ttk.Frame(side, style="Side.TFrame", padding=(16, 18, 8, 4))
+        head.pack(fill="x")
+        self._playlists_head = head
+        ttk.Label(head, text="PLAYLISTS", style="SideHead.TLabel").pack(side="left")
+        self.new_pl_btn = ttk.Button(head, text="＋ New", style="Side.TButton",
+                                     command=self.new_playlist)
+        self.new_pl_btn.pack(side="right")
+
+        # Status messages (scanning progress, "Added to …") at the bottom of the sidebar.
+        self.status_label = ttk.Label(side, text="", style="Status.TLabel", wraplength=180,
+                                      justify="left", padding=(16, 4, 12, 12))
+        self.status_label.pack(side="bottom", fill="x")
+
+        self.nav_pl = tk.Listbox(side, **box_opts)
+        self.nav_pl.pack(fill="both", expand=True, padx=8, pady=(0, 8))
+        self.nav_pl.bind("<<ListboxSelect>>", self._on_playlist_select)
+        self.nav_pl.bind("<Double-Button-1>", lambda e: self._play_playlist_at(e.y))
+        self.nav_pl.bind("<Button-3>", self._on_playlist_right_click)
+        self.nav_hint = ttk.Label(side, text="No playlists yet.\nDrag songs here, or\n"
+                                  "right-click a song\n→ Add to playlist", style="SideHead.TLabel",
+                                  padding=(16, 0, 16, 12), font=("Segoe UI", 9), justify="left")
+
+    def _build_player_area(self, parent):
+        # Now playing
+        info = ttk.Frame(parent, padding=(16, 6, 16, 0))
+        info.pack(fill="x")
+        self.cover_label = tk.Label(info, image=self.covers.placeholder_large, bg=BG, bd=0)
+        self.cover_label.pack(side="left", padx=(0, 14))
+        text = ttk.Frame(info)
+        text.pack(side="left", fill="x", expand=True)
+        title_row = ttk.Frame(text)
+        title_row.pack(anchor="w", fill="x")
+        self.title_label = ttk.Label(title_row, text="Nothing playing", style="Title.TLabel")
+        self.title_label.pack(side="left")
+        # ♡ / ♥: the playing song in or out of Favourites (shown while a song is loaded).
+        self.heart = tk.Label(title_row, text="♡", bg=BG, fg=MUTED, cursor="hand2",
+                              font=("Segoe UI Symbol", 16))
+        self.heart.bind("<Button-1>", lambda e: self.toggle_favourite(
+            [self.player.current] if self.player.current else []))
+        self.sub_label = ttk.Label(text, text="Add music in Settings (⚙) to get started", style="Muted.TLabel")
+        self.sub_label.pack(anchor="w")
+        self.from_label = ttk.Label(text, text="", style="Muted.TLabel")
+        self.from_label.pack(anchor="w")
+
+        # Seek bar + times
+        seek = ttk.Frame(parent, padding=(16, 8, 16, 0))
+        seek.pack(fill="x")
+        self.seekbar = SeekBar(seek, on_seek=self.seek_fraction)
+        self.seekbar.pack(fill="x")
+        times = ttk.Frame(seek)
+        times.pack(fill="x")
+        self.pos_label = ttk.Label(times, text="0:00", style="Muted.TLabel")
+        self.pos_label.pack(side="left")
+        self.len_label = ttk.Label(times, text="0:00", style="Muted.TLabel")
+        self.len_label.pack(side="right")
+
+        # Controls
+        controls = ttk.Frame(parent, padding=(16, 6, 16, 16))
+        controls.pack(fill="x")
+        center = ttk.Frame(controls)
+        center.pack()
+        ttk.Button(center, text="⏮", width=3, command=self.previous).pack(side="left", padx=4)
+        self.play_btn = ttk.Button(center, text="▶", width=3, style="Play.TButton",
+                                   command=self.play_pause)
+        self.play_btn.pack(side="left", padx=4)
+        next_btn = ttk.Button(center, text="⏭", width=3, command=self.next)
+        next_btn.pack(side="left", padx=4)
+        next_btn.bind("<Button-3>", self._on_next_right_click)
+        ttk.Button(center, text="⏹", width=3, command=self.stop).pack(side="left", padx=4)
+
+        bottom = ttk.Frame(controls)
+        bottom.pack(fill="x", pady=(10, 0))
+        ttk.Checkbutton(bottom, text="Shuffle", variable=self.shuffle).pack(side="left")
+        self.repeat_btn = ttk.Button(bottom, text="Repeat: off", command=self.cycle_repeat)
+        self.repeat_btn.pack(side="left", padx=10)
+        self.sleep_btn = ttk.Button(bottom, text="Sleep: off", command=self._sleep_menu)
+        self.sleep_btn.pack(side="left")
+
+        self.volume_var = tk.DoubleVar(value=self.player.volume * 100)
+        ttk.Scale(bottom, from_=0, to=100, variable=self.volume_var, length=140,
+                  command=lambda v: setattr(self.player, "volume", float(v) / 100)).pack(side="right")
+        ttk.Label(bottom, text="🔊", style="Muted.TLabel").pack(side="right", padx=(0, 6))
+
+    def _bind_keys(self):
+        r = self.root
+
+        def key(action):
+            # Ignore player shortcuts while typing (search box, playlist names),
+            # so Space types a space and the arrow keys move the cursor.
+            return lambda e: None if isinstance(e.widget, tk.Entry) else action()
+
+        r.bind("<space>", key(self.play_pause))
+        r.bind("<Right>", key(lambda: self.seek_relative(5)))
+        r.bind("<Left>", key(lambda: self.seek_relative(-5)))
+        r.bind("<Control-Right>", key(self.next))
+        r.bind("<Control-Left>", key(self.previous))
+        r.bind("<Control-Shift-Right>", key(self.next_album))
+        r.bind("<Control-Up>", lambda e: self.change_volume(5))
+        r.bind("<Control-Down>", lambda e: self.change_volume(-5))
+        r.bind("<Control-o>", lambda e: self.add_files())
+        r.bind("<Control-comma>", lambda e: self.open_settings())
+        r.bind("<Control-i>", lambda e: self.edit_selected())
+        r.bind("<Control-l>", lambda e: self.toggle_favourite())
+        r.bind("<Control-f>", lambda e: self.focus_search())
+        self.tree.bind("<Delete>", lambda e: self.remove_selected())
+
+    def _no_button_focus(self, widget):
+        """Clicked buttons keep the keyboard focus, and Space then presses them again
+        (reopening Settings, toggling Shuffle…) besides playing/pausing. In the main
+        window Space should only play/pause, so its buttons don't take the focus."""
+        for child in widget.winfo_children():
+            if isinstance(child, (ttk.Button, ttk.Checkbutton, ttk.Radiobutton)):
+                child.configure(takefocus=False)
+            elif not isinstance(child, tk.Toplevel):
+                self._no_button_focus(child)
+
+    def _flash(self, text, ms=4000):
+        """Show a short message in the status area (unless a scan is reporting)."""
+        self.status_label.configure(text=text)
+        self.root.after(ms, lambda: self.scanning or self.status_label.cget("text") != text
+                        or self.status_label.configure(text=""))
+
+    # -------------------------------------------------------------- search
+    def focus_search(self):
+        self.search_entry.focus_set()
+        self.search_entry.select_range(0, "end")
+
+    def clear_search(self):
+        self.search_var.set("")
+        self._apply_search()
+        self.tree.focus_set()
+
+    def _on_search_change(self, *args):
+        has_text = bool(self.search_var.get())
+        if has_text:
+            self.search_hint.place_forget()
+            self.search_clear.pack(side="left", padx=(2, 8))
+        else:
+            self.search_hint.place(in_=self.search_entry, x=1, rely=0.5, anchor="w")
+            self.search_clear.pack_forget()
+        # Wait until typing pauses briefly, so big libraries don't redraw on every key.
+        if self._search_job is not None:
+            self.root.after_cancel(self._search_job)
+        self._search_job = self.root.after(150, self._apply_search)
+
+    def _apply_search(self):
+        self._search_job = None
+        query = normalise(self.search_var.get()).split()
+        if query == self.query:
+            return
+        self.query = query
+        self._rebuild_rows()
+        self.tree.yview_moveto(0)
+
+    def _search_enter(self, play=True):
+        """Enter in the search box plays the first result; Down moves into the list."""
+        if self._search_job is not None:  # apply a search that's still waiting
+            self.root.after_cancel(self._search_job)
+            self._apply_search()
+        if not self.rows:
+            return
+        first = self.rows[0]
+        self.tree.selection_set(first)
+        self.tree.focus(first)
+        self.tree.see(first)
+        self.tree.focus_set()
+        if play:
+            self._play_from_view(first)
+
+    def _matches(self, path):
+        text = self._search_text.get(path)
+        if text is None:
+            m = self.meta[path]
+            text = normalise(" ".join(str(m[k]) for k in
+                                      ("title", "artist", "albumartist", "album", "year", "genre")))
+            self._search_text[path] = text
+        return all(word in text for word in self.query)
+
+    def _visible_paths(self, view):
+        """Songs of a view that match the search (all of them when not searching)."""
+        paths = self._view_paths(view)
+        if not self.query:
+            return paths
+        return [p for p in paths if self._matches(p)]
+
+    # --------------------------------------------------------------- views
+    def _valid_view(self, view):
+        if view is LIBRARY or view in GRIDS or view in (QUEUE, STATS) or view in LIST_VIEWS:
+            return True
+        if is_album(view):
+            return view in self.album_rows
+        if is_artist(view):
+            return view in self.artist_rows
+        return isinstance(view, str) and view in self.playlists
+
+    def _view_name(self, view):
+        if view is LIBRARY:
+            return "All music"
+        if view == ALBUMS:
+            return "Albums"
+        if view == ARTISTS:
+            return "Artists"
+        if view == ADDED:
+            return "Recently added"
+        if view == FAVOURITES:
+            return "Favourites"
+        if view == NEVER:
+            return "Never played"
+        if view == REDISCOVER:
+            return "Rediscover"
+        if view == FORGOTTEN:
+            return "Forgotten favourites"
+        if view == RECENT:
+            return "Recently played"
+        if view == MOST:
+            return "Most played"
+        if view == QUEUE:
+            return "Up next"
+        if view == STATS:
+            return "Listening stats"
+        if is_album(view):
+            return self._album_info(view)["title"]
+        if is_artist(view):
+            return self._artist_name(view)
+        return view
+
+    def show_view(self, view):
+        """Show All music, Albums, one album, Up next or a playlist."""
+        if not self._valid_view(view):
+            view = LIBRARY
+        if view != self.view and (self.query or self.search_var.get()):
+            # A new list starts unfiltered.
+            self.search_var.set("")
+            self.query = []
+        self.view = view
+        if view in LIST_VIEWS and view != self.queue_src:
+            # Opening the list shows it as it is now. (Not while playing from it:
+            # then it keeps the order the music is going through.)
+            self._history_lists.pop(view, None)
+        self._select_nav()
+        self._rebuild_rows()
+        self.tree.yview_moveto(0)
+        if view in GRIDS or view == STATS:
+            self._grid_for(view).scroll_to_top()
+
+    def _select_nav(self):
+        self.nav_lib.selection_clear(0, "end")
+        self.nav_smart.selection_clear(0, "end")
+        self.nav_pl.selection_clear(0, "end")
+        if self.view in SMART_VIEWS:
+            self.nav_smart.selection_set(SMART_VIEWS.index(self.view))
+        elif self.view in NAV_VIEWS:
+            self.nav_lib.selection_set(NAV_VIEWS.index(self.view))
+        elif is_album(self.view):
+            self.nav_lib.selection_set(NAV_VIEWS.index(ALBUMS))
+        elif is_artist(self.view):
+            self.nav_lib.selection_set(NAV_VIEWS.index(ARTISTS))
+        else:
+            names = list(self.playlists)
+            if self.view in names:
+                i = names.index(self.view)
+                self.nav_pl.selection_set(i)
+                self.nav_pl.see(i)
+
+    def _on_library_nav(self, event):
+        sel = self.nav_lib.curselection()
+        if sel:
+            self.show_view(NAV_VIEWS[sel[0]])
+
+    def _on_smart_nav(self, event):
+        sel = self.nav_smart.curselection()
+        if sel:
+            self.show_view(SMART_VIEWS[sel[0]])
+
+    def _view_paths(self, view):
+        """Songs of a view that are loaded and can be shown/played."""
+        if view is LIBRARY:
+            return self.library
+        if view in GRIDS or view == STATS:
+            return []
+        if view == QUEUE:
+            return [p for p in self.up_next if p in self.meta]
+        if is_album(view):
+            return self._album_tracks(view)
+        if is_artist(view):
+            return self._artist_tracks(view)
+        if view in LIST_VIEWS:
+            return self._history_list(view)
+        return [p for p in self.playlists.get(view, []) if p in self.meta]
+
+    def _rebuild_rows(self):
+        """Fill the table (or the album / artist grid) with the current view."""
+        grid = self._grid_for(self.view)
+        if grid is not self._grid_shown:
+            (self._grid_shown or self.table_frame).pack_forget()
+            self._grid_shown = grid
+            (grid or self.table_frame).pack(fill="both", expand=True, padx=16, pady=8)
+        shown = tuple(c for c in COLUMNS if c != "stat" or self.view in LIST_VIEWS)
+        if shown != tuple(self.tree.cget("displaycolumns")):
+            self.tree.configure(displaycolumns=shown)
+            # Once the table is laid out (it may have just replaced a grid).
+            self.root.after_idle(self._fit_columns, shown)
+        if self._albums_job is not None:
+            self.root.after_cancel(self._albums_job)
+            self._albums_job = None
+
+        self.tree.delete(*self.tree.get_children())
+        self._row_image.clear()
+        self._highlighted = None
+        self.rows = self._visible_paths(self.view)
+        for path in self.rows:
+            self.tree.insert("", "end", iid=path, values=self._row_values(path))
+        self._refresh_cover_images()
+        if grid is not None:
+            self._refresh_grid()
+        self._update_view_header()
+        self._refresh_highlight()
+        column, desc = self._sorts.get(self.view, (None, False))
+        self._show_sort_arrow(column, desc)
+
+    def _update_view_header(self):
+        view = self.view
+        if view == STATS:
+            self.back_btn.pack_forget()
+            self.view_label.configure(text="Listening stats")
+            self.view_count.configure(text="")
+            return
+        if is_album(view) or is_artist(view):
+            self.back_btn.configure(text="←  Albums" if is_album(view) else "←  Artists")
+            self.back_btn.pack(side="left", padx=(0, 14), pady=(4, 0), before=self.view_label)
+        else:
+            self.back_btn.pack_forget()
+
+        if view in GRIDS:
+            word = "album" if view == ALBUMS else "artist"
+            total = len(self._all_albums()) if view == ALBUMS else len(self.artist_rows)
+            shown = len(self._grid_for(view).albums)
+            count = (f"{shown:,} of {plural(total, word)}" if shown else
+                     f"No matches in {plural(total, word)}") if self.query else plural(total, word)
+            self.view_label.configure(text=self._view_name(view))
+            self.view_count.configure(text=count)
+            return
+
+        total = len(self._view_paths(view)) if self.query else len(self.rows)
+        if self.query:
+            count = f"No matches in {plural(total)}" if not self.rows else \
+                f"{len(self.rows):,} of {plural(total)}"
+        else:
+            count = plural(total)
+        if view is LIBRARY:
+            self.view_count.configure(text=count)
+        elif view == QUEUE:
+            self.view_count.configure(text=f"{count} · plays before the list carries on"
+                                      if total else "Right-click a song → Play next / Add to queue")
+        elif is_album(view):
+            info = self._album_info(view)
+            extra = " · ".join(x for x in (info["artist"], info["year"]) if x)
+            self.view_count.configure(text=f"Album · {extra} · {count}" if extra else f"Album · {count}")
+        elif is_artist(view):
+            albums = len({self.track_album[p] for p in self.artist_rows.get(view, ())
+                          if is_album(self.track_album.get(p))})
+            self.view_count.configure(text=f"Artist · {plural(albums, 'album')} · {count}")
+        elif view == ADDED:
+            self.view_count.configure(text=f"{count} · newest first" if total else
+                                      "Songs you add to your music folders show up here")
+        elif view == FAVOURITES:
+            self.view_count.configure(text=count if total else
+                                      "Click ♡ next to the playing song, or right-click songs → Add to Favourites")
+        elif view == NEVER:
+            self.view_count.configure(text=f"{count} you haven't listened to yet · newest first" if total
+                                      else "You've listened to every song")
+        elif view == REDISCOVER:
+            self.view_count.configure(text=f"{count} · played {REDISCOVER_PLAYS}+ times, but not in "
+                                      f"{REDISCOVER_DAYS} days" if total else
+                                      f"Songs you played {REDISCOVER_PLAYS}+ times but not in {REDISCOVER_DAYS} "
+                                      "days show up here")
+        elif view == FORGOTTEN:
+            self.view_count.configure(text=f"{count} · not heard in {FORGOTTEN_DAYS} days" if total else
+                                      f"Favourites you haven't heard in {FORGOTTEN_DAYS} days show up here")
+        elif view in HISTORY_VIEWS:
+            empty = ("Songs you listen to show up here" if view == RECENT
+                     else "Songs you play most show up here, once you've heard at least half of them")
+            self.view_count.configure(text=count if total else empty)
+        else:
+            self.view_count.configure(text=f"Playlist · {count}")
+        self.view_label.configure(text=self._view_name(view))
+
+    # -------------------------------------------------------------- albums
+    def _album_tracks(self, key):
+        """An album's songs in disc/track order."""
+        def order(p):
+            m = self.meta[p]
+            return (m["discnumber"], m["tracknumber"] or 999, m["title"].casefold())
+        return sorted((p for p in self.album_rows.get(key, ()) if p in self.meta), key=order)
+
+    def _album_info(self, key):
+        tracks = [p for p in self.album_rows.get(key, ()) if p in self.meta]
+        if not tracks:
+            return {"key": key, "title": key[2], "artist": key[1], "year": "", "count": 0}
+        metas = [self.meta[p] for p in tracks]
+        first = metas[0]
+        artist = first["albumartist"]
+        if not artist:
+            artists = {m["artist"] for m in metas if m["artist"]}
+            artist = artists.pop() if len(artists) == 1 else ("Various artists" if artists else "")
+        years = sorted(m["year"] for m in metas if m["year"])
+        return {"key": key, "title": first["album"], "artist": artist,
+                "year": years[0] if years else "", "count": len(tracks)}
+
+    def _all_albums(self):
+        return [k for k in self.album_rows if is_album(k)]
+
+    def _refresh_album_grid(self):
+        """Rebuild the album grid: sorted by artist, then year, then title; filtered by search."""
+        self._albums_job = None
+        albums = [self._album_info(k) for k in self._all_albums()]
+        if self.query:
+            albums = [a for a in albums
+                      if all(w in normalise(f"{a['title']} {a['artist']} {a['year']}") for w in self.query)]
+        albums.sort(key=lambda a: (a["artist"].casefold(), a["year"] or "9999", a["title"].casefold()))
+        self.album_grid.empty_text = ("No albums match your search" if self.query else
+                                      "No albums yet. Albums appear here once songs with album tags are added.")
+        self.album_grid.set_albums(albums)
+        self._update_view_header()
+
+    def _schedule_album_refresh(self):
+        # While a folder is loading, redraw the grid at most twice a second.
+        if self.view in GRIDS and self._albums_job is None:
+            self._albums_job = self.root.after(500, self._refresh_grid)
+
+    def _grid_for(self, view):
+        return {ALBUMS: self.album_grid, ARTISTS: self.artist_grid, STATS: self.stats_panel}.get(view)
+
+    def _refresh_grid(self):
+        if self.view == STATS:
+            self._refresh_stats()
+        elif self.view == ARTISTS:
+            self._refresh_artist_grid()
+        else:
+            self._refresh_album_grid()
+
+    def _go_back(self):
+        self.show_view(ARTISTS if is_artist(self.view) else ALBUMS)
+
+    def play_album(self, key, shuffle=False):
+        tracks = self._album_tracks(key)
+        if tracks:
+            self.play_path(random.choice(tracks) if shuffle else tracks[0], key)
+
+    def _on_album_right_click(self, key, event):
+        tracks = self._album_tracks(key)
+        menu = tk.Menu(self.root, tearoff=False)
+        menu.add_command(label="Play", command=lambda: self.play_album(key))
+        menu.add_command(label="Open", command=lambda: self.show_view(key))
+        menu.add_separator()
+        menu.add_command(label="Play next", command=lambda: self.play_next(tracks))
+        menu.add_command(label="Add to queue", command=lambda: self.add_to_queue(tracks))
+        menu.add_cascade(label="Add album to playlist", menu=self._playlist_submenu(menu, tracks))
+        artists = [("artist", n) for n in split_names(key[1])]
+        artists = [a for a in dict.fromkeys(artists) if a in self.artist_rows]
+        if artists:
+            menu.add_separator()
+        for artist in artists:
+            menu.add_command(label=f"Go to artist “{self._artist_name(artist)}”",
+                             command=lambda a=artist: self.show_view(a))
+        menu.tk_popup(event.x_root, event.y_root)
+
+    # ------------------------------------------------------------- artists
+    def _add_artist(self, path, meta):
+        keys = artist_keys(meta)
+        self.track_artists[path] = keys
+        for key in keys:
+            self.artist_rows[key].add(path)
+            self._artist_infos.pop(key, None)
+
+    def _drop_artist(self, path):
+        for key in self.track_artists.pop(path, ()):
+            self._artist_infos.pop(key, None)
+            rows = self.artist_rows.get(key)
+            if rows is not None:
+                rows.discard(path)
+                if not rows:
+                    del self.artist_rows[key]
+
+    def _artist_tracks(self, key):
+        """An artist's songs: album by album (oldest first), each in track order;
+        songs without an album at the end."""
+        def order(p):
+            m = self.meta[p]
+            return (not m["album"], m["year"] or "9999", m["album"].casefold(),
+                    m["discnumber"], m["tracknumber"] or 999, m["title"].casefold())
+        return sorted((p for p in self.artist_rows.get(key, ()) if p in self.meta), key=order)
+
+    def _artist_name(self, key):
+        return display_name(key, (self.meta[p] for p in self.artist_rows.get(key, ()) if p in self.meta))
+
+    def _artist_info(self, key):
+        info = self._artist_infos.get(key)
+        if info is None:
+            info = self._artist_infos[key] = self._make_artist_info(key)
+            info["search"] = normalise(info["title"])
+        # Picture: the cover of the album they have the most songs on. Chosen
+        # each time, since album pictures can turn up after this was made.
+        info["cover"] = next((a for a in info["albums"] if self.covers.has_cover(a)), None)
+        return info
+
+    def _make_artist_info(self, key):
+        paths = [p for p in self.artist_rows.get(key, ()) if p in self.meta]
+        album_counts = defaultdict(int)
+        for p in paths:
+            album = self.track_album.get(p)
+            if is_album(album):
+                album_counts[album] += 1
+        albums = len(album_counts)
+        subtitle = f"{plural(albums, 'album')} · {plural(len(paths))}" if albums else plural(len(paths))
+        return {"key": key, "title": display_name(key, (self.meta[p] for p in paths)),
+                "subtitle": subtitle, "count": len(paths),
+                "albums": sorted(album_counts, key=album_counts.get, reverse=True)}
+
+    def _refresh_artist_grid(self):
+        """Rebuild the artist grid: alphabetical (Unknown artist last); filtered by search."""
+        self._albums_job = None
+        artists = [self._artist_info(k) for k in self.artist_rows]
+        if self.query:
+            artists = [a for a in artists if all(w in a["search"] for w in self.query)]
+        artists.sort(key=lambda a: (a["key"] == UNKNOWN_ARTIST, a["search"]))
+        self.artist_grid.empty_text = ("No artists match your search" if self.query else
+                                       "No artists yet. Artists appear here once songs are added.")
+        self.artist_grid.set_albums(artists)
+        self._update_view_header()
+
+    def play_artist(self, key, shuffle=False):
+        tracks = self._artist_tracks(key)
+        if tracks:
+            self.play_path(random.choice(tracks) if shuffle else tracks[0], key)
+
+    def _on_artist_right_click(self, key, event):
+        tracks = self._artist_tracks(key)
+        menu = tk.Menu(self.root, tearoff=False)
+        menu.add_command(label="Play", command=lambda: self.play_artist(key))
+        menu.add_command(label="Shuffle", command=lambda: self.play_artist(key, shuffle=True))
+        menu.add_command(label="Open", command=lambda: self.show_view(key))
+        menu.add_separator()
+        menu.add_command(label="Play next", command=lambda: self.play_next(tracks))
+        menu.add_command(label="Add to queue", command=lambda: self.add_to_queue(tracks))
+        menu.add_cascade(label=f"Add {plural(len(tracks))} to playlist",
+                         menu=self._playlist_submenu(menu, tracks))
+        menu.tk_popup(event.x_root, event.y_root)
+
+    # --------------------------------------------------------------- queue
+    def play_next(self, songs):
+        """Put songs at the front of Up next (in the given order)."""
+        songs = [p for p in songs if p != self.player.current]
+        moving = set(songs)
+        self.up_next[:] = songs + [p for p in self.up_next if p not in moving]
+        self._queue_changed(f"Playing next: {plural(len(songs))}" if len(songs) != 1
+                            else f"Playing next: {self.meta[songs[0]]['title']}")
+
+    def add_to_queue(self, songs):
+        present = set(self.up_next)
+        new = [p for p in songs if p not in present]
+        self.up_next.extend(new)
+        self._queue_changed(f"Added {plural(len(new))} to Up next" if new else "Already in Up next")
+
+    def _update_queue_nav(self):
+        """Show how many songs are waiting in Up next, in the sidebar."""
+        count = len([p for p in self.up_next if p in self.meta])
+        self.nav_lib.delete(QUEUE_NAV_INDEX)
+        self.nav_lib.insert(QUEUE_NAV_INDEX, f"  ☰   Up next ({count})" if count else "  ☰   Up next")
+        self._select_nav()
+
+    def _queue_changed(self, message=None):
+        self._update_queue_nav()
+        if self.view == QUEUE:
+            self._rebuild_rows()
+        if message:
+            self._flash(message)
+        self._save_state()
+
+    def _take_from_queue(self):
+        """Remove and return the next playable song in Up next, or None."""
+        while self.up_next:
+            path = self.up_next.pop(0)
+            if path in self.meta:
+                return path
+        return None
+
+    def _refresh_playlist_nav(self):
+        self.nav_pl.delete(0, "end")
+        for name in self.playlists:
+            self.nav_pl.insert("end", f"  ♪   {name}")
+        if self.playlists:
+            self.nav_hint.pack_forget()
+        else:
+            self.nav_hint.pack(anchor="w", before=self.nav_pl)
+        self._select_nav()
+
+    def _on_playlist_select(self, event):
+        sel = self.nav_pl.curselection()
+        if sel:
+            self.show_view(list(self.playlists)[sel[0]])
+
+    # ----------------------------------------------------------- playlists
+    def new_playlist(self, songs=None):
+        """Ask for a name and create a playlist (optionally with some songs)."""
+        name = self._ask_unique_name("New playlist", "Name of the new playlist:",
+                                     f"Playlist {len(self.playlists) + 1}")
+        if name is None:
+            return None
+        self.playlists[name] = []
+        self._refresh_playlist_nav()
+        if songs:
+            self.add_to_playlist(name, songs)
+        else:
+            self.show_view(name)
+        self._save_state()
+        return name
+
+    def _ask_unique_name(self, title, prompt, initial, current=None):
+        while True:
+            name = ask_name(self.root, title, prompt, initial)
+            if name is None or name == current or name not in self.playlists:
+                return name
+            messagebox.showinfo(title, f"There's already a playlist called “{name}”.")
+            initial = name
+
+    def add_to_playlist(self, name, songs):
+        tracks = self.playlists[name]
+        present = set(tracks)
+        new = [p for p in songs if p not in present]
+        tracks.extend(new)
+        if new:
+            self._flash(f"Added {plural(len(new))} to “{name}”")
+        else:
+            self._flash(f"Already in “{name}”")
+        if self.view == name:
+            self._rebuild_rows()
+        self._save_state()
+
+    def rename_playlist(self, name):
+        new = self._ask_unique_name("Rename playlist", "New name:", name, current=name)
+        if not new or new == name:
+            return
+        self.playlists = {(new if k == name else k): v for k, v in self.playlists.items()}
+        if self.view == name:
+            self.view = new
+            self._update_view_header()
+        if self.queue_src == name:
+            self.queue_src = new
+            self._update_now_playing()
+        self._sorts[new] = self._sorts.pop(name, (None, False))
+        self._refresh_playlist_nav()
+        self._save_state()
+
+    def delete_playlist(self, name):
+        if not messagebox.askyesno("Delete playlist",
+                                   f"Delete the playlist “{name}”?\n\n"
+                                   "The songs stay in All music."):
+            return
+        del self.playlists[name]
+        self._sorts.pop(name, None)
+        if self.queue_src == name:  # keep playing, carry on from the library
+            self.queue_src = LIBRARY
+            self._update_now_playing()
+        self._refresh_playlist_nav()
+        if self.view == name:
+            self.show_view(LIBRARY)
+        self._save_state()
+
+    def play_playlist(self, name):
+        songs = self._view_paths(name)
+        if not songs:
+            self._flash(f"“{name}” is empty")
+            return
+        start = random.choice(songs) if self.shuffle.get() else songs[0]
+        self.play_path(start, name)
+
+    def play_random(self, view):
+        """Play a random song from a list (in the Albums grid: a random album).
+        Next/previous then carry on inside that list."""
+        if view == STATS:
+            view = LIBRARY
+        if view == ALBUMS:
+            albums = [a["key"] for a in self.album_grid.albums] or self._all_albums()
+            if albums:
+                self.play_album(random.choice(albums))
+            else:
+                self._flash("No albums yet")
+            return
+        if view == ARTISTS:
+            artists = [a["key"] for a in self.artist_grid.albums] or list(self.artist_rows)
+            if artists:
+                self.play_artist(random.choice(artists), shuffle=True)
+            else:
+                self._flash("No artists yet")
+            return
+        songs = self._view_paths(view)
+        if not songs:
+            self._flash("Nothing to play here yet" if view is LIBRARY
+                        else f"“{self._view_name(view)}” is empty")
+            return
+        choices = [p for p in songs if p != self.player.current] or songs
+        if view == QUEUE:
+            if self.view != QUEUE:
+                self.show_view(QUEUE)
+            self._play_from_view(random.choice(choices))
+        else:
+            self.play_path(random.choice(choices), view)
+
+    def _playlist_at(self, y):
+        i = self.nav_pl.nearest(y)
+        if i < 0 or i >= len(self.playlists):
+            return None
+        bbox = self.nav_pl.bbox(i)
+        if not bbox or not (bbox[1] <= y <= bbox[1] + bbox[3]):
+            return None  # clicked the empty space below the list
+        return list(self.playlists)[i]
+
+    def _play_playlist_at(self, y):
+        name = self._playlist_at(y)
+        if name:
+            self.play_playlist(name)
+
+    def _on_playlist_right_click(self, event):
+        name = self._playlist_at(event.y)
+        menu = tk.Menu(self.root, tearoff=False)
+        if name:
+            menu.add_command(label="Play", command=lambda: self.play_playlist(name))
+            menu.add_command(label="Play random song", command=lambda: self.play_random(name))
+            menu.add_command(label="Rename…", command=lambda: self.rename_playlist(name))
+            menu.add_command(label="Clear…", command=lambda: self.clear_playlist(name))
+            menu.add_command(label="Delete", command=lambda: self.delete_playlist(name))
+            menu.add_separator()
+        menu.add_command(label="New playlist…", command=self.new_playlist)
+        menu.tk_popup(event.x_root, event.y_root)
+
+    def _on_library_right_click(self, event):
+        """Right-click on All music / Albums / Up next in the sidebar."""
+        i = self.nav_lib.nearest(event.y)
+        menu = tk.Menu(self.root, tearoff=False)
+        if NAV_VIEWS[i] == STATS:
+            return
+        if i == QUEUE_NAV_INDEX:
+            menu.add_command(label="Clear Up next", command=self.clear_queue,
+                             state="normal" if self.up_next else "disabled")
+        else:
+            view = NAV_VIEWS[i]
+            what = {ALBUMS: "album", ARTISTS: "artist"}.get(view, "song")
+            menu.add_command(label=f"Play random {what}", command=lambda: self.play_random(view))
+            if view is LIBRARY:
+                menu.add_command(label="Find duplicates…", command=self.open_duplicates)
+        menu.add_separator()
+        menu.add_command(label="Settings…", command=self.open_settings)
+        menu.tk_popup(event.x_root, event.y_root)
+
+    def _on_smart_right_click(self, event):
+        view = SMART_VIEWS[self.nav_smart.nearest(event.y)]
+        menu = tk.Menu(self.root, tearoff=False)
+        menu.add_command(label="Play", command=lambda: self._play_list(view))
+        menu.add_command(label="Play random song", command=lambda: self.play_random(view))
+        if view in HISTORY_VIEWS:
+            menu.add_separator()
+            menu.add_command(label="Clear listening history…", command=self.clear_history,
+                             state="normal" if self.history.songs else "disabled")
+        menu.add_separator()
+        menu.add_command(label="Settings…", command=self.open_settings)
+        menu.tk_popup(event.x_root, event.y_root)
+
+    def _play_list(self, view):
+        """Play a list from its first song (shuffle on: a random one)."""
+        if view != self.queue_src:
+            self._history_lists.pop(view, None)   # as it is right now
+        songs = self._view_paths(view)
+        if not songs:
+            self._flash(f"{self._view_name(view)} is empty")
+            return
+        self.play_path(random.choice(songs) if self.shuffle.get() else songs[0], view)
+
+    def _on_song_right_click(self, event):
+        row = self.tree.identify_row(event.y)
+        if not row:
+            return
+        if row not in self.tree.selection():
+            self.tree.selection_set(row)
+            self.tree.focus(row)
+        songs = self._selected_paths()
+        n = len(songs)
+
+        menu = tk.Menu(self.root, tearoff=False)
+        menu.add_command(label="Play", command=lambda: self.play_selected())
+        if self.view != QUEUE:
+            menu.add_command(label="Play next", command=lambda: self.play_next(songs))
+            menu.add_command(label="Add to queue", command=lambda: self.add_to_queue(songs))
+        menu.add_separator()
+        menu.add_cascade(label=f"Add {'song' if n == 1 else plural(n)} to playlist",
+                         menu=self._playlist_submenu(menu, songs))
+        key = self.track_album.get(songs[0])
+        if n == 1 and is_album(key) and self.view != key:
+            menu.add_command(label="Go to album", command=lambda: self.show_view(key))
+        if n == 1:
+            for artist in sorted(self.track_artists.get(songs[0], ())):
+                if artist != self.view and artist != UNKNOWN_ARTIST:
+                    menu.add_command(label=f"Go to artist “{self._artist_name(artist)}”",
+                                     command=lambda a=artist: self.show_view(a))
+
+        menu.add_separator()
+        if all(p in self.favourites for p in songs):
+            menu.add_command(label="Remove from Favourites", command=lambda: self.remove_favourites(songs),
+                             accelerator="Ctrl+L")
+        else:
+            menu.add_command(label="Add to Favourites", command=lambda: self.add_favourites(songs),
+                             accelerator="Ctrl+L")
+        menu.add_command(label="Edit song info…" if n == 1 else f"Edit info of {plural(n)}…",
+                         command=lambda: self.edit_songs(songs), accelerator="Ctrl+I")
+        menu.add_separator()
+        if self.view == QUEUE:
+            menu.add_command(label="Remove from Up next", command=self.remove_selected)
+            menu.add_command(label="Clear Up next", command=self.clear_queue)
+        elif isinstance(self.view, str):
+            menu.add_command(label=f"Remove from “{self.view}”", command=self.remove_selected)
+        elif self.view in HISTORY_VIEWS:
+            menu.add_command(label="Remove from listening history", command=self.remove_selected)
+        elif self.view in (FAVOURITES, FORGOTTEN):
+            menu.add_command(label="Remove from Favourites", command=self.remove_selected)
+        else:
+            menu.add_command(label="Remove from All music", command=self.remove_selected)
+        plugin_items = self.plugins.song_menu_items()
+        if plugin_items:
+            menu.add_separator()
+            for info, label, callback in plugin_items:
+                menu.add_command(label=label, command=lambda i=info, cb=callback, s=list(songs):
+                                 self.plugins.guard(i, cb, s))
+        menu.tk_popup(event.x_root, event.y_root)
+
+    def _playlist_submenu(self, parent, songs):
+        add_menu = tk.Menu(parent, tearoff=False)
+        add_menu.add_command(label="＋ New playlist…", command=lambda: self.new_playlist(songs))
+        if self.playlists:
+            add_menu.add_separator()
+        for name in self.playlists:
+            if name == self.view:
+                continue  # already looking at this playlist
+            add_menu.add_command(label=name, command=lambda nm=name: self.add_to_playlist(nm, songs))
+        return add_menu
+
+    # ------------------------------------------------------------- library
+    def open_settings(self, page=None):
+        """Open Settings (on `page`: "library", "playback", "history" or "controls")."""
+        if self.settings_window is not None:
+            self.settings_window.lift(page)
+        else:
+            self.settings_window = SettingsWindow(self, (BG, PANEL, FG, MUTED, TRACK_BG, ACCENT), page)
+
+    def _refresh_settings(self):
+        if self.settings_window is not None:
+            self.settings_window.refresh()
+
+    def add_files(self, parent=None):
+        patterns = " ".join(f"*{ext}" for ext in sorted(SUPPORTED_EXTENSIONS))
+        paths = filedialog.askopenfilenames(
+            title="Add music files", parent=parent or self.root,
+            filetypes=[("Audio files", patterns), ("All files", "*.*")],
+        )
+        if paths:
+            paths = [os.path.normpath(p) for p in paths]
+            if self.excluded & set(paths):      # added by hand: no longer "removed"
+                self.excluded.difference_update(paths)
+                self._save_excluded()
+            self.scan(iter(paths))
+
+    def add_folder(self, parent=None):
+        folder = filedialog.askdirectory(title="Add a music folder", parent=parent or self.root)
+        if not folder:
+            return
+        folder = os.path.normpath(folder)
+        if folder not in self.folders:
+            self.folders.append(folder)
+            self._save_state()
+        self.scan(self._folder_songs(folder))
+
+    def _folder_songs(self, folder):
+        """A folder's songs, minus the ones removed from the library before."""
+        excluded = self.excluded
+        return (p for p in iter_audio_files(folder) if not excluded or os.path.normpath(p) not in excluded)
+
+    def _save_excluded(self):
+        write_json(self._excluded_file, {"version": 1, "paths": sorted(self.excluded)})
+
+    def restore_removed(self):
+        """Settings > Library: bring back songs removed from the library."""
+        self.excluded.clear()
+        self._save_excluded()
+        self.rescan_folders()
+
+    def _insert_rows(self, rows):
+        """Add songs the loader has finished reading: (path, meta, album key, thumb)."""
+        start = len(self.library)
+        rows_start = len(self.rows)
+        for path, meta, key, thumb in rows:
+            if thumb is not None and self.covers.add_thumb(key, thumb):
+                self._apply_album_cover(key)
+            if path in self._known:
+                continue
+            self.library.append(path)
+            self._known.add(path)
+            self.meta[path] = meta
+            self.track_album[path] = key
+            self.album_rows[key].add(path)
+            self._add_artist(path, meta)
+        added = self.library[start:]
+        if added:
+            known = self._startup_known
+            if known is not None and self.added.fresh:
+                # First time: everything found at start-up gets its file's date.
+                self.added.date_songs(added, backdate=True)
+            elif known is not None:
+                # Start-up: songs from the saved library were in it already.
+                self.added.date_songs([p for p in added if p in known], backdate=True)
+                self.added.date_songs([p for p in added if p not in known])
+            else:
+                self.added.date_songs(added)
+
+        if self.view is LIBRARY:
+            if self.rows is self.library:  # not searching: the table shows the library itself
+                shown = added
+            else:                          # searching: only add new songs that match
+                shown = [p for p in added if self._matches(p)]
+                self.rows.extend(shown)
+            for path in shown:
+                self.tree.insert("", "end", iid=path, values=self._row_values(path))
+            self._refresh_cover_images(rows_start)
+            self._update_view_header()
+        elif self.view in GRIDS:
+            if added:
+                self._schedule_album_refresh()
+        elif added:
+            # Songs of the open list (playlist, album, Up next) just finished loading: show them.
+            if self.view == QUEUE:
+                members = set(self.up_next)
+            elif is_album(self.view):
+                members = set(self.album_rows.get(self.view, ()))
+            elif is_artist(self.view):
+                members = set(self.artist_rows.get(self.view, ()))
+            elif self.view in LIST_VIEWS:
+                members = set(self._history_lists.get(self.view) or ())
+            else:
+                members = set(self.playlists.get(self.view, ()))
+            if any(p in members for p in added):
+                self._rebuild_in_place()
+        return len(added)
+
+    def _apply_album_cover(self, key):
+        """An album just got its cover: swap the placeholder on its rows that
+        show a picture, and update the now-playing cover if it's this album."""
+        image = str(self.covers.thumb(key))
+        for path in self.album_rows[key]:
+            if self._row_image.get(path):  # first row of a run: shows the cover
+                self.tree.item(path, image=image)
+                self._row_image[path] = image
+        current = self.player.current
+        if current and self.track_album.get(current) == key:
+            self._update_now_playing()
+
+    def _refresh_cover_images(self, start=0):
+        """Show the cover once per album: on the first row of each run of
+        consecutive songs from the same album; the rows below it stay empty.
+        Pass start to only check rows from that position on (after appending)."""
+        prev_key = self.track_album[self.rows[start - 1]] if start > 0 else None
+        for path in self.rows[start:]:
+            key = self.track_album[path]
+            image = str(self.covers.thumb(key)) if key != prev_key else ""
+            if self._row_image.get(path) != image:  # only touch rows that change
+                self.tree.item(path, image=image)
+                self._row_image[path] = image
+            prev_key = key
+
+    def _row_values(self, path):
+        m = self.meta[path]
+        stat = ""
+        if self.view in (ADDED, NEVER):
+            stat = fmt_day(self.added.get(path))
+        elif self.view == FAVOURITES:
+            stat = fmt_day(self.favourites.since(path))
+        elif self.view in (RECENT, REDISCOVER):
+            stat = fmt_when(self.history.last_heard(path))
+        elif self.view == FORGOTTEN:
+            stat = fmt_when(self.history.last_heard(path)) or "Never"
+        elif self.view == MOST:
+            stat = self.history.plays(path) or ""
+        return (m["tracknumber"] or "", m["title"], m["artist"], m["album"], m["year"],
+                fmt_time(m["length"]) if m["length"] else "", stat)
+
+    def sort_by(self, column):
+        """Sort the current view by a column; clicking the same header again reverses it."""
+        last_col, last_desc = self._sorts.get(self.view, (None, False))
+        desc = (not last_desc) if column == last_col else False
+        self._sorts[self.view] = (column, desc)
+
+        def text(v):
+            return str(v).casefold()
+
+        def key(path):
+            m = self.meta[path]
+            album_order = (text(m["albumartist"] or m["artist"]), text(m["album"]),
+                           m["discnumber"], m["tracknumber"], text(m["title"]))
+            if column == "title":
+                return (text(m["title"]), text(m["artist"]))
+            if column == "artist":
+                return (text(m["artist"]), m["year"] or "9999") + album_order
+            if column == "album":
+                return (text(m["album"]),) + album_order
+            if column == "year":
+                return (m["year"] or "9999",) + album_order
+            if column == "length":
+                return (m["length"],)
+            if column == "stat":
+                if self.view in (ADDED, NEVER):
+                    return (self.added.get(path) or 0,) + album_order
+                if self.view == FAVOURITES:
+                    return (self.favourites.since(path) or 0,)
+                return ((self.history.plays(path),) if self.view == MOST else ()) + \
+                    (self.history.last_heard(path),)
+            return album_order          # "#": album order, by track number
+
+        if self.view in GRIDS:
+            return
+        if self.view is LIBRARY:
+            self.library.sort(key=key, reverse=desc)
+            self.rows = self._visible_paths(self.view)  # same songs as shown, in the new order
+        elif is_album(self.view) or is_artist(self.view) or self.view in LIST_VIEWS:
+            self.rows.sort(key=key, reverse=desc)  # just this view; the album keeps its track order
+        else:
+            # Sorting a playlist (or Up next) changes its saved order. Songs that
+            # aren't loaded (e.g. on an unplugged drive) keep their place at the end.
+            tracks = self.up_next if self.view == QUEUE else self.playlists[self.view]
+            loaded = sorted((p for p in tracks if p in self.meta), key=key, reverse=desc)
+            tracks[:] = loaded + [p for p in tracks if p not in self.meta]
+            self.rows = self._visible_paths(self.view)
+        for i, path in enumerate(self.rows):
+            self.tree.move(path, "", i)
+        self._refresh_cover_images()
+        self._show_sort_arrow(column, desc)
+        self._update_now_playing()
+        self._save_state()
+
+    # Editing song info -------------------------------------------------------
+    def edit_selected(self):
+        songs = self._selected_paths()
+        if songs and not self._grid_shown:
+            self.edit_songs(songs)
+
+    def edit_songs(self, songs):
+        TagEditor(self, songs, (BG, PANEL, FG, MUTED, ACCENT, TRACK_BG))
+
+    def apply_tag_changes(self, paths, changes, cover):
+        """Write new tags / cover into files, then show the new info everywhere.
+        Returns [(path, error message)] for files that couldn't be changed."""
+        # The playing song's file is open: let go of it while it's rewritten.
+        resume = self.player.release() if self.player.current in paths else None
+        failed, done = [], []
+        try:
+            for path in paths:
+                try:
+                    write_tags(path, changes, cover)
+                    done.append(path)
+                except TagError as exc:
+                    failed.append((path, str(exc)))
+        finally:
+            self.player.restore(resume)
+
+        # Read the files back, so what's shown is exactly what's in them.
+        touched_keys = set()
+        for path in done:
+            try:
+                stat = os.stat(path)
+            except OSError:
+                continue
+            meta = read_metadata(path)
+            self.cache.put(path, stat, meta)
+            self.meta[path] = meta
+            self._search_text.pop(path, None)
+            self._drop_artist(path)
+            self._add_artist(path, meta)
+            old_key, new_key = self.track_album[path], album_key(path, meta)
+            if old_key != new_key:
+                rows = self.album_rows[old_key]
+                rows.discard(path)
+                if not rows:
+                    del self.album_rows[old_key]
+                    self.covers.forget(old_key)
+                self.track_album[path] = new_key
+                self.album_rows[new_key].add(path)
+                touched_keys.update((old_key, new_key))
+            elif cover is not None:
+                touched_keys.add(new_key)
+            if self.tree.exists(path):
+                self.tree.item(path, values=self._row_values(path))
+
+        # Covers of the albums that changed: look them up again.
+        for key in touched_keys:
+            self.album_grid.forget_cover(key)
+            if key in self.album_rows:
+                self.covers.reload(key, sorted(self.album_rows[key]))
+        if touched_keys and self.rows:
+            self._refresh_cover_images()  # new cover images have new names: only changed rows update
+        if is_album(self.view) and self.view not in self.album_rows:
+            self.show_view(ALBUMS)  # renamed the whole album that was open
+        elif is_artist(self.view) and self.view not in self.artist_rows:
+            self.show_view(ARTISTS)  # renamed the artist that was open
+        elif (is_album(self.view) and touched_keys) or is_artist(self.view):
+            self._rebuild_rows()
+        elif self.view in GRIDS:
+            self._refresh_grid()
+        self._update_now_playing()
+        if done:
+            self.cache.save(self.library + self._unloaded_saved)
+            self.covers.save_thumb_cache(self.album_rows)
+            self._flash(f"Saved info of {plural(len(done))}" if len(done) != 1
+                        else f"Saved “{self.meta[done[0]]['title']}”")
+        return failed
+
+    # Reordering by dragging ----------------------------------------------
+    def reorder_blocked(self):
+        """Why songs can't be dragged into a new order here, or None if they can."""
+        if not (self.view == QUEUE or (isinstance(self.view, str) and self.view in self.playlists)):
+            return "other"  # All music and albums keep their own order
+        if self.query:
+            return "Clear the search to change the order"
+        return None
+
+    def move_songs(self, songs, before):
+        """Move songs (in their current order) to just before the song `before`
+        (None = to the end) in the open playlist or Up next. Saves the new order."""
+        tracks = self.up_next if self.view == QUEUE else self.playlists[self.view]
+        moving = set(songs)
+        rest = [p for p in tracks if p not in moving]
+        at = rest.index(before) if before in rest else len(rest)
+        new = rest[:at] + [p for p in tracks if p in moving] + rest[at:]
+        if new == tracks:
+            return False
+        tracks[:] = new
+        # The list isn't sorted by a column any more.
+        self._sorts.pop(self.view, None)
+        self._show_sort_arrow(None, False)
+        # Move just the dragged rows (much faster than refilling a long playlist).
+        self.rows = self._visible_paths(self.view)
+        for index, path in enumerate(self.rows):
+            if path in moving:
+                self.tree.move(path, "", index)
+        self._refresh_cover_images()
+        shown = [p for p in self.rows if p in moving]
+        self.tree.selection_set(shown)
+        if shown:
+            self.tree.focus(shown[0])
+        if self.view == QUEUE:
+            self._update_queue_nav()
+        self._flash(f"Moved {plural(len(shown))}" if len(shown) != 1
+                    else f"Moved “{self.meta[shown[0]]['title']}”")
+        self._save_state()
+        return True
+
+    def _fit_columns(self, shown):
+        """A column appeared or went: the table doesn't make room by itself, so
+        give the shown columns their normal widths, with the stretchy ones
+        (title, artist, album) sharing what's left of the table's width."""
+        if tuple(self.tree.cget("displaycolumns")) != tuple(shown):
+            return   # another view was opened in the meantime
+        self.root.update_idletasks()
+        room = self.tree.winfo_width() - self.tree.column("#0", "width")
+        fixed = sum(COLUMNS[c][1] for c in shown if not COLUMNS[c][2])
+        stretchy = [c for c in shown if COLUMNS[c][2]]
+        normal = sum(COLUMNS[c][1] for c in stretchy)
+        scale = (room - fixed) / normal if room > 1 and room - fixed > 0 else 1.0
+        for col in shown:
+            width, stretch = COLUMNS[col][1], COLUMNS[col][2]
+            self.tree.column(col, width=max(60, int(width * scale)) if stretch else width)
+
+    def _show_sort_arrow(self, column, desc):
+        for col, (heading, *_rest) in COLUMNS.items():
+            if col == "stat":
+                heading = STAT_HEADINGS.get(self.view, "")
+            arrow = (" ▼" if desc else " ▲") if col == column else ""
+            self.tree.heading(col, text=heading + arrow)
+
+    # Gradual scanning ----------------------------------------------------
+    def scan(self, paths_iter):
+        """Load an iterator of paths in the background; rows appear as they're ready."""
+        if not self.scanning:
+            self._scan_added = 0
+        self.loader.submit(p for p in paths_iter if not is_mac_leftover(p))
+        if not self._polling:
+            self._polling = True
+            self.root.after(POLL_MS, self._poll)
+
+    @property
+    def scanning(self):
+        return self.loader.pending > 0 or not self.loader.results.empty()
+
+    def _poll(self):
+        """Take finished rows from the loader, within a small time budget."""
+        deadline = time.perf_counter() + POLL_BUDGET
+        rows = []
+        gen = self.loader.generation
+        while len(rows) < MAX_ROWS_PER_POLL and time.perf_counter() < deadline:
+            try:
+                item = self.loader.results.get_nowait()
+            except queue.Empty:
+                break
+            if item[1] != gen:
+                continue  # result of a cancelled scan
+            if item[0] == "done":
+                self.loader.pending = max(0, self.loader.pending - 1)
+            else:
+                rows.append(item[2:])
+        if rows:
+            self._scan_added += self._insert_rows(rows)
+            if self._resume:
+                self._try_resume()
+
+        known = self._startup_known
+        if self.scanning:
+            if known is not None and len(self.library) < len(known):
+                text = f"Loading your library… {len(self.library):,} of {len(known):,}"
+            elif known is not None:
+                text = "Checking your folders for new songs…"
+            else:
+                text = f"Scanning… {plural(self._scan_added)} added"
+            self.status_label.configure(text=text)
+            self.root.after(POLL_MS, self._poll)
+            return
+        self._polling = False
+        self._unloaded_saved = []
+        self._resume = None  # last song never showed up (deleted or moved): start fresh
+        if known is not None:
+            # Start-up: only songs that weren't in the library last time are news.
+            new = sum(1 for p in self.library if p not in known)
+            text = f"{plural(len(self.library))} in your library"
+            if new:
+                text += f" · {new} new"
+            self._startup_known = None
+        else:
+            text = f"Added {plural(self._scan_added)}" if self._scan_added else "No new songs found"
+        if self._notice:  # e.g. saved output device missing: show it after loading
+            text, self._notice = self._notice, None
+        self.status_label.configure(text=text)
+        self.root.after(6000, lambda: self.scanning or self.status_label.configure(text=""))
+        self.plugins.emit("library_changed")
+        self._save_state()
+        self.cache.save(self.library)
+        self.covers.save_thumb_cache(self.album_rows)
+        self._level_todo = None     # new songs to measure for volume levelling
+        self.added.save()
+        for view in (ADDED, NEVER):
+            if self.queue_src != view:
+                self._history_lists.pop(view, None)   # put together again, now that every song is loaded
+        if self.view in LIST_VIEWS:
+            self._rebuild_in_place()    # in list order, now that every song is loaded
+        self._refresh_settings()
+        self._update_queue_nav()
+        if self.view in GRIDS:
+            self._refresh_grid()
+        if self.player.current is None:
+            self._update_now_playing()
+
+    def _try_resume(self):
+        """Get last time's song ready at the same spot, once it has loaded."""
+        saved = self._resume
+        path = os.path.normpath(saved.get("path") or "")
+        if path not in self.meta:
+            return  # not loaded yet; try again after the next batch
+        self._resume = None
+        if self.player.current is not None:
+            return  # the user already started something else
+        source = view_from_json(saved.get("source"))
+        if source in GRIDS or source == QUEUE or not self._valid_view(source):
+            source = LIBRARY
+        try:
+            self.player.cue(path, float(saved.get("position") or 0),
+                            length=self.meta[path]["length"], gain=self._gain_for(path))
+        except Exception:
+            return  # file can't be opened any more
+        self.queue_src = source
+        self._playing_queued = bool(saved.get("queued"))
+        if self._playing_queued and "queue_pos" in saved:
+            self._queue_pos = int(saved["queue_pos"])
+        queue_list = self._queue()
+        if path in queue_list and not self._playing_queued:
+            self._queue_pos = queue_list.index(path)
+        if self.tree.exists(path):
+            self.tree.selection_set(path)
+            self.tree.focus(path)
+            self.tree.see(path)
+        self._new_song_started(path)
+        if self.autoplay.get():
+            self.player.toggle_pause()
+        self._update_now_playing()
+
+    # Folder list -----------------------------------------------------------
+    def remove_folder(self, folder):
+        """Stop using a music folder; its songs leave the library (unless
+        another listed folder also contains them)."""
+        if folder not in self.folders:
+            return
+        self.folders.remove(folder)
+        doomed = [p for p in self.library
+                  if is_inside(p, folder) and not any(is_inside(p, f) for f in self.folders)]
+        self._remove_from_library(doomed)
+        self._save_state()
+
+    def rescan_folders(self):
+        for folder in self.folders:
+            if os.path.isdir(folder):
+                self.scan(self._folder_songs(folder))
+
+    def _check_folders(self):
+        """Called by _tick: what the folder watcher found since the last time."""
+        self.watcher.set_folders(self.folders if self.watch_var.get() else ())
+        new, gone = [], self._gone_playing
+        while True:
+            try:
+                what, paths = self.watcher.results.get_nowait()
+            except queue.Empty:
+                break
+            if what == "added":
+                new += paths
+            else:
+                gone.update(paths)
+        if gone and not self.drag.active:
+            # Not the song that's playing: it may finish first. And not files that
+            # came back in the meantime.
+            playing = self.player.current
+            doomed = [p for p in gone if p != playing and p in self._known and not is_there(p)]
+            self._gone_playing = {playing} & gone
+            if doomed:
+                self._rebuild_in_place(lambda: self._remove_from_library(doomed, remember=False))
+                self._lists_changed(ADDED, NEVER)
+                self._flash(f"{plural(len(doomed))} removed: the file{'s are' if len(doomed) > 1 else ' is'} gone")
+                self._refresh_settings()
+        new = [p for p in new if p not in self._known and p not in self.excluded
+               and any(is_inside(p, f) for f in self.folders)]
+        if new:
+            self.scan(iter(new))
+
+    def _remove_from_library(self, paths, remember=True):
+        """Remove songs from All music. Playlists keep their entries, so the
+        songs show up in them again if they're added back later.
+        remember: songs in a music folder stay out when it's scanned again."""
+        doomed = set(paths) & self._known
+        if not doomed:
+            return
+        in_folders = {p for p in doomed if any(is_inside(p, f) for f in self.folders)} if remember else set()
+        if in_folders:
+            self.excluded |= in_folders
+            self._save_excluded()
+        if self.player.current in doomed:
+            self.stop()
+        for path in doomed:
+            self._known.discard(path)
+            self.loader.forget(path)
+            self.meta.pop(path, None)
+            self._search_text.pop(path, None)
+            key = self.track_album.pop(path, None)
+            rows = self.album_rows.get(key)
+            if rows is not None:
+                rows.discard(path)
+                if not rows:  # last song of the album: drop its cover too
+                    del self.album_rows[key]
+                    self.covers.forget(key)
+            self._drop_artist(path)
+        self.library[:] = [p for p in self.library if p not in doomed]
+        if is_album(self.view) and self.view not in self.album_rows:
+            self.view = ALBUMS  # removed the whole album we were looking at
+            self._select_nav()
+        elif is_artist(self.view) and self.view not in self.artist_rows:
+            self.view = ARTISTS
+            self._select_nav()
+        self._rebuild_rows()
+        self._update_queue_nav()
+        self._update_now_playing()
+        self._save_state()
+
+    # ---------------------------------------------------------- duplicates
+    def open_duplicates(self, parent=None):
+        if self.duplicates_window is not None:
+            self.duplicates_window.lift()
+        else:
+            self.duplicates_window = DuplicatesWindow(self, (BG, PANEL, FG, MUTED, TRACK_BG, ACCENT))
+
+    def mark_not_duplicates(self, paths):
+        self.not_duplicates.append(set(paths))
+        write_json(self._not_dupes_file, {"version": 1, "groups": [sorted(g) for g in self.not_duplicates]})
+
+    def playlist_count(self, path):
+        return sum(1 for tracks in self.playlists.values() if path in tracks)
+
+    def merge_duplicates(self, plan, recycle):
+        """Clean up copies. plan: [(path to keep, [copies to drop])].
+        recycle: move the copies' files to the Recycle Bin (else they only
+        leave the library, and stay out of it). Playlists, Up next and the
+        listening history switch to the kept copy.
+        Returns (copies removed, [copies whose file couldn't be recycled])."""
+        keep_for = {drop: keep for keep, drops in plan for drop in drops if drop != keep}
+        if not keep_for:
+            return 0, []
+        failed = []
+        if recycle:
+            playing = self.player.current in keep_for
+            if playing:
+                self.player.release()   # close the file, so it can be moved
+                self.stop()
+            done = set(to_recycle_bin(list(keep_for)))
+            failed = [p for p in keep_for if p not in done and os.path.exists(p)]
+            for p in failed:
+                del keep_for[p]
+        # Everything that pointed at a dropped copy now points at the kept one.
+        for name, tracks in self.playlists.items():
+            seen, merged = set(), []
+            for p in tracks:
+                p = keep_for.get(p, p)
+                if p not in seen:
+                    seen.add(p)
+                    merged.append(p)
+            tracks[:] = merged
+        self.up_next[:] = [keep_for.get(p, p) for p in self.up_next]
+        for drop, keep in keep_for.items():
+            entry = self.history.songs.pop(drop, None)
+            if entry:
+                target = self.history.songs.setdefault(keep, [0, 0])
+                target[0] += entry[0]
+                target[1] = max(target[1], entry[1])
+        self.history.save()
+        self.listens.replace(keep_for)
+        for drop, keep in keep_for.items():
+            self.favourites.replace(drop, keep)
+        self.favourites.save()
+        self._history_lists.clear()
+        self._remove_from_library(list(keep_for), remember=not recycle)
+        self._refresh_playlist_nav()
+        self._update_queue_nav()
+        self._save_state()
+        self._refresh_settings()
+        return len(keep_for), failed
+
+    def _remove_from_playlist(self, name, paths):
+        doomed = set(paths)
+        tracks = self.playlists[name]
+        tracks[:] = [p for p in tracks if p not in doomed]
+        if self.view == name:
+            self._rebuild_rows()
+        self._save_state()
+
+    def remove_selected(self):
+        paths = self._selected_paths()
+        if not paths:
+            return
+        if self.view in (FAVOURITES, FORGOTTEN):
+            self.remove_favourites(paths)
+        elif self.view is LIBRARY or is_album(self.view) or is_artist(self.view) or \
+                self.view in (ADDED, NEVER, REDISCOVER):
+            self._remove_from_library(paths)
+        elif self.view == QUEUE:
+            doomed = set(paths)
+            self.up_next[:] = [p for p in self.up_next if p not in doomed]
+            self._queue_changed()
+        elif self.view in HISTORY_VIEWS:
+            self.history.forget(paths)
+            self.listens.forget(paths)
+            doomed = set(paths)
+            for view in HISTORY_VIEWS:
+                if view == self.queue_src and view in self._history_lists:   # playing from it: keep its order
+                    self._history_lists[view] = [p for p in self._history_lists[view] if p not in doomed]
+                else:
+                    self._history_lists.pop(view, None)
+            self._rebuild_rows()
+            self._flash(f"Removed {plural(len(paths))} from your listening history")
+        else:
+            self._remove_from_playlist(self.view, paths)
+
+    def _selected_paths(self):
+        """Selected songs, in the order they appear in the table."""
+        selected = set(self.tree.selection())
+        return [p for p in self.rows if p in selected]
+
+    def clear_queue(self):
+        self.up_next.clear()
+        self._queue_changed("Up next cleared")
+
+    def clear_playlist(self, name):
+        if self.playlists.get(name) and messagebox.askyesno(
+                "Clear playlist", f"Remove all songs from “{name}”?\n\nThey stay in All music."):
+            self.playlists[name].clear()
+            if self.view == name:
+                self._rebuild_rows()
+            self._save_state()
+
+    def clear_library(self):
+        """Remove every song and music folder (playlists are kept)."""
+        self.stop()
+        self.folders.clear()
+        self.excluded.clear()
+        self._save_excluded()
+        self.library.clear()
+        self._known.clear()
+        self.meta.clear()
+        self._search_text.clear()
+        self.track_album.clear()
+        self.album_rows.clear()
+        self.artist_rows.clear()
+        self.track_artists.clear()
+        self._artist_infos.clear()
+        self.covers.clear()
+        self.loader.cancel()
+        self._unloaded_saved = []
+        self._resume = None
+        self._rebuild_rows()
+        self._update_now_playing()
+        self._save_state()
+
+    # ------------------------------------------------------------ playback
+    def _queue(self):
+        """The list the music is playing from (All music, an album or a playlist)."""
+        if self.queue_src in GRIDS or self.queue_src == QUEUE or not self._valid_view(self.queue_src):
+            self.queue_src = LIBRARY
+        return self._view_paths(self.queue_src)
+
+    def play_path(self, path, source, queued=False):
+        """Play a song; next/previous then move through `source` (a view).
+
+        queued=True: the song comes from Up next. The list that was playing
+        (and the place in it) is kept, so it carries on once Up next is empty.
+        """
+        fade, self._fade_next = self._fade_next, 0.0
+        if path not in self.meta:
+            return
+        try:
+            self.player.load_and_play(path, length=self.meta[path]["length"],
+                                      gain=self._gain_for(path), fade_in=fade)
+        except Exception as exc:
+            self._show_cant_play(path, exc)
+            return
+        self._playing_queued = queued
+        if not queued:
+            self.queue_src = source
+            queue_list = self._queue()
+            if path in queue_list:
+                self._queue_pos = queue_list.index(path)
+        if self.tree.exists(path):
+            self.tree.selection_set(path)
+            self.tree.focus(path)
+            self.tree.see(path)
+        self._new_song_started(path)
+        self._update_now_playing()
+        self._notify_song(path)
+        self._save_state()  # remember the song in case the app is closed unexpectedly
+
+    @staticmethod
+    def _show_cant_play(path, exc):
+        # ("Out of memory" is what the sound library says when it finds no music in a file.)
+        reason = "There's no playable music in this file. It may be damaged." \
+            if "out of memory" in str(exc).lower() else exc
+        messagebox.showerror("Can't play file", f"{os.path.basename(path)}\n\n{reason}")
+
+    def _cant_play(self, path, exc):
+        """The song that was skipped to can't be loaded: nothing plays now."""
+        self._update_now_playing()
+        self._show_cant_play(path, exc)
+
+    def _play_from_view(self, path):
+        """Play a song the user picked in the current view."""
+        if self.view == QUEUE:
+            # Picked from Up next: play it now and take it out of Up next.
+            if path in self.up_next:
+                self.up_next.remove(path)
+            self.play_path(path, self.queue_src, queued=True)
+            self._queue_changed()
+        else:
+            self.play_path(path, self.view)
+
+    def play_selected(self):
+        sel = self._selected_paths()
+        if sel:
+            self._play_from_view(sel[0])
+
+    def _on_double_click(self, event):
+        # Ignore double-clicks on the column headers (those sort instead).
+        if self.tree.identify_region(event.x, event.y) == "cell":
+            self.play_selected()
+
+    def play_pause(self):
+        if self.player.current is None or not (self.player.is_playing or self.player.paused):
+            # Nothing loaded (or stopped): start the selection or the first song.
+            sel = self._selected_paths()
+            if sel:
+                self._play_from_view(sel[0])
+            elif self.rows:
+                self._play_from_view(self.rows[0])
+            elif self.up_next or self._queue():
+                self.next()  # e.g. in the Albums grid: carry on with Up next / the list
+        else:
+            self.player.toggle_pause()
+        self._update_play_button()
+
+    def stop(self):
+        self.player.stop()
+        self.player.current = None
+        self._update_now_playing()
+
+    def _current_pos(self, queue_list):
+        """Position of the current song in the list, or where it used to be."""
+        current = self.player.current
+        if self._playing_queued:
+            return self._queue_pos      # an Up next song: carry on after the list's last song
+        if current in queue_list:
+            return queue_list.index(current)
+        if current is not None:
+            return self._queue_pos - 1  # current song was removed from the list
+        return self._queue_pos          # stopped: carry on from the last song
+
+    def next(self, auto=False):
+        # Up next always goes first.
+        queued = self._take_from_queue()
+        if queued is not None:
+            self.play_path(queued, self.queue_src, queued=True)
+            self._queue_changed()
+            return
+        queue_list = self._queue()
+        if not queue_list:
+            self.stop()
+            return
+        if self.shuffle.get() and len(queue_list) > 1:
+            pick = self._shuffle_pick   # chosen earlier (to get it ready), if still fine
+            if pick is None or pick == self.player.current or pick not in queue_list:
+                pick = random.choice([p for p in queue_list if p != self.player.current])
+            self.play_path(pick, self.queue_src)
+            return
+        nxt = self._current_pos(queue_list) + 1
+        if nxt >= len(queue_list):
+            if auto and self.repeat.get() == "off":
+                self.stop()
+                return
+            nxt = 0
+        self.play_path(queue_list[nxt], self.queue_src)
+
+    def _upcoming(self):
+        """The song that will play after this one (None: the music will stop),
+        without changing anything."""
+        current = self.player.current
+        if self.repeat.get() == "one" and current:
+            return current
+        for path in self.up_next:
+            if path in self.meta:
+                return path
+        queue_list = self._queue()
+        if not queue_list:
+            return None
+        if self.shuffle.get() and len(queue_list) > 1:
+            pick = self._shuffle_pick
+            if pick is None or pick == current or pick not in queue_list:
+                pick = self._shuffle_pick = random.choice([p for p in queue_list if p != current])
+            return pick
+        nxt = self._current_pos(queue_list) + 1
+        if nxt >= len(queue_list):
+            if self.repeat.get() == "off":
+                return None
+            nxt = 0
+        return queue_list[nxt]
+
+    def _new_song_started(self, path):
+        """A song was just loaded: reset the per-song state, and get the volume
+        levelling of this song and the next one ready."""
+        self._log_listen()
+        self._listen = [path, 0.0, False, False, time.time()]
+        if self.plugins.enabled:
+            m = self.meta.get(path, {})
+            self.plugins.emit("song_started", {"path": path, "title": m.get("title", ""),
+                                               "artist": m.get("artist", ""), "album": m.get("album", ""),
+                                               "length": m.get("length", 0), "playing": True})
+        self._tail = self._tail_asked = None
+        self._shuffle_pick = None
+        if self.levelling.get():
+            for p in {path, self._upcoming()}:
+                self._measure_soon(p)
+
+    def _gain_for(self, path):
+        """Volume levelling for a song, as a volume factor (1.0 = unchanged)."""
+        if not self.levelling.get():
+            return 1.0
+        return 10 ** (self.loudness.gain_db(path) / 20)
+
+    # ---------------------------------------------------- listening history
+    def _count_listening(self, seconds):
+        """Called every tick: counts how long the current song has been heard."""
+        listen = self._listen
+        if listen is None or listen[0] != self.player.current or not self.player.is_playing:
+            return
+        listen[1] += seconds
+        length = self.meta[listen[0]]["length"] if listen[0] in self.meta else 0
+        if not listen[2] and listen[1] >= min(HEARD_SECONDS, length * PLAY_FRACTION or HEARD_SECONDS):
+            listen[2] = True
+            self.history.heard(listen[0])
+            self._history_changed()
+        if not listen[3] and listen[1] >= min(PLAY_SECONDS, length * PLAY_FRACTION or PLAY_SECONDS):
+            listen[3] = True
+            self.history.played(listen[0])
+            self._history_changed()
+
+    # ---------------------------------------------------- listening stats
+    def _seed_listens(self):
+        """The first time: start the stats log from the play counts kept so far
+        (each song at the time it was last heard)."""
+        if not self.listens.fresh:
+            return
+        entries = []
+        for path, (plays, last) in self.history.songs.items():
+            if last:
+                length = self.meta[path]["length"] if path in self.meta else 0
+                entries.append([round(last), path, round((length or 200) * (plays or 0.3)), plays])
+        self.listens.seed(entries)
+
+    def _log_listen(self):
+        """The song that was playing is done: log how long it was listened to."""
+        listen = self._listen
+        if listen is None or len(listen) < 5:
+            return
+        self._listen = None
+        self._seed_listens()
+        self.listens.add(listen[4], listen[0], listen[1], 1 if listen[3] else 0)
+        if self.view == STATS:
+            self._refresh_stats()
+
+    def listens_now(self):
+        """The listening log, with the song playing now counted so far."""
+        self._seed_listens()
+        entries = self.listens.entries
+        listen = self._listen
+        if listen is not None and len(listen) == 5 and listen[1] >= 5:
+            entries = entries + [[listen[4], listen[0], listen[1], 1 if listen[3] else 0]]
+        return entries
+
+    def stats_album_of(self, path):
+        album = self.track_album.get(path)
+        return album if is_album(album) else None
+
+    def view_for_stats_song(self, path):
+        """Played from the stats: next/previous carry on in its album (or All music)."""
+        album = self.track_album.get(path)
+        return album if is_album(album) and album in self.album_rows else LIBRARY
+
+    def _refresh_stats(self):
+        self._stats_refreshed = time.monotonic()
+        self.stats_panel.refresh()
+
+    def _history_changed(self):
+        self._lists_changed(RECENT, MOST, NEVER, REDISCOVER, FORGOTTEN)
+
+    def _lists_changed(self, *views):
+        """What these lists are made of changed: they're put together again."""
+        for view in views:
+            if view != self.queue_src:   # the list the music plays from keeps its order
+                self._history_lists.pop(view, None)
+        # The open list updates right away (unless the music plays from it, or
+        # songs are being dragged), keeping its scroll position and selection.
+        if self.view in views and self.view != self.queue_src and not self.drag.active:
+            self._rebuild_in_place()
+
+    def _rebuild_in_place(self, rebuild=None):
+        """Fill the table again, keeping the scroll position and selection."""
+        view, top, selected = self.view, self.tree.yview()[0], self.tree.selection()
+        (rebuild or self._rebuild_rows)()
+        if self.view == view:
+            self.tree.yview_moveto(top)
+            self.tree.selection_set([p for p in selected if self.tree.exists(p)])
+
+    def _history_list(self, view):
+        rows = self._history_lists.get(view)
+        if rows is None:
+            make = {ADDED: self._recently_added, RECENT: self.history.recent, MOST: self.history.most,
+                    FAVOURITES: self.favourites.newest_first, NEVER: self._never_played,
+                    REDISCOVER: self._rediscover, FORGOTTEN: self._forgotten_favourites}[view]
+            rows = self._history_lists[view] = make()
+        return [p for p in rows if p in self.meta]
+
+    def _recently_added(self):
+        return self._newest_first([p for p in self.library if p in self.added.dates], ADDED_LIMIT)
+
+    def _never_played(self):
+        songs = self.history.songs
+        return self._newest_first([p for p in self.library if p not in songs], None)
+
+    def _rediscover(self):
+        cutoff = time.time() - REDISCOVER_DAYS * 86400
+        songs = [p for p, (plays, last) in self.history.songs.items()
+                 if plays >= REDISCOVER_PLAYS and last < cutoff and p in self.meta]
+        return sorted(songs, key=lambda p: (-self.history.plays(p), self.history.last_heard(p)))
+
+    def _forgotten_favourites(self):
+        cutoff = time.time() - FORGOTTEN_DAYS * 86400
+        songs = [p for p in self.favourites.newest_first() if self.history.last_heard(p) < cutoff]
+        return sorted(songs, key=self.history.last_heard)   # longest ago (or never) first
+
+    def _newest_first(self, paths, limit):
+        """Songs newest first, by batch: the songs of one folder added on the same
+        day (an album, or a set of songs copied in together), each batch in track
+        order. limit: about this many (the last batch is shown whole)."""
+        dates = self.added.dates
+
+        def batch(p):
+            return os.path.dirname(p), time.localtime(dates.get(p, 0))[:3]
+
+        batch_time = defaultdict(float)
+        for p in paths:
+            key = batch(p)
+            batch_time[key] = max(batch_time[key], dates.get(p, 0))
+
+        def order(p):
+            m, key = self.meta[p], batch(p)
+            return (-batch_time[key], key, m["discnumber"], m["tracknumber"] or 999,
+                    m["album"].casefold(), os.path.basename(p).casefold())
+
+        paths.sort(key=order)
+        rows = []
+        if limit is None:
+            return paths
+        for p in paths:
+            if len(rows) >= limit and batch(p) != batch(rows[-1]):
+                break
+            rows.append(p)
+        return rows
+
+    def _check_added_dates(self):
+        """New dates came in from the background: refresh Recently added (if it's
+        not what's playing, whose order mustn't change under the music)."""
+        if not self.added.take_new():
+            return
+        if self.added.busy:
+            for view in (ADDED, NEVER):
+                if view != self.queue_src:
+                    self._history_lists.pop(view, None)   # refreshed once all are in
+        else:
+            self._lists_changed(ADDED, NEVER)
+
+    def add_favourites(self, songs):
+        new = self.favourites.add(songs)
+        if new:
+            self._flash("Added to Favourites" if len(songs) == 1 else f"Added {plural(new)} to Favourites")
+        else:
+            self._flash("Already in Favourites")
+        self._favourites_changed()
+
+    def remove_favourites(self, songs):
+        gone = self.favourites.remove(songs)
+        if gone:
+            self._flash("Removed from Favourites" if gone == 1 else f"Removed {plural(gone)} from Favourites")
+        self._favourites_changed()
+
+    def toggle_favourite(self, songs=None):
+        """Heart button / Ctrl+L: the selected songs (or the playing one) in or out of Favourites."""
+        if songs is None:
+            focused = self.root.focus_get() is self.tree
+            songs = (self._selected_paths() if focused else []) or \
+                ([self.player.current] if self.player.current else [])
+        if not songs:
+            return
+        if all(p in self.favourites for p in songs):
+            self.remove_favourites(songs)
+        else:
+            self.add_favourites(songs)
+
+    def _favourites_changed(self):
+        self._lists_changed(FAVOURITES, FORGOTTEN)
+        self._update_heart()
+
+    def _update_heart(self):
+        path = self.player.current
+        if path is None:
+            self.heart.pack_forget()
+            return
+        on = path in self.favourites
+        self.heart.configure(text="♥" if on else "♡", fg=ACCENT if on else MUTED)
+        if not self.heart.winfo_ismapped():
+            self.heart.pack(side="left", padx=(10, 0), pady=(2, 0))
+
+    def clear_history(self, parent=None):
+        if not self.history.songs:
+            return
+        if messagebox.askyesno("Clear listening history",
+                               "Forget which songs you played and how often?\n\n"
+                               "Recently played, Most played and the listening stats start over.", parent=parent or self.root):
+            self.history.clear()
+            self.listens.clear()
+            self._history_lists.clear()
+            if self.queue_src in HISTORY_VIEWS:
+                self.queue_src = LIBRARY
+            if self.view in HISTORY_VIEWS:
+                self._rebuild_rows()
+            self._flash("Listening history cleared")
+
+    # ---------------------------------------------- crossfade and levelling
+    def _handle_analysis(self):
+        """Results from the helper process: loudness measurements and song ends."""
+        for result in self.analyzer.results():
+            if result[0] == "level":
+                _, path, mtime, size, lufs = result
+                self.loudness.put(path, mtime, size, lufs)
+                self._level_urgent.discard(path)
+                self._level_pending.discard(path)
+                # The song that's starting was just measured: level it now (not
+                # later on, when the jump in volume would be noticeable).
+                if (path == self.player.current and self.levelling.get()
+                        and (self.player.position < 8 or not self.player.is_playing)):
+                    self.player.gain = self._gain_for(path)
+            elif result[0] == "tail":
+                _, path, start, pcm = result
+                if path == self.player.current and pcm:
+                    self._tail = (path, start, pcm)
+        self._feed_levelling()
+        self.loudness.save()
+
+    def _feed_levelling(self):
+        """Keep a few songs at a time measuring in the background, until all are done."""
+        if not self.levelling.get() or self.scanning or self._level_todo is False:
+            return
+        if self._tail_asked is not None and self._tail is None and self._tail_asked == self.player.current:
+            return   # a crossfade is being prepared: it goes first
+        if self._level_todo is None:
+            self._level_todo = iter(list(self.library))
+        while len(self._level_pending) < 4:
+            path = next(self._level_todo, None)
+            if path is None:
+                self._level_todo = False
+                return
+            if (path in self.meta and not self.loudness.known(path) and path not in self._level_urgent
+                    and self.meta[path]["length"] <= MAX_LEVEL_SECONDS):
+                if not self.analyzer.measure(path):
+                    self._level_todo = False   # the helper can't run: give up for now
+                    return
+                self._level_pending.add(path)
+
+    def levelling_progress(self):
+        """(songs measured, songs in the library) for Settings."""
+        tracks = self.loudness.tracks
+        return sum(1 for p in self.library if p in tracks), len(self.library)
+
+    def set_levelling(self, on):
+        self.levelling.set(on)
+        if on:
+            self._level_todo = None
+            self._measure_soon(self.player.current)
+        else:
+            self.analyzer.forget_background()
+            self._level_pending.clear()
+        self.player.gain = self._gain_for(self.player.current) if self.player.current else 1.0
+        self._save_state()
+
+    def _measure_soon(self, path):
+        """Measure a song that's about to play, ahead of the background ones."""
+        if (path in self.meta and path not in self._level_urgent and not self.loudness.is_current(path)
+                and self.meta[path]["length"] <= MAX_LEVEL_SECONDS):
+            if self.analyzer.measure(path, urgent=True):
+                self._level_urgent.add(path)
+
+    def set_crossfade(self, seconds):
+        self.crossfade.set(seconds)
+        self._tail = self._tail_asked = None
+        self._save_state()
+
+    def set_soft(self, seconds):
+        """Settings: how long the music fades in and out on play, pause and stop (0 = off)."""
+        self.player.soft = seconds
+        self._save_state()
+
+    def _crossfade_step(self):
+        """Near the end of a song: get its last seconds ready, then hand over to
+        the next song, the two overlapping while one fades out and the other in."""
+        fade = self.crossfade.get()
+        player = self.player
+        path = player.current
+        if not fade or path is None or not player.is_playing or path not in self.meta:
+            return
+        length = player.length
+        if not length or length < 3 * fade or length > MAX_TAIL_SECONDS:
+            return
+        position = player.position
+        if self._tail_asked != path:
+            if position >= length - fade - TAIL_LEAD:
+                self._tail_asked = path
+                self.analyzer.tail(path, player.audio_format, fade)
+            return
+        tail = self._tail
+        if tail is None or tail[0] != path or position < tail[1]:
+            return
+        self._tail = None   # one try per song
+        upcoming = self._upcoming()
+        if upcoming is None or upcoming == path:
+            return          # the music stops here (or repeats this song): no crossfade
+        if self._sleep_ends_after(path, upcoming):
+            return          # the sleep timer pauses the music after this song
+        album = self.track_album.get(path)
+        if not self.crossfade_albums.get() and is_album(album) and album == self.track_album.get(upcoming):
+            return          # songs of one album flow into each other as they are
+        if player.fade_out_with(tail[1], tail[2]):
+            self._fade_next = fade
+            self.next(auto=True)
+            self._fade_next = 0.0
+
+    # ---------------------------------------------------------- next album
+    def _albums_in_order(self):
+        """All albums the way the Albums grid sorts them: by artist, year, title."""
+        infos = [self._album_info(k) for k in self._all_albums()]
+        infos.sort(key=lambda a: (a["artist"].casefold(), a["year"] or "9999", a["title"].casefold()))
+        return [a["key"] for a in infos if a["count"]]
+
+    def next_album(self):
+        """Skip to the next album: in a list, its next song from another album;
+        playing an album, the album after it (shuffle on: a random one)."""
+        current = self.player.current
+        src = self.queue_src
+        album = self.track_album.get(current) if current else None
+        if current is not None and not is_album(src):
+            queue_list = self._queue()
+            if queue_list:
+                pos = self._current_pos(queue_list)
+                n = len(queue_list)
+                for i in range(1, n):
+                    path = queue_list[(pos + i) % n]
+                    if self.track_album.get(path) != album:
+                        self.play_path(path, src)
+                        return
+            # The whole list is one album: carry on with the album after it.
+        albums = self._albums_in_order()
+        if not albums:
+            self._flash("No albums yet")
+            return
+        here = src if is_album(src) else album
+        if self.shuffle.get() and len(albums) > 1:
+            choice = random.choice([a for a in albums if a != here])
+        elif here in albums:
+            choice = albums[(albums.index(here) + 1) % len(albums)]
+        else:
+            choice = albums[0]
+        self.play_album(choice)
+
+    def _on_next_right_click(self, event):
+        menu = tk.Menu(self.root, tearoff=0)
+        menu.add_command(label="Next song", accelerator="Ctrl+→", command=self.next)
+        menu.add_command(label="Next album", accelerator="Ctrl+Shift+→", command=self.next_album)
+        menu.tk_popup(event.x_root, event.y_root)
+
+    # ---------------------------------------------------------- sleep timer
+    def set_sleep(self, mode, minutes=None):
+        """Start the sleep timer ("time" with minutes, "song", "album") or turn it off ("off")."""
+        self.player.fade = 1.0
+        if mode == "time" and minutes:
+            self.sleep = {"mode": "time", "end": time.monotonic() + minutes * 60}
+            self._flash(f"Sleep timer: the music pauses in {minutes:g} minutes")
+        elif mode in ("song", "album"):
+            self.sleep = {"mode": mode}
+            self._flash(f"Sleep timer: the music pauses at the end of this {mode}")
+        else:
+            if self.sleep is not None:
+                self._flash("Sleep timer off")
+            self.sleep = None
+        self._update_sleep_button()
+
+    def sleep_left(self):
+        """Seconds until the sleep timer pauses the music (time mode), else None."""
+        if self.sleep is None or self.sleep["mode"] != "time":
+            return None
+        return max(0.0, self.sleep["end"] - time.monotonic())
+
+    def _sleep_text(self):
+        if self.sleep is None:
+            return "off"
+        if self.sleep["mode"] == "song":
+            return "end of song"
+        if self.sleep["mode"] == "album":
+            return "end of album"
+        left = self.sleep_left()
+        if left < 60:
+            return f"0:{int(left):02d}"
+        return f"{-int(-left // 60)} min"     # rounded up: 14:20 left shows "15 min"
+
+    def _update_sleep_button(self):
+        text = f"Sleep: {self._sleep_text()}"
+        if self.sleep_btn.cget("text") != text:
+            self.sleep_btn.configure(text=text)
+
+    def _sleep_menu(self):
+        menu = tk.Menu(self.root, tearoff=0)
+        mode = self.sleep["mode"] if self.sleep else "off"
+        menu.add_command(label=("✓  " if mode == "off" else "     ") + "Off",
+                         command=lambda: self.set_sleep("off"))
+        menu.add_separator()
+        for minutes in SLEEP_MINUTES:
+            label = f"{minutes} minutes" if minutes < 60 else \
+                f"{minutes // 60} hour" + (f" {minutes % 60} minutes" if minutes % 60 else "")
+            menu.add_command(label="     " + label, command=lambda m=minutes: self.set_sleep("time", m))
+        menu.add_separator()
+        loaded = "normal" if self.player.current else "disabled"
+        menu.add_command(label=("✓  " if mode == "song" else "     ") + "End of this song",
+                         state=loaded, command=lambda: self.set_sleep("song"))
+        menu.add_command(label=("✓  " if mode == "album" else "     ") + "End of this album",
+                         state=loaded, command=lambda: self.set_sleep("album"))
+        btn = self.sleep_btn
+        menu.tk_popup(btn.winfo_rootx(), btn.winfo_rooty() + btn.winfo_height())
+
+    def _sleep_step(self):
+        """Time mode: fade the music out over the last seconds, then pause it."""
+        left = self.sleep_left()
+        if left is None:
+            return
+        if left <= 0:
+            self._sleep_done()
+        elif left < SLEEP_FADE and self.player.is_playing:
+            self.player.fade = left / SLEEP_FADE
+        elif self.player.fade != 1.0 and left >= SLEEP_FADE:
+            self.player.fade = 1.0
+
+    def _sleep_ends_after(self, path, upcoming):
+        """Does the sleep timer pause the music when this song ends?"""
+        mode = self.sleep["mode"] if self.sleep else None
+        if mode == "song":
+            return True
+        if mode == "album":
+            album = self.track_album.get(path)
+            return not (is_album(album) and upcoming not in (None, path)
+                        and self.track_album.get(upcoming) == album)
+        return False
+
+    def _sleep_at_song_end(self):
+        """A song just ended. If the sleep timer stops here: get the next song
+        ready, paused, so Play carries on from there. True if it did."""
+        path = self.player.current
+        if not self._sleep_ends_after(path, self._upcoming()):
+            return False
+        self.player.fade = 0.0          # silent while the next song is loaded
+        if self.repeat.get() == "one":
+            self.play_path(path, self.queue_src, queued=self._playing_queued)
+        else:
+            self.next(auto=True)
+        if self.player.is_playing:
+            self.player.toggle_pause(soft=False)
+        self._sleep_done()
+        return True
+
+    def _sleep_done(self):
+        if self.player.is_playing:
+            self.player.toggle_pause(soft=False)    # it has faded out already
+        self.player.fade = 1.0
+        self.sleep = None
+        self._update_play_button()
+        self._update_sleep_button()
+        self._flash("Sleep timer: music paused. Good night!", 8000)
+
+    def previous(self):
+        queue_list = self._queue()
+        if not queue_list:
+            return
+        # Like most players: restart the song if we're more than 3s in.
+        if self.player.current and self.player.position > 3:
+            self.player.restart()
+            return
+        if self._playing_queued:
+            # Back from an Up next song: return to the list's song before it.
+            prev = min(self._queue_pos, len(queue_list) - 1)
+        else:
+            prev = (self._current_pos(queue_list) - 1) % len(queue_list)
+        self.play_path(queue_list[prev], self.queue_src)
+
+    def seek_fraction(self, fraction):
+        if self.player.current and self.player.length:
+            self.player.seek(fraction * self.player.length)
+
+    def seek_relative(self, delta):
+        if self.player.current:
+            self.player.seek(self.player.position + delta)
+
+    def change_volume(self, delta):
+        value = max(0, min(100, self.volume_var.get() + delta))
+        self.volume_var.set(value)
+        self.player.volume = value / 100
+
+    def cycle_repeat(self):
+        order = ["off", "all", "one"]
+        self.repeat.set(order[(order.index(self.repeat.get()) + 1) % 3])
+        self.repeat_btn.configure(text=f"Repeat: {self.repeat.get()}")
+
+    # ------------------------------------------------------------ updates
+    def _tick(self):
+        """Runs ~5x per second: updates the seek bar and handles the end of a song."""
+        now = time.monotonic()
+        self._count_listening(min(now - self._last_tick, 1.0))
+        self._last_tick = now
+        self._handle_analysis()
+        self._crossfade_step()
+        self._sleep_step()
+        if self.player.finished():
+            if self._sleep_at_song_end():
+                pass
+            elif self.repeat.get() == "one":
+                self.play_path(self.player.current, self.queue_src, queued=self._playing_queued)
+            else:
+                self.next(auto=True)
+
+        if self.player.current and self.player.length:
+            pos = min(self.player.position, self.player.length)
+            self.seekbar.set(pos / self.player.length)
+            self.pos_label.configure(text=fmt_time(pos))
+            self.len_label.configure(text=fmt_time(self.player.length))
+        elif self.player.current is None:
+            self.seekbar.set(0)
+            self.pos_label.configure(text="0:00")
+
+        # Keyboard media keys (pressed anywhere in Windows).
+        if self.media_keys is not None:
+            actions = {"play_pause": self.play_pause, "next": self.next,
+                       "previous": self.previous, "stop": self.stop}
+            for key in self.media_keys.poll():
+                actions[key]()
+
+        # The tray icon's menu, and a second start-up asking to show this window.
+        if self.tray is not None:
+            for command in self.tray.poll():
+                self._tray_command(command)
+                if self._closed:
+                    return      # "Quit" from the tray menu
+            if self._ticks % 5 == 0:
+                self._update_tray()
+        if self.instance_guard is not None:
+            request = self.instance_guard.request()
+            if request == "replace":         # a newer version is starting: hand over to it
+                self.on_close()
+                return
+            if request == "show":
+                self.show_window()
+
+        # Commands from the Stream Deck plugin.
+        if self.remote is not None:
+            self.remote.process()
+            self.remote.snapshot = self.remote_state()
+
+        # Every 30 s while playing, save the position (in case of a crash or power cut).
+        self._ticks += 1
+        if self._ticks % 150 == 0 and self.player.is_playing:
+            self._save_state()
+
+        if self._ticks % 5 == 0:
+            self._check_folders()
+            self._check_added_dates()
+            if self.view == STATS and time.monotonic() - self._stats_refreshed > 30:
+                self._refresh_stats()      # the song playing now keeps adding up
+        if self.settings_window is not None and self._ticks % 10 == 0:
+            self.settings_window.update_levelling()
+
+        self._update_play_button()
+        self._update_sleep_button()
+        self._take_cover_accents()
+        self.plugins.poll()
+        # Faster ticks while media keys or the remote are on, so a press feels instant
+        # (and when a crossfade is about to start, so it starts on time).
+        fast = self.media_keys is not None or self.remote is not None
+        self.root.after(50 if self.remote is not None or self._tail is not None
+                        else 100 if fast else 200, self._tick)
+
+    # ------------------------------------------------------------ plugins
+    def _refresh_plugin_nav(self):
+        """Show the plugins' sidebar items (or hide the PLUGINS section)."""
+        if self._closed:
+            return
+        items = self.plugins.sidebar_items()
+        self._plugin_nav_items = items
+        box = self.nav_plugins
+        box.delete(0, "end")
+        for info, label, _cb in items:
+            box.insert("end", "  ⧉   " + label)
+        if items:
+            box.configure(height=len(items))
+            if not box.winfo_manager():
+                self.plugin_head.pack(anchor="w", fill="x", before=self._playlists_head)
+                box.pack(fill="x", padx=8, before=self._playlists_head)
+        else:
+            self.plugin_head.pack_forget()
+            box.pack_forget()
+        if self.settings_window is not None:
+            self.settings_window.plugins_changed()
+
+    def _on_plugin_nav(self, event):
+        sel = self.nav_plugins.curselection()
+        self.nav_plugins.selection_clear(0, "end")      # an action, not a place to stay
+        if sel and sel[0] < len(self._plugin_nav_items):
+            info, _label, callback = self._plugin_nav_items[sel[0]]
+            self.plugins.guard(info, callback)
+
+    def open_plugins_folder(self):
+        os.makedirs(PLUGINS_DIR, exist_ok=True)
+        os.startfile(PLUGINS_DIR)
+
+    # ------------------------------------------------------------ themes
+    def apply_theme(self, save=True):
+        """Recolour the running app for the chosen theme and accent: ttk styles
+        are set again, and every other colour is swapped old -> new."""
+        cover = self._cover_accents.get(self._cover_accent_key) if self.cover_accent.get() else None
+        theme = self.theme_var.get() if self.theme_var.get() in THEMES else DEFAULT_THEME
+        new = palette(theme, self.accent_var.get(), cover)
+        old = self._palette
+        if new != old:
+            self._palette = new
+            _set_palette(new)
+            mapping = {old[r].lower(): new[r] for r in ROLES if old[r].lower() != new[r].lower()}
+            self._build_styles()
+            self.tree.tag_configure("current", foreground=ACCENT)
+            grids = (self.album_grid, self.artist_grid)
+            self._recolor(self.root, mapping, {str(g.canvas) for g in grids})
+            for obj in grids + (self.drag, self.stats_panel, self.settings_window, self.duplicates_window):
+                if obj is not None:
+                    for name, value in list(vars(obj).items()):
+                        if isinstance(value, str) and value.lower() in mapping:
+                            setattr(obj, name, mapping[value.lower()])
+            self.drag.on_accent = self.album_grid._on_accent = self.artist_grid._on_accent = ON_ACCENT
+            self.stats_panel.hover = ACCENT_ACTIVE
+            bg_changed = old["BG"] != new["BG"]
+            if bg_changed or old["TRACK_BG"] != new["TRACK_BG"] or old["MUTED"] != new["MUTED"]:
+                self.covers.recolor(TRACK_BG, MUTED)
+            accent_only = all(old[r] == new[r] for r in ROLES if not r.startswith("ACCENT") and r != "ON_ACCENT")
+            for grid in grids:
+                grid.recolor(bg_changed, accent_only)
+            self.seekbar.redraw()
+            self._update_heart()
+            if self.view == STATS:
+                self._refresh_stats()
+            if self.settings_window is not None:
+                self.settings_window.theme_changed()
+        dark = THEMES[theme]["dark"]
+        if dark != getattr(self, "_title_bar_dark", None):
+            self._title_bar_dark = dark
+            for window in [self.root] + [w for w in self.root.winfo_children() if isinstance(w, tk.Toplevel)]:
+                set_title_bar(window, dark)
+        if save:
+            self._save_state()
+
+    def _on_window_map(self, event):
+        window = event.widget
+        if isinstance(window, tk.Toplevel) and not getattr(window, "_title_bar_done", False):
+            window._title_bar_done = True
+            set_title_bar(window, THEMES.get(self.theme_var.get(), THEMES[DEFAULT_THEME])["dark"])
+
+    _COLOR_OPTIONS = ("background", "foreground", "selectbackground", "selectforeground", "activebackground",
+                      "activeforeground", "highlightbackground", "highlightcolor", "insertbackground",
+                      "disabledforeground", "troughcolor", "selectcolor", "fieldbackground")
+
+    def _recolor(self, widget, mapping, skip_canvases):
+        """Swap old theme colours for new ones on a widget and everything in it."""
+        for option in self._COLOR_OPTIONS:
+            try:
+                value = str(widget.cget(option)).lower()
+            except (tk.TclError, ValueError):
+                continue
+            if value in mapping:
+                try:
+                    widget.configure({option: mapping[value]})
+                except tk.TclError:
+                    pass
+        if isinstance(widget, tk.Canvas) and str(widget) not in skip_canvases:
+            for item in widget.find_all():
+                for option in ("fill", "outline", "activefill"):
+                    try:
+                        value = widget.itemcget(item, option).lower()
+                    except tk.TclError:
+                        continue
+                    if value in mapping:
+                        widget.itemconfigure(item, {option: mapping[value]})
+        elif isinstance(widget, tk.Listbox):
+            for i in range(widget.size()):
+                for option in ("background", "foreground", "selectbackground", "selectforeground"):
+                    value = str(widget.itemcget(i, option)).lower()
+                    if value in mapping:
+                        widget.itemconfigure(i, {option: mapping[value]})
+        for child in widget.winfo_children():
+            self._recolor(child, mapping, skip_canvases)
+
+    def set_theme(self, theme=None, accent=None, cover=None):
+        """From Settings › Appearance."""
+        if theme is not None and theme != self.theme_var.get():
+            self.theme_var.set(theme)
+            self._cover_accents.clear()      # cover colours are made to suit the theme
+        if accent is not None:
+            self.accent_var.set(accent)
+        if cover is not None:
+            self.cover_accent.set(cover)
+        self._update_cover_accent(force=True)
+        self.apply_theme()
+
+    def _update_cover_accent(self, force=False):
+        """Accent from the cover: work out the playing album's colour (in the
+        background: it reads the picture from disk), then recolour."""
+        if not self.cover_accent.get():
+            if self._cover_accent_key is not None:
+                self._cover_accent_key = None
+                self.apply_theme(save=False)
+            return
+        path = self.player.current
+        key = self.track_album.get(path) if path else None
+        if key == self._cover_accent_key and not force:
+            return
+        self._cover_accent_key = key
+        if key is None or key in self._cover_accents:
+            self.apply_theme(save=False)
+            return
+        theme = self.theme_var.get()
+
+        def work():
+            try:
+                image = self.covers.album_image(key, 96)
+                color = accent_from_cover(image, theme) if image is not None else None
+            except Exception:
+                color = None
+            self._cover_results.put((key, theme, color))
+        threading.Thread(target=work, daemon=True, name="cover-accent").start()
+
+    def _take_cover_accents(self):
+        """Called by _tick: cover colours worked out in the background."""
+        changed = False
+        while True:
+            try:
+                key, theme, color = self._cover_results.get_nowait()
+            except queue.Empty:
+                break
+            if theme == self.theme_var.get():
+                self._cover_accents[key] = color
+                changed = changed or key == self._cover_accent_key
+        if changed and self.cover_accent.get():
+            self.apply_theme(save=False)
+
+    def _update_play_button(self):
+        self.play_btn.configure(text="⏸" if self.player.is_playing else "▶")
+
+    def _update_now_playing(self):
+        self._update_heart()
+        self._update_cover_accent()
+        path = self.player.current
+        if path is None or path not in self.meta:
+            self.title_label.configure(text="Nothing playing")
+            count = len(self.library)
+            self.sub_label.configure(
+                text=f"{plural(count)} in your library" if count else "Add music in Settings (⚙) to get started")
+            self.from_label.configure(text="")
+            self.len_label.configure(text="0:00")
+            self.cover_label.configure(image=self.covers.placeholder_large)
+        else:
+            m = self.meta[path]
+            self.cover_label.configure(image=self.covers.large(self.track_album[path]))
+            self.title_label.configure(text=m["title"])
+            album = m["album"]
+            if album and m["year"]:
+                album = f"{album} ({m['year']})"
+            parts = [p for p in (m["artist"], album) if p]
+            self.sub_label.configure(text="  ·  ".join(parts) or "Unknown artist")
+            src = self.queue_src
+            if self._playing_queued:
+                source = "Up next"
+            elif src is LIBRARY:
+                source = "All music"
+            elif is_album(src):
+                source = f"album “{self._view_name(src)}”"
+            elif is_artist(src):
+                source = f"artist “{self._view_name(src)}”"
+            elif src in LIST_VIEWS:
+                source = self._view_name(src)
+            else:
+                source = f"playlist “{src}”"
+            self.from_label.configure(text=f"Playing from {source}")
+        self._refresh_highlight()
+
+    def _refresh_highlight(self):
+        """Colour the playing song green (only touches the old and new row)."""
+        playing = self.player.current
+        if playing is not None and not self.tree.exists(playing):
+            playing = None
+        old = self._highlighted
+        if old != playing:
+            if old is not None and self.tree.exists(old):
+                self.tree.item(old, tags=())
+            if playing is not None:
+                self.tree.item(playing, tags=("current",))
+            self._highlighted = playing
+
+    # ------------------------------------------------------------ persistence
+    def _save_state(self):
+        library = list(self.library)
+        if self.scanning:
+            # Closing mid-load: keep saved entries that haven't been loaded yet.
+            library += [p for p in self._unloaded_saved if p not in self._known]
+        data = {
+            "folders": self.folders,
+            "library": library,
+            "playlists": self.playlists,
+            "up_next": self.up_next,
+            "view": view_to_json(self.view),
+            "media_keys": self.media_var.get(),
+            "remote_control": self.remote_var.get(),
+            "volume": self.player.volume,
+            "shuffle": self.shuffle.get(),
+            "repeat": self.repeat.get(),
+            "output_device": self.output_pref,
+            "autoplay": self.autoplay.get(),
+            "crossfade": self.crossfade.get(),
+            "crossfade_albums": self.crossfade_albums.get(),
+            "soft_start_stop": self.player.soft,
+            "volume_levelling": self.levelling.get(),
+            "tray": self.tray_var.get(),
+            "notifications": self.notify_var.get(),
+            "theme": self.theme_var.get(),
+            "accent": self.accent_var.get(),
+            "cover_accent": self.cover_accent.get(),
+            "watch_folders": self.watch_var.get(),
+            "plugins": sorted(self.plugins.enabled),
+            "now_playing": self._now_playing_state(),
+        }
+        self.storage.save(data)  # writes only the files that changed
+
+    def _now_playing_state(self):
+        """What to resume next time: the current song, or the one still waiting to load."""
+        path = self.player.current
+        if path is None:
+            return self._resume  # closed before last time's song loaded: keep it
+        return {"path": path, "position": round(self.player.position, 1),
+                "source": view_to_json(self.queue_src), "queued": self._playing_queued,
+                "queue_pos": self._queue_pos}
+
+    def _load_state(self):
+        data, self._saved = self._saved, None
+        self.player.volume = data.get("volume", 0.7)
+        self.volume_var.set(self.player.volume * 100)
+        self.shuffle.set(data.get("shuffle", False))
+        self.repeat.set(data.get("repeat", "off"))
+        self.repeat_btn.configure(text=f"Repeat: {self.repeat.get()}")
+        self.autoplay.set(bool(data.get("autoplay", False)))
+        crossfade = data.get("crossfade", 6)
+        self.crossfade.set(crossfade if crossfade in CROSSFADE_CHOICES else 6)
+        self.crossfade_albums.set(bool(data.get("crossfade_albums", False)))
+        soft = data.get("soft_start_stop", 0.3)
+        self.player.soft = soft if soft in SOFT_CHOICES else 0.3
+        self.levelling.set(bool(data.get("volume_levelling", True)))
+        self.tray_var.set(bool(data.get("tray", True)))
+        self.notify_var.set(bool(data.get("notifications", True)))
+        theme, accent = data.get("theme"), data.get("accent")
+        self.theme_var.set(theme if theme in THEMES else DEFAULT_THEME)
+        self.accent_var.set(accent if accent in ACCENTS else DEFAULT_ACCENT)
+        self.cover_accent.set(bool(data.get("cover_accent", False)))
+        self.watch_var.set(bool(data.get("watch_folders", True)))
+        enabled = data.get("plugins")
+        self.plugins.enabled = {p for p in enabled if isinstance(p, str)} if isinstance(enabled, list) else set()
+        self.apply_theme(save=False)
+        self._toggle_tray(save=False)
+        resume = data.get("now_playing")
+        self._resume = resume if isinstance(resume, dict) and resume.get("path") else None
+
+        playlists = data.get("playlists") or {}
+        self.playlists = {str(name): [os.path.normpath(p) for p in tracks]
+                          for name, tracks in playlists.items()}
+        self.up_next = [os.path.normpath(p) for p in data.get("up_next", [])]
+        self._refresh_playlist_nav()
+        view = view_from_json(data.get("view"))
+        if is_album(view) or is_artist(view):
+            # albums / artists aren't loaded yet at this point; open the grid
+            view = ALBUMS if is_album(view) else ARTISTS
+        self.show_view(view)
+        self._update_now_playing()
+
+        self.media_var.set(bool(data.get("media_keys", True)))
+        self._toggle_media_keys(save=False)
+        self.remote_var.set(bool(data.get("remote_control", True)))
+        self._toggle_remote(save=False)
+
+        # Output device: use the saved one if it's plugged in. If it isn't,
+        # play on the default for now but remember the choice for next time.
+        self.output_pref = data.get("output_device") or None
+        if self.output_pref:
+            if self.output_pref in output_devices() and self.player.set_device(self.output_pref):
+                self.output_var.set(self.output_pref)
+            else:
+                self._notice = f"“{self.output_pref}” not found · using system default"
+                self.status_label.configure(text=self._notice)
+
+        # Keep folders that are missing right now (e.g. an unplugged drive),
+        # but only scan the ones that exist.
+        self.folders = list(data.get("folders", []))
+        # "playlist" is what older versions called the library.
+        saved = data.get("library", data.get("playlist", []))
+        self._unloaded_saved = [os.path.normpath(p) for p in saved]
+        self._startup_known = set(self._unloaded_saved)
+        # Saved order first, then anything new found in the folders.
+        self.scan(iter(self._unloaded_saved))
+        for folder in self.folders:
+            if os.path.isdir(folder):
+                self.scan(self._folder_songs(folder))
+
+    def _toggle_media_keys(self, save=True):
+        """Settings > Use keyboard media keys: claim or release the keys."""
+        want = self.media_var.get()
+        if want and self.media_keys is None:
+            self.media_keys = MediaKeys()
+            if not self.media_keys.available:
+                self.media_keys = None
+            elif self.media_keys.failed:
+                names = ", ".join(k.replace("_", "/") for k in self.media_keys.failed)
+                self._notice = f"Media keys in use by another app: {names}"
+                self.status_label.configure(text=self._notice)
+        elif not want and self.media_keys is not None:
+            self.media_keys.stop()
+            self.media_keys = None
+            self._flash("Media keys released")
+        if save:
+            self._save_state()
+
+    def _toggle_remote(self, save=True):
+        """Settings > Allow Stream Deck control: start or stop the local server."""
+        want = self.remote_var.get()
+        if want and self.remote is None:
+            server = RemoteServer(self)
+            error = server.start()
+            if error:
+                self.remote_var.set(False)
+                self._notice = f"Stream Deck control off: {error}"
+                self.status_label.configure(text=self._notice)
+            else:
+                self.remote = server
+        elif not want and self.remote is not None:
+            self.remote.stop()
+            self.remote = None
+            self._flash("Stream Deck control off")
+        if save:
+            self._save_state()
+
+    # ------------------------------------------------------------ remote control
+    def remote_state(self):
+        """Everything the Stream Deck shows, as plain JSON values."""
+        path = self.player.current
+        m = self.meta.get(path) if path else None
+        src = self.queue_src
+        if path is None:
+            source = ""
+        elif self._playing_queued:
+            source = "Up next"
+        elif src is LIBRARY:
+            source = "All music"
+        else:
+            source = self._view_name(src)
+        key = self.track_album.get(path) if path else None
+        # Which list is playing, in the form the Stream Deck keys are set up with.
+        if path is None or self._playing_queued:
+            source_id = ""
+        elif src in LIST_VIEWS:
+            source_id = "smart:" + src[0]
+        elif isinstance(src, str):
+            source_id = src
+        else:
+            source_id = ""
+        return {
+            "playing": self.player.is_playing,
+            "paused": bool(path) and not self.player.is_playing,
+            "loaded": path is not None,
+            "title": m["title"] if m else "",
+            "artist": m["artist"] if m else "",
+            "album": m["album"] if m else "",
+            "position": round(min(self.player.position, self.player.length or 0), 1) if path else 0,
+            "length": round(self.player.length or 0, 1) if path else 0,
+            "volume": round(self.volume_var.get()),
+            "muted": self._unmute_volume is not None,
+            "shuffle": self.shuffle.get(),
+            "repeat": self.repeat.get(),
+            "source": source,
+            "source_id": source_id,
+            # Changes when the cover does, so the plugin only downloads it when needed.
+            "cover_id": f"{abs(hash(key)):x}" if key and self.covers.has_cover(key) else "",
+            "up_next": len(self.up_next),
+            "in_playlists": [n for n, songs in self.playlists.items() if path in songs] if path else [],
+            "output": self.player.device or "System default",
+            "favourite": bool(path) and path in self.favourites,
+            "sleep": self.sleep["mode"] if self.sleep else "off",
+            "sleep_left": round(self.sleep_left() or 0),
+        }
+
+    def cover_png(self, size):
+        """The current song's cover as PNG bytes (called on the server's thread)."""
+        path = self.player.current
+        key = self.track_album.get(path) if path else None
+        image = self.covers.album_image(key, size) if key else None
+        return png_bytes(image) if image is not None else None
+
+    def handle(self, command, p):
+        """Run a remote command on the GUI thread. Returns a JSON-ready dict."""
+        def number(name, default=None):
+            try:
+                return float(p[name])
+            except (KeyError, ValueError):
+                return default
+
+        def on(name):
+            value = p.get(name, "").lower()
+            return None if value == "" else value in ("1", "true", "on", "yes")
+
+        message = None
+        if command == "state":
+            return {"ok": True, "state": self.remote_state()}
+        elif command == "playlists":
+            # Everything the playlist dial can scroll through: Favourites, playlists, smart lists.
+            items = [{"id": "smart:favourites", "name": "Favourites", "kind": "smart:favourites",
+                      "count": len(self._view_paths(FAVOURITES))}]
+            items += [{"id": name, "name": name, "kind": "playlist", "count": len(self._view_paths(name))}
+                      for name in self.playlists]
+            items += [{"id": "smart:" + view[0], "name": self._view_name(view), "kind": "smart:" + view[0],
+                       "count": len(self._view_paths(view))} for view in SMART_VIEWS]
+            return {"ok": True, "playlists": list(self.playlists), "items": items,
+                    "lists": [[name, self._view_name(view)] for name, view in REMOTE_LISTS.items()]}
+        elif command == "outputs":
+            return {"ok": True, "outputs": output_devices(), "current": self.player.device}
+        elif command == "play-pause":
+            self.play_pause()
+        elif command == "play":
+            if not self.player.is_playing:
+                self.play_pause()
+        elif command == "pause":
+            if self.player.is_playing:
+                self.player.toggle_pause()
+                self._update_play_button()
+        elif command == "next":
+            self.next()
+        elif command == "previous":
+            self.previous()
+        elif command == "next-album":
+            self.next_album()
+        elif command == "sleep":
+            mode = p.get("mode", "")
+            if on("toggle") and self.sleep is not None:
+                mode = "off"
+            if mode == "time":
+                minutes = number("minutes")
+                if not minutes or minutes <= 0:
+                    return {"ok": False, "error": "how many minutes?"}
+                self.set_sleep("time", int(minutes) if minutes == int(minutes) else minutes)
+            elif mode in ("song", "album"):
+                if self.player.current is None:
+                    return {"ok": False, "error": "nothing is playing"}
+                self.set_sleep(mode)
+            elif mode == "off":
+                self.set_sleep("off")
+            else:
+                return {"ok": False, "error": "mode: time, song, album or off"}
+        elif command == "stop":
+            self.stop()
+        elif command == "shuffle":
+            want = on("on")
+            self.shuffle.set(not self.shuffle.get() if want is None else want)
+        elif command == "repeat":
+            mode = p.get("mode", "")
+            if mode in ("off", "all", "one"):
+                self.repeat.set(mode)
+                self.repeat_btn.configure(text=f"Repeat: {mode}")
+            else:
+                self.cycle_repeat()
+        elif command == "volume":
+            target = number("set")
+            if target is None:
+                target = self.volume_var.get() + number("change", 0)
+            self._unmute_volume = None
+            self.change_volume(target - self.volume_var.get())
+        elif command == "mute":
+            want = on("on")
+            muted = self._unmute_volume is not None
+            if want is None:
+                want = not muted
+            if want and not muted:
+                self._unmute_volume = self.volume_var.get()
+                self.change_volume(-100)
+            elif not want and muted:
+                restore, self._unmute_volume = self._unmute_volume, None
+                self.change_volume(restore - self.volume_var.get())
+        elif command == "seek":
+            if self.player.current:
+                to = number("to")
+                if to is None:
+                    to = self.player.position + number("change", 0)
+                self.player.seek(max(0, min(to, max(0, (self.player.length or 0) - 0.5))))
+        elif command == "random":
+            target = p.get("list", "current")
+            if target == "current":
+                view = self.queue_src if self.player.current else self.view
+                if view == QUEUE or (self.player.current and self._playing_queued):
+                    view = self.queue_src
+            elif target == "all":
+                view = LIBRARY
+            elif target == "albums":
+                view = ALBUMS
+            elif target in REMOTE_LISTS:
+                view = REMOTE_LISTS[target]
+                if view != self.queue_src:
+                    self._history_lists.pop(view, None)   # as it is right now
+            elif target in self.playlists:
+                view = target
+            else:
+                return {"ok": False, "error": f"no playlist called “{target}”"}
+            if view != ALBUMS and not self._valid_view(view):
+                view = LIBRARY
+            self.play_random(view)
+        elif command == "play-playlist":
+            name = p.get("name", "")
+            if name in REMOTE_LISTS:
+                self._play_list(REMOTE_LISTS[name])
+            elif name in self.playlists:
+                self.play_playlist(name)
+            else:
+                return {"ok": False, "error": f"no playlist called “{name}”"}
+        elif command == "favourite":
+            if self.player.current is None:
+                return {"ok": False, "error": "nothing is playing"}
+            self.toggle_favourite([self.player.current])
+            message = "added to Favourites" if self.player.current in self.favourites \
+                else "removed from Favourites"
+        elif command == "add-current":
+            name = p.get("playlist", "")
+            if name not in self.playlists:
+                return {"ok": False, "error": f"no playlist called “{name}”"}
+            if self.player.current is None:
+                return {"ok": False, "error": "nothing is playing"}
+            already = self.player.current in self.playlists[name]
+            self.add_to_playlist(name, [self.player.current])
+            message = f"already in “{name}”" if already else f"added to “{name}”"
+        elif command == "output":
+            device = p.get("device", "")
+            if device in ("", "default"):
+                device = None
+            elif device not in output_devices():
+                return {"ok": False, "error": f"“{device}” isn't plugged in"}
+            if not self.player.set_device(device):
+                return {"ok": False, "error": f"couldn't open “{device}”"}
+            self.output_pref = device
+            self.output_var.set(device or "")
+            self._flash(f"Playing on: {device or 'System default'}")
+            self._save_state()
+        else:
+            return {"ok": False, "error": "unknown command"}
+        reply = {"ok": True, "state": self.remote_state()}
+        if message:
+            reply["message"] = message
+        return reply
+
+    # ------------------------------------------------------------ window & tray
+    def close_window(self):
+        """The window's ✕: hide in the tray and keep playing (if that's on), else quit."""
+        if self.tray is not None and self.tray_var.get():
+            self._save_state()
+            self.root.withdraw()
+            if not self._told_about_tray:
+                self._told_about_tray = True
+                self.tray.notify("Still playing", "Music Player is in the system tray. "
+                                 "Right-click its icon to quit.")
+        else:
+            self.on_close()
+
+    def show_window(self):
+        self.root.deiconify()
+        self.root.state("normal")
+        self.root.lift()
+        self.root.attributes("-topmost", True)     # come to the front, then behave normally
+        self.root.after(200, lambda: self.root.attributes("-topmost", False))
+        self.root.focus_force()
+
+    def _toggle_tray(self, save=True):
+        """Settings: tray icon on or off (it's on whenever 'keep playing in the tray' is)."""
+        if self.tray_var.get() and self.tray is None:
+            tray = Tray(os.path.join(ASSETS_DIR, "icon.png"))
+            if tray.start():
+                self.tray = tray
+                self._update_tray()
+            else:
+                self.tray_var.set(False)
+                self._flash("The tray icon isn't available (pystray isn't installed)")
+        elif not self.tray_var.get() and self.tray is not None:
+            self.tray.stop()
+            self.tray = None
+        if save:
+            self._save_state()
+
+    def _tray_command(self, command):
+        if command == "show":
+            self.show_window()
+        elif command == "quit":
+            self.on_close()
+        elif command == "play_pause":
+            self.play_pause()
+        elif command == "next":
+            self.next()
+        elif command == "previous":
+            self.previous()
+        elif command == "favourite" and self.player.current:
+            self.toggle_favourite([self.player.current])
+        if not self._closed:
+            self._update_tray()
+
+    def _update_tray(self):
+        if self.tray is None:
+            return
+        path = self.player.current
+        m = self.meta.get(path) if path else None
+        if m:
+            title = f"{m['title']} — {m['artist']}" if m["artist"] else m["title"]
+            tooltip = f"{'' if self.player.is_playing else 'Paused: '}{title}"
+        else:
+            title, tooltip = "Nothing playing", "Music Player"
+        self.tray.update(title if len(title) <= 60 else title[:59] + "…", self.player.is_playing,
+                         path is not None, bool(path) and path in self.favourites, tooltip)
+
+    def _notify_song(self, path):
+        """A notification for the song that just started, while the window is hidden or
+        in the background (not while you're using it: you can see it there)."""
+        if self.tray is None or not self.notify_var.get() or path not in self.meta:
+            return
+        hidden = self.root.state() == "withdrawn" or self.root.state() == "iconic"
+        if not hidden and self.root.focus_displayof() is not None:
+            return
+        m = self.meta[path]
+        self.tray.notify(m["title"], " — ".join(x for x in (m["artist"], m["album"]) if x))
+
+    def on_close(self):
+        """Quit: save everything and close."""
+        self.plugins.stop_all()
+        self._closed = True
+        self._save_state()
+        if self.tray is not None:
+            self.tray.stop()
+            self.tray = None
+        if self.instance_guard is not None:
+            self.instance_guard.close()
+        self.analyzer.close()
+        self.watcher.close()
+        self._log_listen()
+        self.loudness.save(force=True)
+        self.added.save(force=True)
+        self.cache.save(self.library + self._unloaded_saved, background=False)
+        self.covers.save_thumb_cache(None if self.scanning else self.album_rows, background=False)
+        if self.media_keys is not None:
+            self.media_keys.stop()
+        if self.remote is not None:
+            self.remote.stop()
+        self.album_grid.close()
+        self.artist_grid.close()
+        if self.duplicates_window is not None:
+            self.duplicates_window.close()
+        # Cancel pending timers (tick, scan steps) so none fire after the window is gone.
+        # (Cancelled in Tcl directly: root.after_cancel() would also delete the
+        # callback of a timer owned by another widget, which then fails to clean up.)
+        for after_id in self.root.tk.splitlist(self.root.tk.call("after", "info")):
+            self.root.tk.call("after", "cancel", after_id)
+        self.player.quit()
+        self.root.destroy()
+
+
+ASSETS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
+
+
+def _log_errors_to_file():
+    """Started without a console (the shortcut / pythonw): errors would vanish,
+    so write them to the day's file in data/logs/app instead."""
+    if sys.stderr is not None:
+        return None
+    log = app_log()
+    sys.stderr = sys.stdout = ErrorStream(
+        log, f"Music Player {__version__}, started at {time.strftime('%H:%M:%S')}")
+    return log
+
+
+def app_log():
+    return DayLog(os.path.join(DATA_DIR, "logs", "app"))
+
+
+def main():
+    log = _log_errors_to_file()
+    guard = InstanceGuard()
+    if not guard.claim():
+        return      # already running: that one shows itself
+    for folder, name in (("app", "errors.log"), ("plugins", "plugins.log")):    # from before 1.2.5
+        for old in (name + ".old", name):
+            if os.path.exists(os.path.join(DATA_DIR, "logs", old)):
+                DayLog(os.path.join(DATA_DIR, "logs", folder)).take_over(os.path.join(DATA_DIR, "logs", old))
+    if sys.platform == "win32":
+        try:  # own taskbar button and icon, instead of Python's
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("MusicPlayer.App")
+        except (AttributeError, OSError):
+            pass
+    root = tk.Tk()
+    try:
+        root.iconbitmap(default=os.path.join(ASSETS_DIR, "icon.ico"))
+    except tk.TclError:
+        pass
+    try:
+        app = MusicApp(root)
+        app.instance_guard = guard
+    except Exception:
+        if log is None:
+            raise
+        import traceback
+        traceback.print_exc()
+        messagebox.showerror("Music Player", "The music player couldn't start.\n\n"
+                             f"Details were saved to:\n{log.path()}")
+        root.destroy()
+        return
+    root.mainloop()

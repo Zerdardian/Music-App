@@ -1,0 +1,256 @@
+"""The connection with a Twitch chat: reading messages (EventSub over a WebSocket) and sending them.
+
+Two threads do the work; what happens is put in `events` as (this Chat, ...), for the app's thread:
+    "status", state, text     state: "connecting", "connected", "waiting" (tries again by
+                              itself), "login" (log in again) or "error"
+    "chat", message           a dict, see _message()
+    "problem", text           a message couldn't be sent
+    "points_ready"            from now on Twitch tells when channel points are used
+    "points_refused", text    it doesn't
+    "points", use             a reward was used: a dict from Twitch
+"""
+
+import json
+import queue
+import threading
+import time
+from collections import deque
+
+from websockets.exceptions import WebSocketException
+from websockets.sync.client import connect
+
+from .account import LoginNeeded, Offline, TwitchError
+
+EVENTS_URL = "wss://eventsub.wss.twitch.tv/ws"
+REWARD_USED = "channel.channel_points_custom_reward_redemption.add"
+KEEPALIVE = 30            # Twitch sends something at least this often (seconds)
+CHECK_EVERY = 3600        # seconds between checks of the login
+WAITS = (2, 5, 10, 30, 60)
+LONGEST = 500             # characters in a chat message
+
+
+class Problem(Exception):
+    """Trying again won't help."""
+
+
+class Chat:
+    def __init__(self, account, channel, events, chat=True, points=False):
+        """channel: the chat's name; "" = the logged-in account's own chat. chat, points: what to
+        listen to. (Channel points only for the account's own channel.)"""
+        self._wants = (chat, points)
+        self.account = account
+        self.channel = channel
+        self.events = events
+        self._channel_id = None
+        self._connected = False
+        self._stop = threading.Event()
+        self._outbox = queue.Queue()
+        self._seen = deque(maxlen=200)      # Twitch can send an event twice
+
+    def start(self):
+        for work in (self._run, self._send_all):
+            threading.Thread(target=work, daemon=True, name="plugin-twitch").start()
+
+    def stop(self):
+        self._stop.set()
+
+    def send(self, text, reply_to=None):
+        self._outbox.put((text, reply_to))
+
+    def is_live(self):
+        """Is the channel streaming now? (Asks Twitch, so not for the app's thread.)"""
+        return bool(self.account.api("GET", "streams", {"user_id": self._channel_id})["data"])
+
+    def _status(self, state, text=""):
+        if not self._stop.is_set():
+            self.events.put((self, "status", state, text))
+
+    # ------------------------------------------------------------ reading
+    def _run(self):
+        tries = 0
+        while not self._stop.is_set():
+            self._connected = False
+            self._status("connecting")
+            try:
+                self.account.check()
+                self._find_channel()
+                self._listen()
+            except LoginNeeded:
+                self._status("login")
+                break
+            except Problem as exc:
+                self._status("error", str(exc))
+                break
+            except TwitchError as exc:
+                if exc.status != 429:            # (that one means: too many at once)
+                    self._status("error", f"Twitch says: {exc}")
+                    break
+                reason = str(exc)
+            except (Offline, WebSocketException, OSError, EOFError) as exc:
+                reason = str(exc) or type(exc).__name__
+            except Exception as exc:             # an answer that's not what we expected
+                reason = f"{type(exc).__name__}: {exc}"
+            else:
+                return                           # stopped
+            if self._connected:
+                tries = 0
+            self._status("waiting", reason)
+            self._stop.wait(WAITS[min(tries, len(WAITS) - 1)])
+            tries += 1
+        self._stop.set()                         # ends the sending thread too
+
+    def _find_channel(self):
+        if not self.channel or self.channel == self.account.name:
+            self._channel_id = self.account.user_id
+            return
+        found = self.account.api("GET", "users", {"login": self.channel})["data"]
+        if not found:
+            raise Problem(f"There's no Twitch channel called “{self.channel}”.")
+        self._channel_id = found[0]["id"]
+
+    @staticmethod
+    def _open(url):
+        """Connect, and wait for Twitch's welcome: (connection, session)."""
+        # (No pings of our own: Twitch hangs up on anything it doesn't expect. And __enter__,
+        # because the connection is closed by hand: moving to another one swaps them.)
+        ws = connect(url, open_timeout=15, close_timeout=2, ping_interval=None).__enter__()
+        try:
+            welcome = json.loads(ws.recv(timeout=15))
+            if welcome["metadata"]["message_type"] != "session_welcome":
+                raise Offline("Twitch didn't say hello")
+            return ws, welcome["payload"]["session"]
+        except BaseException:
+            ws.close()
+            raise
+
+    def _listen(self):
+        ws, session = self._open(f"{EVENTS_URL}?keepalive_timeout_seconds={KEEPALIVE}")
+        try:
+            chat, points = self._wants
+            if chat:
+                try:
+                    self._subscribe(session, "channel.chat.message", user_id=self.account.user_id)
+                except TwitchError as exc:
+                    if exc.status == 403:
+                        raise Problem("Twitch doesn't let this account read that chat.") from None
+                    raise
+            if points:
+                self._subscribe_points(session)
+            self._connected = True
+            self._status("connected")
+            silence = (session.get("keepalive_timeout_seconds") or KEEPALIVE) + 10
+            heard = checked = time.monotonic()
+            while not self._stop.is_set():
+                now = time.monotonic()
+                if now - checked > CHECK_EVERY:
+                    checked = now
+                    try:
+                        self.account.check()
+                    except Offline:
+                        pass                     # the next check will do
+                try:
+                    message = json.loads(ws.recv(timeout=0.5))
+                except TimeoutError:
+                    if time.monotonic() - heard > silence:
+                        raise Offline("Twitch went quiet") from None
+                    continue
+                heard = time.monotonic()
+                move_to = self._handle(message)
+                if move_to:                      # Twitch moves us to another server
+                    old = ws
+                    ws, session = self._open(move_to)
+                    self._finish(old)
+                    heard = time.monotonic()
+        finally:
+            ws.close()
+
+    def _subscribe(self, session, kind, **condition):
+        self.account.api("POST", "eventsub/subscriptions", body={
+            "type": kind, "version": "1", "condition": {"broadcaster_user_id": self._channel_id, **condition},
+            "transport": {"method": "websocket", "session_id": session["id"]}})
+
+    def _subscribe_points(self, session):
+        try:
+            self._subscribe(session, REWARD_USED)
+        except TwitchError as exc:
+            text = f"Twitch says: {exc}" if exc.status != 403 else \
+                "Twitch doesn't allow it: channel points are only for Affiliates and Partners."
+            self.events.put((self, "points_refused", text))
+            if not self._wants[0]:
+                raise Problem(text) from None
+        else:
+            self.events.put((self, "points_ready"))
+
+    def _finish(self, old):
+        """What still came in on the connection we're leaving."""
+        try:
+            while True:
+                self._handle(json.loads(old.recv(timeout=0.2)))
+        except (TimeoutError, WebSocketException, OSError, EOFError):
+            pass
+        old.close()
+
+    def _handle(self, message):
+        """One message of the connection. Returns the new address if Twitch asks us to move."""
+        about, payload = message["metadata"], message.get("payload") or {}
+        kind = about["message_type"]
+        if kind == "session_reconnect":
+            return payload["session"]["reconnect_url"]
+        if kind == "revocation":
+            if payload["subscription"].get("status") == "authorization_revoked":
+                raise LoginNeeded()
+            raise Problem("Twitch stopped sending this chat's messages.")
+        if kind == "notification" and about["message_id"] not in self._seen:
+            self._seen.append(about["message_id"])
+            if about.get("subscription_type") == "channel.chat.message":
+                chat = self._message(payload["event"])
+                if chat is not None and not self._stop.is_set():
+                    self.events.put((self, "chat", chat))
+            elif about.get("subscription_type") == REWARD_USED and not self._stop.is_set():
+                self.events.put((self, "points", payload["event"]))
+        return None
+
+    @staticmethod
+    def _message(event):
+        """id, text, user_id, user (the name as shown) and roles (a set of "broadcaster",
+        "moderator", "vip", "subscriber", ...) or None if it's from another channel (shared chat)."""
+        source = event.get("source_broadcaster_user_id")
+        if source and source != event["broadcaster_user_id"]:
+            return None
+        roles = {b["set_id"] for b in event.get("badges") or []}
+        if "founder" in roles:
+            roles.add("subscriber")
+        if "lead_moderator" in roles:
+            roles.add("moderator")
+        # (Some chat add-ons put an invisible character at the end.)
+        text = event["message"]["text"].replace("\U000e0000", "").strip()
+        return {"id": event["message_id"], "text": text, "user_id": event["chatter_user_id"],
+                "user": event["chatter_user_name"] or event["chatter_user_login"], "roles": roles}
+
+    # ------------------------------------------------------------ sending
+    def _send_all(self):
+        while not self._stop.is_set():
+            try:
+                text, reply_to = self._outbox.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            if self._channel_id is None:
+                continue
+            if len(text) > LONGEST:
+                text = text[:LONGEST - 1] + "…"
+            body = {"broadcaster_id": self._channel_id, "sender_id": self.account.user_id, "message": text}
+            if reply_to:
+                body["reply_parent_message_id"] = reply_to
+            problem = None
+            try:
+                sent = self.account.api("POST", "chat/messages", body=body)["data"][0]
+                if not sent.get("is_sent"):
+                    problem = (sent.get("drop_reason") or {}).get("message") or "Twitch held it back"
+            except LoginNeeded:
+                self._status("login")
+                self._stop.set()
+                return
+            except Exception as exc:
+                problem = str(exc) or type(exc).__name__
+            if problem and not self._stop.is_set():
+                self.events.put((self, "problem", problem))

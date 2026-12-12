@@ -1,0 +1,251 @@
+"""Channel points: two rewards on the user's channel, to request a song and to skip one.
+
+Twitch only lets the app that made a reward give points back, so the plugin makes the rewards
+itself, once the user turns them on. They're hidden on Twitch while the plugin isn't running
+(and the song reward also while requests are closed). Each use is marked as done, or given
+back if it didn't work out.
+
+This needs the login of the channel itself: the chat's login if that's the same account, or
+else (with a bot in chat) a second one, see Twitch.own_account().
+"""
+
+import threading
+import time
+from collections import deque
+from datetime import datetime, timezone
+
+from .account import LoginNeeded, Offline, TwitchError
+
+# id -> (name on Twitch, price, explanation for viewers, do they type something?)
+REWARDS = {
+    "song": ("Request a song", 500, "Type the artist and title. Your song goes to the front of the line. "
+                                    "If it can't be played, you get your points back.", True),
+    "skip": ("Skip this song", 1000, "Skips the song that's playing right now.", False),
+}
+PATH = "channel_points/custom_rewards"
+LATE = 120               # seconds: uses from longer ago than this are given back
+LONGEST_NAME = 45
+MOST_POINTS = 1_000_000
+
+
+class Points:
+    def __init__(self, plugin):
+        self.plugin = plugin
+        self.api = plugin.api
+        self.ready = False       # Twitch tells us when a reward is used
+        self.problem = ""
+        self._busy = False
+        self._again = None       # rewards to push in the next round, if one is needed
+        self._seen = deque(maxlen=500)      # ids of uses that were handled
+
+    # ------------------------------------------------------------ settings
+    def reward(self, key):
+        name, cost, _, _ = REWARDS[key]
+        return {"on": False, "title": name, "cost": cost, "id": "", **self.plugin.settings["rewards"].get(key, {})}
+
+    def _store(self, key, **values):
+        self.plugin.change(rewards={**self.plugin.settings["rewards"], key: {**self.reward(key), **values}})
+
+    @property
+    def wanted(self):
+        return any(self.reward(key)["on"] for key in REWARDS)
+
+    def change(self, key, **values):
+        """The user changed a reward: on, title or cost."""
+        before = self.wanted
+        self._store(key, **values)
+        if self.wanted and not before and self.plugin.chat is not None:
+            self.plugin.connect()           # now with channel points
+        else:
+            self.sync({key})
+
+    def status(self):
+        """(what's needed, text): "" (nothing), "connect", "permission" or "own" (log in with
+        the channel's own account)."""
+        plugin = self.plugin
+        account = plugin.own_account()
+        if not plugin.account.ready:
+            return "connect", "Connect to Twitch first, on the Connection page."
+        if not plugin.own_ready():
+            return "own", (f"You're logged in as {plugin.account.name}. For channel points, Twitch also needs "
+                           f"the permission of {plugin.settings['channel']} itself.")
+        if not account.can_points:
+            return "permission", "Twitch needs one more permission for channel points. Log in once more to give it."
+        if not self.wanted:
+            return "", "Off. Tick a reward to put it on your channel."
+        if self.problem:
+            return "", self.problem
+        return "", "●  On" if self.ready and not self._busy else \
+            "Not connected to Twitch." if plugin.chat is None else "Connecting…"
+
+    # ------------------------------------------------------------ the rewards on Twitch
+    def _visible(self, key):
+        return self.reward(key)["on"] and (key != "song" or self.plugin.settings["requests"])
+
+    def lost(self):
+        """The connection is gone."""
+        self.ready = False
+        self._show()
+
+    def connected(self):
+        self.ready, self.problem = True, ""
+        self.sync()
+
+    def refused(self, text):
+        self.ready, self.problem = False, text
+        self._show()
+
+    def sync(self, push=()):
+        """Make the rewards on Twitch like the settings. push: the rewards whose name and price
+        the user changed here; for others, what was changed on Twitch itself is taken over."""
+        if not self.ready:
+            return
+        if self._busy:
+            self._again = (self._again or set()) | set(push)
+            return
+        self._busy, self._again = True, None
+        account, push = self.plugin.own_account(), set(push)
+        rewards = {key: {**self.reward(key), "visible": self._visible(key)} for key in REWARDS}
+
+        def work():
+            channel = {"broadcaster_id": account.user_id}
+            there = account.api("GET", PATH, {**channel, "only_manageable_rewards": "true"})["data"]
+            result, uses = {}, []
+            for key, reward in rewards.items():
+                _, _, about, typing = REWARDS[key]
+                found = next((r for r in there if r["id"] == reward["id"]), None) \
+                    or next((r for r in there if r["title"].casefold() == reward["title"].casefold()), None)
+                if found is None:
+                    if not reward["visible"]:
+                        continue
+                    found = account.api("POST", PATH, channel, {
+                        "title": reward["title"], "cost": reward["cost"], "prompt": about, "is_enabled": True,
+                        "is_user_input_required": typing})["data"][0]
+                else:
+                    change = {}
+                    if key in push:
+                        change = {k: reward[k] for k in ("title", "cost") if found[k] != reward[k]}
+                    if found["is_enabled"] != reward["visible"]:
+                        change["is_enabled"] = reward["visible"]
+                    if change:
+                        found = account.api("PATCH", PATH, {**channel, "id": found["id"]}, change)["data"][0]
+                result[key] = {"id": found["id"], "title": found["title"], "cost": found["cost"]}
+                # What was used while we weren't connected:
+                for use in account.api("GET", PATH + "/redemptions", {
+                        **channel, "reward_id": found["id"], "status": "UNFULFILLED", "first": 50})["data"]:
+                    uses.append(use)
+            return result, uses
+
+        def done(answer, error):
+            self._busy = False
+            if error is None:
+                self.problem = ""
+                for key, values in answer[0].items():
+                    if not (self._again and key in self._again):      # (changed again in the meantime)
+                        self._store(key, **values)
+                    else:
+                        self._store(key, id=values["id"])
+                for use in answer[1]:
+                    self.used(use)
+            else:
+                self._failed(error)
+            if self._again is not None:
+                self.sync(self._again)
+            self._show()
+        self.api.run_in_background(work, done)
+        self._show()
+
+    def _failed(self, error):
+        text = str(error)
+        if isinstance(error, LoginNeeded):
+            self.problem = ""                # status() asks for a new login
+        elif isinstance(error, Offline):
+            self.problem = "Twitch can't be reached. Trying again by itself…"
+            self.api.after(20000, self.sync)
+        elif "DUPLICATE" in text.upper():
+            self.problem = "Your channel already has another reward with that name. Choose a different one."
+        elif isinstance(error, TwitchError) and error.status == 403:
+            self.problem = "Twitch doesn't allow it: channel points are only for Affiliates and Partners."
+        else:
+            self.problem = f"Twitch says: {text}"
+        self.api.log(f"channel points: {text or type(error).__name__}")
+
+    def hide(self):
+        """Take the rewards off the channel, so nobody pays while the plugin isn't running.
+        (Not a daemon thread: when the player closes, this still gets to finish.)"""
+        account = self.plugin.own_account()
+        ids = [self.reward(key)["id"] for key in REWARDS if self._visible(key) and self.reward(key)["id"]]
+        if not (self.ready and ids):
+            return None
+        self.ready = False
+
+        def work():
+            for reward in ids:
+                try:
+                    account.api("PATCH", PATH, {"broadcaster_id": account.user_id, "id": reward},
+                                {"is_enabled": False}, timeout=5)
+                except (Offline, LoginNeeded, TwitchError):
+                    pass                     # what's used in the meantime is given back at the next start
+        thread = threading.Thread(target=work, name="plugin-twitch-hide")
+        thread.start()
+        return thread
+
+    # ------------------------------------------------------------ a reward was used
+    def used(self, use):
+        """use: the details from Twitch. The channel's other rewards come by here too."""
+        key = next((k for k in REWARDS if self.reward(k)["id"] == (use.get("reward") or {}).get("id")), None)
+        if key is None or use["id"] in self._seen:
+            return
+        self._seen.append(use["id"])
+        typed = (use.get("user_input") or "").replace("\U000e0000", "").strip()
+        message = {"id": None, "text": typed, "user": use.get("user_name") or use.get("user_login") or "",
+                   "user_id": use["user_id"], "roles": set(), "paid": True}
+
+        def answer(text, ok=True):
+            self._finish(key, use, message, text, ok)
+        if not self.reward(key)["on"]:
+            answer("That reward is turned off.", False)
+        elif self._age(use) > LATE:
+            answer("The music player wasn't running when you used that.", False)
+        elif key == "song":
+            self.plugin.requests.ask(typed, message, answer)
+        else:
+            self.plugin.skip_now(answer)
+
+    @staticmethod
+    def _age(use):
+        try:
+            return (datetime.now(timezone.utc) - datetime.fromisoformat(use["redeemed_at"])).total_seconds()
+        except (KeyError, ValueError, TypeError):
+            return 0
+
+    def _finish(self, key, use, message, text, ok):
+        """Mark it as done, or give the points back; then tell the viewer in chat."""
+        account, reward = self.plugin.own_account(), use["reward"]["id"]
+
+        def work():
+            for wait in (2, 5, None):
+                try:
+                    return account.api("PATCH", PATH + "/redemptions", {
+                        "broadcaster_id": account.user_id, "reward_id": reward, "id": use["id"]},
+                        {"status": "FULFILLED" if ok else "CANCELED"})
+                except Offline:
+                    if wait is None:
+                        raise
+                    time.sleep(wait)
+
+        def done(_, error):
+            said = text
+            if not ok:
+                said += " You got your points back." if error is None else \
+                    " Giving your points back didn't work, please ask the streamer."
+            if error is not None:
+                self.api.log(f"channel points: a use couldn't be {'finished' if ok else 'given back'}: {error}")
+            self.plugin.say(f"@{message['user']} {said}")
+            typed = f": {message['text']}" if message["text"] else ""
+            self.plugin.note(message["user"], f"★ {self.reward(key)['title']}{typed}", said)
+        self.api.run_in_background(work, done)
+
+    def _show(self):
+        if self.plugin.window is not None:
+            self.plugin.window.refresh_points()

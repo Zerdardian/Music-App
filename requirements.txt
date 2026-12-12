@@ -1,0 +1,5 @@
+pygame-ce>=2.5
+mutagen>=1.47
+pillow>=10.0
+numpy>=1.26
+pystray>=0.19

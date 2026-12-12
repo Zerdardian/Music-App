@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Now playing</title>
+<style>
+/* 1rem = 1/10 of the design's size unit: the script scales it to the size of the source in OBS. */
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: transparent; }
+body { font-family: "Segoe UI", "Yu Gothic UI", "Malgun Gothic", sans-serif; color: var(--text); display: flex;
+       align-items: center; --text: #fff; --soft: #ffffffb8; --accent: #1db954; --back: 18 20 26; --alpha: .9;
+       --cover: none; }
+body.right { justify-content: flex-end; }
+/* parts */
+#panel { display: flex; align-items: center; gap: 1.6rem; margin: 1rem; padding: 1.2rem; max-width: calc(100vw - 2rem);
+         border-radius: 1.6rem; background: rgb(var(--back) / var(--alpha)); opacity: 0; transform: translateX(-3rem);
+         transition: opacity .5s ease, transform .5s ease, background-color .6s ease; }
+body.right #panel { flex-direction: row-reverse; text-align: right; transform: translateX(3rem); }
+body.shown #panel { opacity: 1; transform: none; }
+#cover { width: 9.6rem; height: 9.6rem; flex: none; border-radius: .9rem; object-fit: cover; }
+#words { min-width: 0; flex: 1; }
+#cover, #words { transition: opacity .25s ease; }
+body.changing #cover, body.changing #words { opacity: 0; }
+.line { overflow: hidden; white-space: nowrap; }
+.line span { display: inline-block; }
+.line.long span { animation: glide var(--time) ease-in-out 2s infinite alternate; }
+@keyframes glide { 0%, 12% { transform: none; } 88%, 100% { transform: translateX(var(--far)); } }
+#title { font-size: 2.7rem; font-weight: 700; line-height: 1.3; }
+#artist { font-size: 1.9rem; line-height: 1.35; color: var(--soft); }
+#requester { font-size: 1.4rem; line-height: 1.3; color: var(--soft); }
+#requester b { font-weight: 600; color: var(--accent); }
+#avatar { width: 2.2rem; height: 2.2rem; margin-right: .6rem; border-radius: 50%; object-fit: cover;
+          vertical-align: middle; }
+#bar { height: .5rem; margin-top: 1.1rem; border-radius: 1rem; background: rgb(128 128 128 / .38); overflow: hidden; }
+#done { height: 100%; width: 0; border-radius: inherit; background: var(--accent); }
+#requester:not([hidden]) + #bar { margin-top: .8rem; }
+[hidden] { display: none !important; }
+
+/* the wide bar */
+body.bar #words { width: 46rem; }
+/* the card: cover on top */
+body.card #panel, body.card.right #panel { flex-direction: column; gap: 1.2rem; width: 28rem; transform: translateY(3rem); }
+body.card.shown #panel { transform: none; }
+body.card #cover { width: 25.6rem; height: 25.6rem; }
+body.card #words { width: 100%; }
+body.card #title { font-size: 2.3rem; }
+body.card #artist { font-size: 1.7rem; }
+/* only text: no background, so a shadow keeps it readable */
+body.words #panel { background: none; padding: 0 .8rem; }
+body.words #cover { display: none; }
+body.words #words { width: 60rem; text-shadow: 0 .1rem .3rem #000, 0 0 .8rem #000c;
+                    display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 1.2rem; }
+body.words.right #words { justify-content: flex-end; }
+body.words #title, body.words #bar { flex: 0 0 100%; }
+body.words #artist { max-width: 28rem; }        /* who requested it goes next to the artist */
+body.words #artist:has(+ [hidden]) { max-width: 100%; }
+body.words #requester { max-width: 30rem; }
+
+/* end of parts */
+
+/* ?preview: something behind it, instead of your stream */
+html.preview { background: linear-gradient(120deg, #35506b, #6b4a63 55%, #97724f); }
+</style>
+<style id="colors"></style>
+<style id="own"></style>
+</head>
+<body>
+<div id="panel">
+  <img id="cover" alt="" hidden>
+  <div id="words">
+    <div id="title" class="line"><span></span></div>
+    <div id="artist" class="line"><span></span></div>
+    <div id="requester" class="line" hidden><span><img id="avatar" alt="" hidden>Requested by <b></b></span></div>
+    <div id="bar"><div id="done"></div></div>
+  </div>
+</div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const SIZES = { bar: [640, 140], card: [300, 410], words: [640, 100] };
+const SOMEBODY = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">' +
+  '<path fill="#8b93a7" d="M0 0h20v20H0z"/><g fill="#fff"><circle cx="10" cy="7.5" r="3.6"/><circle cx="10" cy="20" r="7"/></g></svg>');
+const preview = new URLSearchParams(location.search).has("preview");
+if (preview) document.documentElement.classList.add("preview");
+let now = null, shownId = null, look = "", got = 0, changing = false, style = 0;
+
+function scale() {
+  const [w, h] = SIZES[look] || SIZES.bar;
+  let size = Math.min(innerWidth / w, innerHeight / h) * 10;
+  if (preview) size = Math.min(size, 12);
+  document.documentElement.style.fontSize = size + "px";
+  glide();
+}
+
+// Texts that don't fit move slowly from side to side.
+function glide() {
+  for (const line of document.querySelectorAll(".line")) {
+    const far = line.firstElementChild.offsetWidth - line.clientWidth;
+    const size = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    line.classList.toggle("long", far > 2);
+    line.style.setProperty("--far", -far + "px");
+    line.style.setProperty("--time", Math.max(4, far / size / 3) + "s");
+  }
+}
+
+function dress(s) {
+  const body = document.body;
+  if (look !== s.look.layout || body.classList.contains("right") !== (s.look.side === "right")) {
+    look = s.look.layout;
+    body.classList.remove("bar", "card", "words");
+    body.classList.add(look);
+    body.classList.toggle("right", s.look.side === "right");
+    scale();
+  }
+  // In a style sheet before the user's own, so that one can change them.
+  const colors = Object.entries({ ...s.colors, alpha: s.look.opacity / 100,
+                                  cover: s.cover ? `url("/cover?${s.id}-${s.cover}")` : "none" });
+  const text = "body {" + colors.map(([name, value]) => `--${name}: ${value};`).join(" ") + "}";
+  if ($("colors").textContent !== text) $("colors").textContent = text;
+  $("bar").hidden = !s.look.progress;
+  // For styling, the preview can have an example. A real request goes first.
+  const real = s.look.requester && s.requester || "", example = preview && s.look.example && !real;
+  const who = example ? "Viewer" : real, name = $("requester").querySelector("b");
+  const face = !who || !s.look.picture ? "" : example ? SOMEBODY : s.picture ? "/requester?" + s.picture : "";
+  if (name.textContent !== who || $("requester").hidden !== !who || ($("avatar").getAttribute("src") || "") !== face) {
+    name.textContent = who;
+    $("requester").hidden = !who;
+    $("avatar").hidden = !face;
+    if (face) $("avatar").src = face; else $("avatar").removeAttribute("src");
+    glide();
+  }
+}
+
+async function restyle(version) {
+  const answer = await fetch("/style", { cache: "no-store" });
+  $("own").textContent = await answer.text();
+  style = version;
+  glide();
+}
+
+const pause = ms => new Promise(done => setTimeout(done, ms));
+
+async function change(s) {
+  changing = true;
+  const body = document.body, first = !body.classList.contains("shown");
+  const picture = new Image();
+  if (s.cover) {
+    picture.src = "/cover?" + s.id + "-" + s.cover;
+    await Promise.race([picture.decode().catch(() => {}), pause(1500)]);
+  }
+  if (!first) { body.classList.add("changing"); await pause(260); }
+  $("title").firstElementChild.textContent = s.title;
+  $("artist").firstElementChild.textContent = s.artist;
+  $("artist").hidden = !s.artist;
+  $("cover").hidden = !s.cover;
+  if (s.cover) $("cover").src = picture.src;
+  dress(s);
+  glide();
+  shownId = s.id + "-" + s.cover;
+  body.classList.remove("changing");
+  changing = false;
+}
+
+function wanted(s) {
+  if (!s || !s.song) return false;
+  if (preview) return true;
+  if (!s.playing && !s.look.paused) return false;
+  return !s.look.seconds || s.age < s.look.seconds;
+}
+
+async function refresh() {
+  try {
+    const answer = await fetch("/state" + (preview ? "?preview" : ""), { cache: "no-store" });
+    now = await answer.json();
+    if (preview && !now.song)
+      now = { ...now, song: true, playing: false, id: 0, cover: 0, title: "Song title", artist: "Artist",
+              position: 70, length: 180 };
+    got = performance.now();
+    if (now.style !== style) await restyle(now.style);
+  } catch {
+    now = null;                       // the player is closed
+  }
+  const show = wanted(now);
+  document.body.classList.toggle("paused", !!now && !now.playing);
+  if (show && !changing) {
+    if (shownId !== now.id + "-" + now.cover) await change(now); else dress(now);
+  }
+  document.body.classList.toggle("shown", wanted(now));
+}
+
+function progress() {
+  if (now && now.song && now.length) {
+    const at = now.position + (now.playing ? (performance.now() - got) / 1000 : 0);
+    $("done").style.width = Math.min(100, at / now.length * 100) + "%";
+  } else $("done").style.width = "0";
+}
+
+addEventListener("resize", scale);
+scale();
+(async () => { for (;;) { await refresh(); await pause(400); } })();
+setInterval(progress, 100);
+</script>
+</body>
+</html>

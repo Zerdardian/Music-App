@@ -1,0 +1,512 @@
+"""The Twitch window: like Settings, with the pages in a sidebar on the left."""
+
+import tkinter as tk
+import webbrowser
+from tkinter import messagebox, ttk
+
+from .points import LONGEST_NAME, MOST_POINTS, REWARDS
+
+PAGES = ("Requests", "Connection", "Commands", "Channel points")
+REQUESTS, CONNECTION, COMMANDS, POINTS = range(4)
+CONSOLE_URL = "https://dev.twitch.tv/console/apps/create"
+WIDTH = 620                # of longer texts
+COOLDOWNS = (0, 5, 10, 15, 30, 60)
+PER_VIEWER = (1, 2, 3, 5, 10, 0)
+SKIP_MODS = (1, 2, 3, 4, 5)
+SKIP_VIEWERS = (0, 1, 2, 3, 4, 5, 7, 10, 15, 20, 30, 50)      # 0 = only mods can skip
+LONGEST = (4, 5, 6, 8, 10, 15, 30, 0)      # minutes
+ANNOUNCE = {"live": "Only while I'm live", "always": "Always", "off": "Off"}
+PLACES = ("At the end", "Before my own songs")
+STEPS = (
+    "Open Twitch's developer site and log in. Twitch may ask you to turn on two-factor login first.",
+    "Register an application with these details:\n"
+    "Name: anything that's still free, without “Twitch” in it\n"
+    "OAuth Redirect URL: http://localhost\n"
+    "Category: Chat Bot\n"
+    "Client Type: Public",
+    "Click Create, then Manage, and copy the Client ID. Paste it here and click Connect.",
+)
+
+
+class TwitchWindow:
+    last_page = None
+
+    def __init__(self, plugin, commands):
+        self.plugin = plugin
+        self.commands = commands
+        self.api = api = plugin.api
+        self.colors = colors = api.colors()
+        win = self.win = api.open_window("Twitch", "900x720")
+        win.minsize(820, 690)
+        win.transient(api.root)
+        win.protocol("WM_DELETE_WINDOW", self.close)
+        win.bind("<Escape>", lambda e: self.close())
+
+        side = ttk.Frame(win, style="Side.TFrame", width=190)
+        side.pack(side="left", fill="y")
+        side.pack_propagate(False)
+        ttk.Label(side, text="TWITCH", style="SideHead.TLabel", padding=(16, 18, 0, 6)).pack(anchor="w")
+        self.nav = tk.Listbox(side, height=len(PAGES), bg=colors["PANEL"], fg=colors["FG"],
+                              selectbackground=colors["TRACK_BG"], selectforeground=colors["ACCENT"],
+                              activestyle="none", borderwidth=0, highlightthickness=0,
+                              font=("Segoe UI", 10), exportselection=False)
+        for name in PAGES:
+            self.nav.insert("end", "  " + name)
+        self.nav.pack(fill="x", padx=8)
+        self.nav.bind("<<ListboxSelect>>", self._on_nav)
+
+        right = ttk.Frame(win)
+        right.pack(side="left", fill="both", expand=True)
+        self.title_label = ttk.Label(right, text="", style="View.TLabel", padding=(26, 14, 0, 4))
+        self.title_label.pack(anchor="w")
+        holder = ttk.Frame(right, padding=(26, 6, 22, 18))
+        holder.pack(fill="both", expand=True)
+        self.pages = [ttk.Frame(holder) for _ in PAGES]
+        self._build_requests(self.pages[REQUESTS])
+        self._build_connection(self.pages[CONNECTION])
+        self._build_commands(self.pages[COMMANDS])
+        self._build_points(self.pages[POINTS])
+        self.refresh()
+        self.refresh_recent()
+        self.refresh_requests()
+        page = TwitchWindow.last_page
+        self.show_page(page if page is not None else REQUESTS if plugin.account.ready else CONNECTION)
+
+    # ------------------------------------------------------------ pages
+    def show_page(self, index):
+        for page in self.pages:
+            page.pack_forget()
+        TwitchWindow.last_page = index
+        self.pages[index].pack(fill="both", expand=True)
+        self.title_label.configure(text=PAGES[index])
+        self.nav.selection_clear(0, "end")
+        self.nav.selection_set(index)
+
+    def _on_nav(self, event=None):
+        chosen = self.nav.curselection()
+        if chosen:
+            self.show_page(chosen[0])
+
+    def _entry(self, parent, width):
+        colors = self.colors
+        box = tk.Frame(parent, bg=colors["PANEL"])
+        entry = tk.Entry(box, width=width, bg=colors["PANEL"], fg=colors["FG"], insertbackground=colors["FG"],
+                         selectbackground=colors["TRACK_BG"], selectforeground=colors["FG"],
+                         relief="flat", font=("Segoe UI", 10))
+        entry.pack(fill="x", expand=True, padx=8, pady=5)
+        return box, entry
+
+    @staticmethod
+    def _heading(parent, text, first=False):
+        ttk.Label(parent, text=text, style="Section.TLabel").pack(anchor="w", pady=(0 if first else 18, 6))
+
+    @staticmethod
+    def _table(parent, columns, height, selectmode):
+        """columns: [(id, heading, width, stretch)]"""
+        frame = ttk.Frame(parent)
+        frame.pack(fill="both", expand=True)
+        tree = ttk.Treeview(frame, columns=[c[0] for c in columns[1:]], height=height, selectmode=selectmode)
+        bar = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=bar.set)
+        bar.pack(side="right", fill="y")
+        tree.pack(side="left", fill="both", expand=True)
+        for i, (name, heading, width, stretch) in enumerate(columns):
+            column = name if i else "#0"
+            tree.heading(column, text=heading, anchor="w")
+            tree.column(column, width=width, minwidth=min(width, 60), stretch=stretch, anchor="w")
+        return tree
+
+    # ------------------------------------------------------------ Requests
+    def _build_requests(self, page):
+        top = ttk.Frame(page)
+        top.pack(fill="x", pady=(0, 10))
+        self.open_var = tk.BooleanVar(self.win, self.plugin.settings["requests"])
+        ttk.Checkbutton(top, text="Take song requests", variable=self.open_var, takefocus=0,
+                        command=self._on_open).pack(side="left")
+        self.requests_label = ttk.Label(top, style="Muted.TLabel")
+        self.requests_label.pack(side="right")
+        bottom = ttk.Frame(page, padding=(0, 12, 0, 0))
+        bottom.pack(side="bottom", fill="x")
+        ttk.Button(bottom, text="Remove", takefocus=0, command=self._remove_requests).pack(side="right")
+        ttk.Label(bottom, style="Muted.TLabel", text="These songs are in Up next. You can change their order there."
+                  ).pack(side="left")
+        self.table = self._table(page, [("place", "PLACE", 65, False), ("title", "TITLE", 230, True),
+                                        ("artist", "ARTIST", 150, True), ("user", "REQUESTED BY", 140, False),
+                                        ("time", "TIME", 65, False)], 8, "extended")
+        self.table.bind("<Delete>", lambda e: self._remove_requests())
+
+    def refresh_requests(self):
+        chosen = set(self.table.selection())
+        self.table.delete(*self.table.get_children())
+        places = {path: i for i, path in enumerate(self.api.up_next(), 1)}
+        for request in self.plugin.requests.open:
+            path = request["path"]
+            self.table.insert("", "end", iid=path, text=places.get(path, "–"),
+                              values=(request["title"], request["artist"],
+                                      ("★ " if request.get("paid") else "") + request["user"], request["time"]))
+        self.table.selection_set([p for p in self.table.get_children() if p in chosen])
+        self._requests_text()
+
+    def update_places(self):
+        """The user's own songs in between can move the requests up or down."""
+        places = {path: str(i) for i, path in enumerate(self.api.up_next(), 1)}
+        for path in self.table.get_children():
+            if str(self.table.item(path, "text")) != places.get(path, "–"):
+                self.table.item(path, text=places.get(path, "–"))
+
+    def _requests_text(self):
+        count = len(self.plugin.requests.open)
+        if self.plugin.state != "connected":
+            text = "Not connected to Twitch"
+        elif not self.plugin.settings["requests"]:
+            text = "Closed: viewers are told that"
+        else:
+            text = f"{count} song{'' if count == 1 else 's'} waiting" if count else "No requests yet"
+        self.requests_label.configure(text=text)
+
+    def _on_open(self):
+        self.plugin.change(requests=self.open_var.get())
+        self.plugin.points.sync()           # its reward is hidden while requests are closed
+        self._requests_text()
+
+    def _remove_requests(self):
+        chosen = self.table.selection()
+        if chosen:
+            self.plugin.requests.remove(chosen)
+
+    # ------------------------------------------------------------ Connection
+    def _build_connection(self, page):
+        # Only one of these three is shown, see refresh().
+        self.setup = ttk.Frame(page)
+        for i, text in enumerate(STEPS, 1):
+            row = ttk.Frame(self.setup)
+            row.pack(fill="x", pady=(0, 10))
+            ttk.Label(row, text=f"{i}.", width=3).pack(side="left", anchor="n")
+            ttk.Label(row, text=text, wraplength=WIDTH - 30, justify="left").pack(side="left", anchor="w")
+        ttk.Button(self.setup, text="Open Twitch's developer site", takefocus=0,
+                   command=lambda: webbrowser.open(CONSOLE_URL)).pack(anchor="w", pady=(2, 18))
+        row = ttk.Frame(self.setup)
+        row.pack(fill="x")
+        ttk.Label(row, text="Client ID").pack(side="left", padx=(0, 12))
+        self.connect_button = ttk.Button(row, text="Connect", style="Accent.TButton", takefocus=0,
+                                         command=self._connect)
+        self.connect_button.pack(side="right", padx=(8, 0))
+        box, self.client_entry = self._entry(row, 36)
+        box.pack(side="left", fill="x", expand=True)
+        self.client_entry.insert(0, self.plugin.settings["client_id"])
+        self.client_entry.bind("<Return>", lambda e: self._connect())
+        self.login_label = ttk.Label(self.setup, wraplength=WIDTH, justify="left")
+        self.login_label.pack(anchor="w", pady=(12, 0))
+        ttk.Label(self.setup, style="Muted.TLabel", wraplength=WIDTH, justify="left",
+                  text="You approve this on Twitch's own page, so the player never sees your password. It asks to "
+                       "read chat, send messages and manage channel point rewards. The answers come from the account you approve it with, so "
+                       "use your bot account there if you have one.").pack(anchor="w", pady=(12, 0))
+
+        self.waiting = ttk.Frame(page)
+        ttk.Label(self.waiting, wraplength=WIDTH, justify="left",
+                  text="Check that Twitch shows this code, and approve it there:").pack(anchor="w")
+        self.code_label = ttk.Label(self.waiting, font=("Consolas", 30, "bold"), foreground=self.colors["ACCENT"])
+        self.code_label.pack(anchor="w", pady=(14, 14))
+        row = ttk.Frame(self.waiting)
+        row.pack(anchor="w")
+        ttk.Button(row, text="Open Twitch again", takefocus=0, command=self.open_login_page).pack(side="left")
+        self.copy_button = ttk.Button(row, text="Copy the link", takefocus=0, command=self._copy_link)
+        self.copy_button.pack(side="left", padx=8)
+        ttk.Button(row, text="Cancel", takefocus=0, command=self.plugin.cancel_login).pack(side="left")
+        self.waiting_label = ttk.Label(self.waiting, style="Muted.TLabel", wraplength=WIDTH, justify="left")
+        self.waiting_label.pack(anchor="w", pady=(16, 0))
+
+        self.connected = ttk.Frame(page)
+        self._heading(self.connected, "STATUS", first=True)
+        row = ttk.Frame(self.connected)
+        row.pack(fill="x")
+        ttk.Button(row, text="Log out", takefocus=0, command=self._log_out).pack(side="right")
+        self.toggle_button = ttk.Button(row, takefocus=0, command=self._toggle)
+        self.toggle_button.pack(side="right", padx=8)
+        self.status_label = ttk.Label(row, wraplength=400, justify="left")
+        self.status_label.pack(side="left")
+        self.account_label = ttk.Label(self.connected, style="Muted.TLabel")
+        self.account_label.pack(anchor="w", pady=(4, 0))
+
+        self._heading(self.connected, "CHAT")
+        row = ttk.Frame(self.connected)
+        row.pack(fill="x")
+        ttk.Label(row, text="Channel").pack(side="left", padx=(0, 12))
+        box, self.channel_entry = self._entry(row, 26)
+        box.pack(side="left")
+        ttk.Button(row, text="Use", takefocus=0, command=self._use_channel).pack(side="left", padx=8)
+        self.channel_entry.bind("<Return>", lambda e: self._use_channel())
+        ttk.Label(self.connected, style="Muted.TLabel", wraplength=WIDTH, justify="left",
+                  text="The chat to answer in. If you logged in with a bot account, put your own channel here."
+                  ).pack(anchor="w", pady=(6, 0))
+
+        self._heading(self.connected, "LAST COMMANDS")
+        self.recent = self._table(self.connected, [("time", "TIME", 65, False), ("user", "VIEWER", 110, False),
+                                                   ("typed", "TYPED", 170, True), ("answer", "ANSWER", 300, True)],
+                                  5, "none")
+
+    def refresh(self):
+        """Show how things are now."""
+        plugin = self.plugin
+        asking = plugin.state == "asking"
+        if plugin.code:
+            shown = self.waiting
+            self.waiting_label.configure(text=(
+                "For another account, such as a bot: copy the link, and open it in a private browser window where "
+                "you log in with that account.") if asking else (
+                f"Approve this one as {plugin.settings['channel']}. If your browser is logged in with your bot "
+                "account: copy the link, and open it in a private window."))
+            self.code_label.configure(text=plugin.code[0])
+            self.copy_button.configure(text="Copy the link")
+        elif plugin.account.ready and not asking:
+            shown = self.connected
+        else:
+            shown = self.setup
+        for frame in (self.setup, self.waiting, self.connected):
+            if frame is not shown:
+                frame.pack_forget()
+        shown.pack(fill="both", expand=True)
+
+        self.connect_button.configure(text="Connecting…" if asking else "Connect")
+        self.connect_button.state(["disabled" if asking else "!disabled"])
+        ended = "Your Twitch login has ended. Click Connect to log in again." if plugin.state == "login" else ""
+        self.login_label.configure(text=plugin.login_error or ended)
+
+        self._requests_text()
+        self.refresh_points()
+        channel = plugin.settings["channel"] or plugin.account.name
+        self.status_label.configure(text={
+            "connected": f"●  Connected to {channel}'s chat",
+            "connecting": "Connecting…",
+            "leaving": "Logging out…",
+            "waiting": "No connection with Twitch. Trying again by itself…",
+            "error": plugin.detail}.get(plugin.state, "Not connected"),
+            foreground=self.colors["ACCENT" if plugin.state == "connected" else "FG"])
+        self.account_label.configure(text=f"Logged in as {plugin.account.name}")
+        self.toggle_button.configure(text="Connect" if plugin.state in ("off", "error") else "Disconnect")
+        if self.win.focus_get() is not self.channel_entry:
+            self.channel_entry.delete(0, "end")
+            self.channel_entry.insert(0, channel)
+
+    def refresh_recent(self):
+        self.recent.delete(*self.recent.get_children())
+        for when, user, typed, answer in self.plugin.recent:
+            self.recent.insert("", "end", text=when, values=(user, typed, answer))
+
+    def _connect(self):
+        client_id = self.client_entry.get().strip()
+        if self.plugin.state == "asking":
+            return
+        if not (client_id.isascii() and client_id.isalnum()):
+            self.plugin.login_error = ("That isn't a Client ID: it only has letters and numbers." if client_id else
+                                       "Paste the Client ID first: a row of letters and numbers.")
+            self.refresh()
+            return
+        self.plugin.log_in(client_id)
+
+    def open_login_page(self):
+        self.show_page(CONNECTION)          # it shows the code
+        link = self.plugin.code[1] if self.plugin.code else ""
+        if link.startswith("https://"):
+            webbrowser.open(link)
+
+    def _copy_link(self):
+        if self.plugin.code:
+            self.win.clipboard_clear()
+            self.win.clipboard_append(self.plugin.code[1])
+            self.copy_button.configure(text="Copied")
+
+    def _toggle(self):
+        if self.plugin.state == "leaving":
+            return
+        if self.plugin.state in ("off", "error"):
+            self.plugin.change(connect=True)
+            self.plugin.connect()
+        else:
+            self.plugin.change(connect=False)     # stays off the next time too
+            self.plugin.disconnect()
+
+    def _log_out(self):
+        if messagebox.askyesno("Log out", "Log out of Twitch? The commands stop working until you connect again.",
+                               parent=self.win):
+            self.plugin.log_out()
+
+    def _use_channel(self):
+        # A link is fine too, like https://www.twitch.tv/name
+        name = self.channel_entry.get().strip().rstrip("/").rpartition("/")[2].lstrip("@#").lower()
+        self.win.focus_set()
+        self.plugin.points.hide()           # (from the channel we leave)
+        self.plugin.change(channel="" if name == self.plugin.account.name else name)
+        if self.plugin.state == "off":
+            self.refresh()
+        else:
+            self.plugin.connect()
+
+    # ------------------------------------------------------------ Commands
+    def _build_commands(self, page):
+        self._heading(page, "IN CHAT", first=True)
+        self.command_rows = {}
+        for key, (_, about) in self.commands.items():
+            on, name = self.plugin.command(key)
+            row = ttk.Frame(page)
+            row.pack(fill="x", pady=(0, 6))
+            var = tk.BooleanVar(self.win, on)
+            ttk.Checkbutton(row, variable=var, takefocus=0,
+                            command=lambda k=key, v=var: self.plugin.change_command(k, on=v.get())).pack(side="left")
+            box, entry = self._entry(row, 16)
+            box.pack(side="left", padx=(4, 14))
+            entry.insert(0, name)
+            for event in ("<Return>", "<FocusOut>"):
+                entry.bind(event, lambda e, k=key: self._rename(k))
+            ttk.Label(row, text=about).pack(side="left")
+            self.command_rows[key] = (var, entry)
+        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
+                  text="Click a name to change it. If Streamer.bot or another bot has the same command, turn one "
+                       "of them off, or viewers get two answers.").pack(anchor="w", pady=(6, 0))
+
+        self.choices = {}
+        ttk.Frame(page, height=8).pack()
+        self._choice(page, "announce", "Tell chat when a new song starts", list(ANNOUNCE), list(ANNOUNCE.values()))
+
+        self._heading(page, "SONG REQUESTS AND SKIPPING")
+        self._choice(page, "per_viewer", "Waiting songs per viewer", PER_VIEWER,
+                     [str(n) if n else "No limit" for n in PER_VIEWER])
+        self._choice(page, "longest", "Longest song", LONGEST, [f"{n} minutes" if n else "No limit" for n in LONGEST])
+        self._choice(page, "first", "Place in Up next", (False, True), PLACES)
+        self._choice(page, "skip_mods", "Mods needed to skip a song", SKIP_MODS, [str(n) for n in SKIP_MODS])
+        self._choice(page, "skip_viewers", "Viewers needed to skip a song", SKIP_VIEWERS,
+                     [str(n) if n else "0 (only mods)" for n in SKIP_VIEWERS])
+
+        self._heading(page, "AGAINST SPAM")
+        self._choice(page, "cooldown", "Wait between two answers to the same command", COOLDOWNS,
+                     [f"{n} seconds" if n else "Off" for n in COOLDOWNS])
+        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
+                  text="For song requests, this counts for each viewer separately. You and your mods have no limits "
+                       "and always get an answer. Your own skip always works right away.").pack(anchor="w", pady=(6, 0))
+
+    def _choice(self, page, setting, label, values, texts):
+        """A line with a setting to choose from a list."""
+        row = ttk.Frame(page)
+        row.pack(fill="x", pady=(0, 6))
+        ttk.Label(row, text=label).pack(side="left")
+        box = ttk.Combobox(row, state="readonly", width=21, values=texts)
+        now = self.plugin.settings[setting]
+        box.set(texts[values.index(now)] if now in values else now)
+        box.pack(side="right")
+
+        def chosen(event=None):
+            self.plugin.change(**{setting: values[box.current()]})
+            box.selection_clear()
+        box.bind("<<ComboboxSelected>>", chosen)
+        self.choices[setting] = box
+
+    def _rename(self, key):
+        entry = self.command_rows[key][1]
+        name = "".join(entry.get().split())
+        if name.strip("!"):
+            if name[0].isalnum():
+                name = "!" + name
+            taken = {self.plugin.command(k)[1].casefold() for k in self.commands if k != key}
+            if name != self.plugin.command(key)[1] and name.casefold() not in taken:
+                self.plugin.change_command(key, name=name)
+        entry.delete(0, "end")
+        entry.insert(0, self.plugin.command(key)[1])
+
+    # ------------------------------------------------------------ Channel points
+    def _build_points(self, page):
+        self._heading(page, "STATUS", first=True)
+        self.points_label = ttk.Label(page, wraplength=WIDTH, justify="left")
+        self.points_label.pack(anchor="w")
+        self.points_button = ttk.Button(page, takefocus=0, command=self._points_login)
+        self.rewards_heading = ttk.Label(page, text="REWARDS", style="Section.TLabel")
+        self.rewards_heading.pack(anchor="w", pady=(18, 6))
+        self.reward_rows = {}
+        texts = {"song": "Requests a song. It goes to the front of Up next, after others with points. The limit "
+                         "per viewer doesn't count, but the longest song does.",
+                 "skip": "Skips the song that's playing right away, without votes."}
+        for key in REWARDS:
+            row = ttk.Frame(page)
+            row.pack(fill="x")
+            var = tk.BooleanVar(self.win)
+            ttk.Checkbutton(row, variable=var, takefocus=0, command=lambda k=key: self._on_reward(k)).pack(side="left")
+            box, name = self._entry(row, 34)
+            box.pack(side="left", padx=(4, 14))
+            box, cost = self._entry(row, 9)
+            box.pack(side="left", padx=(0, 8))
+            ttk.Label(row, text="points").pack(side="left")
+            for entry in (name, cost):
+                for event in ("<Return>", "<FocusOut>"):
+                    entry.bind(event, lambda e, k=key: self._edit_reward(k))
+            ttk.Label(page, text=texts[key], style="Muted.TLabel", wraplength=WIDTH, justify="left").pack(
+                anchor="w", padx=(28, 0), pady=(4, 12))
+            self.reward_rows[key] = (var, name, cost)
+        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
+                  text="The player makes these rewards on your channel when you tick them. They're hidden there while "
+                       "the player is closed or not connected, and the song reward also while requests are closed.\n\n"
+                       "If a song can't be found or isn't allowed, or there's nothing to skip, viewers get their "
+                       "points back by themselves. Channel points only work for Twitch Affiliates and Partners."
+                  ).pack(anchor="w", pady=(6, 0))
+
+    def refresh_points(self):
+        points = self.plugin.points
+        need, text = points.status()
+        self.points_label.configure(text=text, foreground=self.colors["ACCENT" if text.startswith("●") else "FG"])
+        if need in ("own", "permission"):
+            self.points_button.configure(text="Log in again" if need == "permission" else
+                                         f"Log in as {self.plugin.settings['channel']}")
+            self.points_button.pack(anchor="w", pady=(10, 0), before=self.rewards_heading)
+            if self.plugin.login_error:
+                self.points_label.configure(text=f"{text}\n\n{self.plugin.login_error}")
+        else:
+            self.points_button.pack_forget()
+        focus = self.win.focus_get()
+        for key, (var, name, cost) in self.reward_rows.items():
+            reward = points.reward(key)
+            var.set(reward["on"])
+            for entry, value in ((name, reward["title"]), (cost, str(reward["cost"]))):
+                if entry is not focus and entry.get() != value:
+                    entry.delete(0, "end")
+                    entry.insert(0, value)
+
+    def show_points(self):
+        self.show_page(POINTS)
+
+    def _points_login(self):
+        second = self.plugin.own_account() is self.plugin.second
+        self.plugin.log_in(self.plugin.settings["client_id"], second)
+
+    def _on_reward(self, key):
+        self._edit_reward(key)
+        self.plugin.points.change(key, on=self.reward_rows[key][0].get())
+
+    def _edit_reward(self, key):
+        """Keep a new name or price, if it's one that Twitch accepts."""
+        var, name, cost = self.reward_rows[key]
+        now, ticked = self.plugin.points.reward(key), var.get()
+        title = " ".join(name.get().split())[:LONGEST_NAME] or now["title"]
+        others = {self.plugin.points.reward(k)["title"].casefold() for k in REWARDS if k != key}
+        if title.casefold() in others:
+            title = now["title"]
+        digits = "".join(c for c in cost.get() if c in "0123456789")
+        price = min(int(digits[:9]), MOST_POINTS) if digits.strip("0") else now["cost"]
+        for entry, value in ((name, title), (cost, str(price))):
+            if entry.get() != value:
+                entry.delete(0, "end")
+                entry.insert(0, value)
+        if (title, price) != (now["title"], now["cost"]):
+            self.plugin.points.change(key, title=title, cost=price)
+            var.set(ticked)
+
+    # ------------------------------------------------------------ window
+    def lift(self):
+        self.win.deiconify()
+        self.win.lift()
+        self.win.focus_set()
+
+    def close(self):
+        for key in self.command_rows:
+            self._rename(key)
+        for key in self.reward_rows:
+            self._edit_reward(key)
+        self.plugin.window = None
+        self.win.destroy()

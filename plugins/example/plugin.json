@@ -1,0 +1,8 @@
+{
+  "id": "example",
+  "name": "Example plugin",
+  "version": "1.0.0",
+  "description": "Shows what a plugin can do: a sidebar item with a small window, “Show in Explorer” for songs, and a log of the songs you play. A starting point for new plugins.",
+  "author": "Music Player",
+  "min_app_version": "1.1.0"
+}

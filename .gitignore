@@ -1,0 +1,12 @@
+# Your own data: library, playlists, listening history, settings, logs, and the Twitch login
+/data/
+
+# Made by Python
+__pycache__/
+*.pyc
+
+# Only works on the PC it was made on
+*.lnk
+
+*.tmp
+*.log

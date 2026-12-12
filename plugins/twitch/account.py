@@ -1,0 +1,259 @@
+"""Logging in to Twitch, keeping that login valid, and asking Twitch's API things.
+
+The login works with a code (Twitch's "device code flow"): the user approves the code on
+Twitch's own page, so the player never sees a password. What comes back is kept in
+login.dat, encrypted by Windows for this Windows user.
+"""
+
+import ctypes
+import http.client
+import json
+import os
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from ctypes import wintypes
+
+LOGIN_URL = "https://id.twitch.tv/oauth2"
+API_URL = "https://api.twitch.tv/helix"
+POINTS = "channel:manage:redemptions"         # channel points
+SCOPES = f"user:read:chat user:write:chat {POINTS}"      # read chat, and send messages
+
+
+class Offline(Exception):
+    """Twitch can't be reached (right now)."""
+
+
+class LoginNeeded(Exception):
+    """There's no login, or Twitch doesn't accept it any more."""
+
+
+class WrongAccount(Exception):
+    """The code was approved with another account than the one that's needed."""
+
+
+class TwitchError(Exception):
+    """Twitch said no."""
+
+    def __init__(self, status, message):
+        super().__init__(message or f"error {status}")
+        self.status = status
+
+
+def request(method, url, form=None, body=None, headers=None, timeout=15):
+    data, headers = None, dict(headers or {})
+    if form is not None:
+        data = urllib.parse.urlencode(form).encode()
+    elif body is not None:
+        data = json.dumps(body).encode()
+        headers["Content-Type"] = "application/json"
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, data, headers, method=method),
+                                    timeout=timeout) as r:
+            raw = r.read()
+    except urllib.error.HTTPError as exc:
+        try:
+            message = str(json.loads(exc.read()).get("message") or "")
+        except (OSError, ValueError, AttributeError, http.client.HTTPException):
+            message = ""
+        if exc.code >= 500:
+            raise Offline(f"Twitch has a problem (error {exc.code})") from None
+        raise TwitchError(exc.code, message) from None
+    except (OSError, http.client.HTTPException) as exc:     # URLError and timeouts are OSErrors
+        raise Offline(str(getattr(exc, "reason", exc))) from None
+    try:
+        return json.loads(raw) if raw else {}
+    except ValueError:
+        raise Offline("Twitch sent an unreadable answer") from None
+
+
+# ---------------------------------------------------------------- Windows encryption
+class _Blob(ctypes.Structure):
+    _fields_ = [("size", wintypes.DWORD), ("data", ctypes.POINTER(ctypes.c_char))]
+
+
+def _crypt(function, data):
+    buffer = ctypes.create_string_buffer(data, len(data))
+    source, result = _Blob(len(data), ctypes.cast(buffer, ctypes.POINTER(ctypes.c_char))), _Blob()
+    if not function(ctypes.byref(source), None, None, None, None, 1, ctypes.byref(result)):    # 1 = no pop-ups
+        raise OSError("Windows can't encrypt or decrypt the login")
+    try:
+        return ctypes.string_at(result.data, result.size)
+    finally:
+        free = ctypes.windll.kernel32.LocalFree
+        free.argtypes = [ctypes.c_void_p]
+        free(ctypes.cast(result.data, ctypes.c_void_p))
+
+
+def encrypt(data):
+    return _crypt(ctypes.windll.crypt32.CryptProtectData, data)
+
+
+def decrypt(data):
+    return _crypt(ctypes.windll.crypt32.CryptUnprotectData, data)
+
+
+# ---------------------------------------------------------------- the account
+class Account:
+    """The logged-in account. Safe to use from several threads."""
+
+    def __init__(self, data_dir, file="login.dat"):
+        self._path = os.path.join(data_dir, file)
+        self._lock = threading.RLock()
+        self._login = {}         # client_id, access, refresh, user_id, name, scopes (a list)
+        try:
+            with open(self._path, "rb") as f:
+                saved = json.loads(decrypt(f.read()))
+            if all(isinstance(saved.get(k), str) for k in ("client_id", "access", "refresh", "user_id", "name")):
+                self._login = saved
+        except (OSError, ValueError, AttributeError):
+            pass                 # not there, or made by another Windows user: log in again
+
+    @property
+    def ready(self):
+        return bool(self._login)
+
+    @property
+    def name(self):
+        return self._login.get("name", "")
+
+    @property
+    def user_id(self):
+        return self._login.get("user_id", "")
+
+    @property
+    def client_id(self):
+        return self._login.get("client_id", "")
+
+    @property
+    def can_points(self):
+        return POINTS in self._login.get("scopes", ())
+
+    def _keep(self, login):
+        self._login = login
+        os.makedirs(os.path.dirname(self._path), exist_ok=True)
+        with open(self._path + ".tmp", "wb") as f:
+            f.write(encrypt(json.dumps(login).encode()))
+        os.replace(self._path + ".tmp", self._path)
+
+    def _drop(self):
+        self._login = {}
+        try:
+            os.remove(self._path)
+        except OSError:
+            pass
+
+    def log_in(self, client_id, show_code, cancelled, must_be=""):
+        """Ask for a code, show_code(code, link), and wait until it's approved. True if it
+        was; False when cancelled() or when the code ran out. must_be: the only account that's fine."""
+        code = request("POST", LOGIN_URL + "/device", {"client_id": client_id, "scopes": SCOPES})
+        show_code(code["user_code"], code["verification_uri"])
+        wait, end = max(1, code.get("interval", 5)), time.monotonic() + code.get("expires_in", 1800)
+        while True:
+            pause = time.monotonic() + wait
+            while time.monotonic() < pause:
+                if cancelled():
+                    return False
+                time.sleep(0.1)
+            if time.monotonic() > end:
+                return False
+            try:
+                token = request("POST", LOGIN_URL + "/token", {
+                    "client_id": client_id, "scopes": SCOPES, "device_code": code["device_code"],
+                    "grant_type": "urn:ietf:params:oauth:grant-type:device_code"})
+                break
+            except Offline:
+                continue
+            except TwitchError as exc:
+                reason = str(exc).lower().replace("_", " ")
+                if "pending" in reason:
+                    continue
+                if "slow down" in reason:
+                    wait += 5
+                    continue
+                if "invalid device code" in reason:      # refused or run out
+                    return False
+                raise
+        # Renewing it once right away shows whether that will work later on.
+        try:
+            token = self._renewed(client_id, token["refresh_token"])
+        except TwitchError as exc:
+            if "secret" in str(exc).lower():
+                raise TwitchError(exc.status, "Set the Client Type of your app to Public on Twitch's "
+                                              "developer site, and connect again.") from None
+            raise
+        who = request("GET", LOGIN_URL + "/validate", headers={"Authorization": f"OAuth {token['access_token']}"})
+        if cancelled():
+            return False
+        if must_be and who["login"] != must_be:
+            raise WrongAccount(f"You approved it as {who['login']}, but it has to be {must_be}. Try again.")
+        with self._lock:
+            self._keep({"client_id": client_id, "access": token["access_token"], "refresh": token["refresh_token"],
+                        "user_id": who["user_id"], "name": who["login"], "scopes": who.get("scopes") or []})
+        return True
+
+    @staticmethod
+    def _renewed(client_id, refresh_token):
+        return request("POST", LOGIN_URL + "/token", {
+            "client_id": client_id, "grant_type": "refresh_token", "refresh_token": refresh_token})
+
+    def _renew(self, old):
+        """A new access token in place of `old` (they last about 4 hours)."""
+        with self._lock:
+            if not self._login:
+                raise LoginNeeded()
+            if self._login["access"] != old:
+                return               # another thread just did it
+            try:
+                token = self._renewed(self._login["client_id"], self._login["refresh"])
+            except TwitchError as exc:
+                if exc.status in (400, 401):
+                    self._drop()
+                    raise LoginNeeded() from None
+                raise
+            # Each refresh token works only once, so save the new one right away.
+            self._keep({**self._login, "access": token["access_token"], "refresh": token["refresh_token"]})
+
+    def _with_token(self, ask):
+        for attempt in (1, 2):
+            with self._lock:
+                access = self._login.get("access")
+            if not access:
+                raise LoginNeeded()
+            try:
+                return ask(access)
+            except TwitchError as exc:
+                if exc.status != 401:
+                    raise
+                if attempt == 2:
+                    raise LoginNeeded() from None
+                self._renew(access)
+
+    def check(self):
+        """Twitch wants the login checked when the app starts and every hour after."""
+        who = self._with_token(lambda access: request(
+            "GET", LOGIN_URL + "/validate", headers={"Authorization": f"OAuth {access}"}))
+        with self._lock:
+            # The account can be renamed, and older logins don't have the permissions listed.
+            now = {"name": who.get("login") or self._login.get("name"), "scopes": who.get("scopes") or []}
+            if self._login and {**self._login, **now} != self._login:
+                self._keep({**self._login, **now})
+
+    def api(self, method, path, query=None, body=None, timeout=15):
+        url = f"{API_URL}/{path}" + (f"?{urllib.parse.urlencode(query)}" if query else "")
+        return self._with_token(lambda access: request(method, url, body=body, timeout=timeout, headers={
+            "Authorization": f"Bearer {access}", "Client-Id": self.client_id}))
+
+    def log_out(self):
+        """Forget the login here right away. Returns a function that also ends it at Twitch
+        (slow, so for a background thread)."""
+        with self._lock:
+            login = dict(self._login)
+            self._drop()
+
+        def revoke():
+            if login:
+                request("POST", LOGIN_URL + "/revoke", {"client_id": login["client_id"], "token": login["access"]})
+        return revoke

@@ -1,0 +1,411 @@
+"""Twitch plugin: answers commands in your Twitch chat.
+
+    account.py  logging in, and asking Twitch's API things
+    chat.py     the connection: reading and sending chat messages
+    requests.py song requests: the rules, and who asked for what
+    points.py   channel points: the rewards, and giving points back
+    pictures.py the profile pictures of viewers who request songs
+    search.py   finding the song a viewer means
+    window.py   the window: Requests, Connection, Commands and Channel points
+"""
+
+import queue
+import time
+from collections import deque
+
+from .account import Account, Offline, TwitchError, WrongAccount
+from .chat import Chat
+from .points import Points
+from .requests import Requests, named
+from .window import TwitchWindow
+
+# The commands: id -> (standard name, what it does). Names and on/off can be changed.
+COMMANDS = {"song": ("!song", "Tells which song is playing"),
+            "sr": ("!sr", "Requests a song:  !sr artist title"),
+            "queue": ("!queue", "Tells which songs are up next"),
+            "wrongsong": ("!wrongsong", "Takes back the viewer's last request"),
+            "skip": ("!skip", "Skips the song that's playing, or votes for it")}
+MODS = {"broadcaster", "moderator"}
+PER_VIEWER = {"sr", "wrongsong", "skip"}     # for these, the waiting time counts for each viewer separately
+QUEUE_SHOWN = 3          # songs in the answer to !queue
+ANNOUNCE_AFTER = 4       # seconds a song has to play before chat hears about it
+SKIP_AGAIN = 5           # seconds before !skip works again
+DEFAULTS = {"client_id": "", "channel": "", "connect": True, "cooldown": 5, "commands": {},
+            "requests": True,       # taking requests
+            "per_viewer": 2,        # waiting requests of one viewer; 0 = no limit
+            "longest": 8,           # minutes; 0 = no limit
+            "skip_mods": 1,         # how many mods it takes to skip a song
+            "skip_viewers": 1,      # and how many viewers; 0 = viewers can't skip
+            "announce": "live",     # tell chat about each new song: "live" (only while streaming), "always" or "off"
+            "rewards": {},          # channel points, see points.py
+            "first": False}         # requests go before the user's own songs in Up next
+
+
+class Twitch:
+    """What stays while the plugin is on, also when its window is closed."""
+
+    def __init__(self, api):
+        self.api = api
+        self.window = None
+        self.account = Account(api.data_dir)
+        self.settings = {**DEFAULTS, **api.load_settings({})}
+        self.second = Account(api.data_dir, "channel.dat")    # the channel itself, if a bot does the chat
+        self.chat = None
+        self.second_chat = None                 # its connection, for channel points
+        self.state, self.detail = "off", ""     # see chat.py; also "off" (not connected) and "asking" (a login)
+        self.code = None                        # (code, link) while waiting for the approval
+        self.login_error = ""
+        self.recent = deque(maxlen=50)          # (time, user, what they typed, the answer)
+        self._login = 0                         # which login attempt counts
+        self._skipped = -1e9                    # when a song was last skipped with !skip
+        self._votes = {}                        # who wants to skip this song: viewer -> is it a mod?
+        self._announced = None                  # the last song chat heard about
+        api.on("song_started", self._song_started)
+        self._answered = {}                     # (command id, viewer or "") -> when it was last answered
+        self._events = queue.Queue()
+        self.requests = Requests(self)
+        self.points = Points(self)
+        self._poll()
+        self._tidy()
+        if self.account.ready and self.settings["connect"]:
+            self.connect()
+
+    # ------------------------------------------------------------ settings
+    def change(self, **settings):
+        self.settings.update(settings)
+        self.api.save_settings(self.settings)
+
+    def command(self, key):
+        """(on, name) of a command."""
+        saved = self.settings["commands"].get(key) or {}
+        return saved.get("on", True), saved.get("name") or COMMANDS[key][0]
+
+    def change_command(self, key, **values):
+        self.change(commands={**self.settings["commands"],
+                              key: {**(self.settings["commands"].get(key) or {}), **values}})
+
+    # ------------------------------------------------------------ connecting
+    def own_account(self):
+        """The login of the channel itself, for channel points."""
+        channel = self.settings["channel"]
+        return self.account if channel in ("", self.account.name) else self.second
+
+    def own_ready(self):
+        """Are we logged in with it?"""
+        own = self.own_account()
+        return own.ready and (own is self.account or own.name == self.settings["channel"])
+
+    def log_in(self, client_id, second=False):
+        """Get a code from Twitch and wait (in the background) until the user approved it.
+        second: for the channel's own account, next to a bot that does the chat."""
+        self._login += 1
+        attempt, account = self._login, self.second if second else self.account
+        self.login_error, self.code = "", None
+        if not second:
+            self.disconnect(show=False)
+            self.change(client_id=client_id, connect=True)
+            self.state = "asking"
+
+        def work():
+            return account.log_in(
+                client_id, lambda code, link: self._events.put((attempt, "code", code, link)),
+                lambda: attempt != self._login, self.settings["channel"] if second else "")
+
+        def done(approved, error):
+            if attempt != self._login:
+                return
+            self.code = None
+            if not second:
+                self.state = "off"
+            if isinstance(error, WrongAccount):
+                self.login_error = str(error)
+            elif isinstance(error, Offline):
+                self.login_error = "Twitch can't be reached. Check your internet connection and try again."
+            elif isinstance(error, TwitchError) and "public" in str(error).lower():
+                self.login_error = str(error)
+            elif isinstance(error, TwitchError) and "client" in str(error).lower():
+                self.login_error = "Twitch doesn't know this Client ID. Check that you copied all of it."
+            elif error is not None:
+                self.login_error = f"Connecting didn't work: {error}"
+            elif not approved:
+                self.login_error = "The code wasn't approved, or it ran out. Try again."
+            else:
+                self.api.log("logged in")
+                self.connect()
+            self._show()
+            if second and self.window is not None:
+                self.window.show_points()
+        self.api.run_in_background(work, done)
+        self._show()
+
+    def cancel_login(self):
+        self._login += 1
+        self.code = None
+        if self.state == "asking":
+            self.state = "off"
+        self._show()
+
+    def connect(self):
+        self.disconnect(show=False, hide=False)
+        self.state, self.detail = "connecting", ""
+        own = self.own_account()
+        points = self.points.wanted and self.own_ready() and own.can_points
+        self.chat = Chat(self.account, self.settings["channel"], self._events,
+                         points=points and own is self.account)
+        self.chat.start()
+        if points and own is self.second:       # Twitch wants a connection for each account
+            self.second_chat = Chat(own, "", self._events, chat=False, points=True)
+            self.second_chat.start()
+        self._show()
+
+    def disconnect(self, show=True, hide=True):
+        """hide: also take the rewards off the channel (not if we connect again right away)."""
+        if hide:
+            self.points.hide()
+        for chat in (self.chat, self.second_chat):
+            if chat is not None:
+                chat.stop()
+        self.chat = self.second_chat = None
+        self.points.lost()
+        self.state, self.detail = "off", ""
+        if show:
+            self._show()
+
+    def log_out(self):
+        hiding = self.points.hide()             # (before its login is gone)
+        accounts = [self.account, self.second]
+        self.disconnect(show=False)
+
+        def work():
+            if hiding is not None:
+                hiding.join()
+            for revoke in [account.log_out() for account in accounts]:
+                try:
+                    revoke()
+                except (Offline, TwitchError):
+                    pass                        # it's forgotten here anyway
+        # The logins are forgotten once the rewards are off the channel.
+        self.state = "leaving"
+        self._show()
+
+        def done(_, error):
+            self.state = "off"
+            self._show()
+        self.api.run_in_background(work, done)
+
+    def _show(self):
+        if self.window is not None:
+            self.window.refresh()
+
+    # ------------------------------------------------------------ what happens
+    def _poll(self):
+        while True:
+            try:
+                source, kind, *values = self._events.get_nowait()
+            except queue.Empty:
+                break
+            if kind == "code":
+                if source == self._login:
+                    self.code = tuple(values)
+                    self._show()
+                    if self.window is not None:
+                        self.window.open_login_page()
+            elif source is None or source not in (self.chat, self.second_chat):
+                continue                 # from a connection we've left
+            elif kind == "points_ready":
+                self.points.connected()
+            elif kind == "points_refused":
+                self.points.refused(values[0])
+            elif kind == "points":
+                self.points.used(values[0])
+            elif kind == "status" and source is self.second_chat:
+                if values[0] in ("waiting", "login"):
+                    self.points.lost()
+            elif kind == "status":
+                self._new_status(*values)
+            elif kind == "chat":
+                self._chat_message(*values)
+            elif kind == "problem":
+                self.api.log(f"a message wasn't sent: {values[0]}")
+                self.note("", "", f"Not sent: {values[0]}")
+        self.api.after(100, self._poll)
+
+    def _tidy(self):
+        """The user can change Up next at any time: follow that."""
+        self.requests.tidy()
+        if self.window is not None:
+            self.window.update_places()
+        self.api.after(1000, self._tidy)
+
+    def _song_started(self, song):
+        self._votes.clear()
+        self.api.after(int(ANNOUNCE_AFTER * 1000), lambda: self._announce(song["path"]))
+
+    def _announce(self, path):
+        """Tell chat about a new song, unless it was skipped or paused already."""
+        song, chat, when = self.api.current_song(), self.chat, self.settings["announce"]
+        if song is None or song["path"] != path or not song["playing"] or path == self._announced \
+                or when == "off" or self.state != "connected":
+            return
+        self._announced = path
+        request = self.requests.current
+        by = f", requested by @{request['user']}" if request and request["path"] == path else ""
+        text = f"Now playing: {named(song)}{by}"
+        if when == "always":
+            chat.send(text)
+            return
+
+        def done(live, error):
+            now = self.api.current_song()
+            if live and chat is self.chat and now is not None and now["path"] == path:
+                chat.send(text)
+        self.api.run_in_background(chat.is_live, done)
+
+    def _new_status(self, state, text):
+        if state == "connected":
+            self.api.log("connected")
+        elif state == "waiting":
+            self.api.log(f"no connection: {text}")
+        if state in ("waiting", "login", "error") and self.second_chat is None:
+            self.points.lost()
+        self.state, self.detail = state, text
+        if state in ("login", "error"):
+            self.chat = None
+            message = "Your login has ended. Connect again in the Twitch window." if state == "login" else text
+            self.api.log(message)
+            self.api.flash("Twitch: " + message)
+            self.api.notify("Twitch isn't connected", message)
+        self._show()
+
+    def say(self, text):
+        if self.chat is not None:
+            self.chat.send(text)
+
+    def note(self, user, typed, answer):
+        self.recent.appendleft((time.strftime("%H:%M"), user, typed, answer))
+        if self.window is not None:
+            self.window.refresh_recent()
+
+    def _chat_message(self, message):
+        typed = message["text"].split(None, 1)
+        if not typed:
+            return
+        for key in COMMANDS:
+            on, name = self.command(key)
+            if on and typed[0].casefold() == name.casefold():
+                break
+        else:
+            return
+        mod = bool(message["roles"] & MODS)
+        if key == "skip" and not mod and not self.settings["skip_viewers"]:
+            return
+        # Mods and the streamer always get an answer; others not too soon after the last one.
+        now = time.monotonic()
+        counts_for = (key, message["user_id"] if key in PER_VIEWER else "")
+        if not mod and now - self._answered.get(counts_for, -1e9) < self.settings["cooldown"]:
+            return
+        if len(self._answered) > 500:
+            self._answered.clear()
+        self._answered[counts_for] = now
+
+        def answer(text, ok=True):
+            if self.chat is not None:
+                self.chat.send(text, message["id"])
+            self.note(message["user"], message["text"], text)
+        getattr(self, "do_" + key)(message, typed[1] if len(typed) > 1 else "", answer)
+
+    # ------------------------------------------------------------ commands
+    def do_song(self, message, rest, answer):
+        song = self.api.current_song()
+        if song is None:
+            answer("Nothing is playing right now.")
+            return
+        request = self.requests.current
+        by = f", requested by {request['user']}" if request and request["path"] == song["path"] else ""
+        answer(f"{'Now playing' if song['playing'] else 'Paused'}: {named(song)}{by}")
+
+    def do_sr(self, message, rest, answer):
+        self.requests.ask(rest, message, answer)
+
+    def do_queue(self, message, rest, answer):
+        waiting = self.api.up_next()
+        if not waiting:
+            on, name = self.command("sr")
+            answer("No songs are waiting." +
+                   (f" Request one with {name}!" if on and self.settings["requests"] else ""))
+            return
+        songs = [named(self.api.song(path)) for path in waiting[:QUEUE_SHOWN]]
+        text = "Up next: " + ", ".join(f"{i}. {s if len(s) <= 90 else s[:89] + '…'}" for i, s in enumerate(songs, 1))
+        if len(waiting) > QUEUE_SHOWN:
+            text += f", and {len(waiting) - QUEUE_SHOWN} more"
+        # Their own songs further on:
+        own = [str(i) for i, path in enumerate(waiting, 1) if i > QUEUE_SHOWN and any(
+            r["path"] == path and r["user_id"] == message["user_id"] for r in self.requests.open)]
+        if own:
+            text += f". Yours: number {' and '.join(own[:5])}"
+        answer(text + ".")
+
+    def do_wrongsong(self, message, rest, answer):
+        answer(self.requests.take_back(message))
+
+    def do_skip(self, message, rest, answer):
+        song = self._to_skip(answer)
+        if song is None:
+            return
+        who, mod = message["user_id"], bool(message["roles"] & MODS)
+        again = who in self._votes
+        self._votes[who] = mod
+        mods, everyone = sum(self._votes.values()), len(self._votes)      # a mod is a viewer too
+        need_mods, need_viewers = self.settings["skip_mods"], self.settings["skip_viewers"]
+        if "broadcaster" not in message["roles"] and mods < need_mods \
+                and not (need_viewers and everyone >= need_viewers):
+            count = f"{mods} of {need_mods} mods" if mod else f"{everyone} of {need_viewers} votes"
+            answer(("You already voted. " if again else "") + f"{count} to skip {named(song)}.")
+            return
+        self.skip_now(answer)
+
+    def _to_skip(self, answer):
+        """The song that's playing, or None (and an answer) if it can't be skipped."""
+        song = None
+        if time.monotonic() - self._skipped < SKIP_AGAIN:     # two people with the same idea
+            answer("That song was just skipped already.", False)
+        else:
+            song = self.api.current_song()
+            if song is None:
+                answer("Nothing is playing right now.", False)
+        return song
+
+    def skip_now(self, answer):
+        song = self._to_skip(answer)
+        if song is not None:
+            self._skipped = time.monotonic()
+            self._votes.clear()
+            self.api.next_song()
+            answer(f"Skipped {named(song)}.")
+
+    # ------------------------------------------------------------ window
+    def open(self):
+        if self.window is not None:
+            self.window.lift()
+        else:
+            self.window = TwitchWindow(self, COMMANDS)
+
+    def close(self):
+        self._login += 1
+        self.disconnect(show=False)
+        if self.window is not None:
+            self.window.close()
+
+
+_plugin = None
+
+
+def activate(api):
+    global _plugin
+    _plugin = Twitch(api)
+    api.add_sidebar_item("Twitch", _plugin.open)
+
+
+def deactivate(api):
+    if _plugin is not None:
+        _plugin.close()

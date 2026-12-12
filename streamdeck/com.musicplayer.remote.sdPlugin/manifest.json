@@ -1,0 +1,304 @@
+{
+  "SDKVersion": 2,
+  "Name": "Music Player",
+  "Version": "1.2.0.0",
+  "Author": "Music Player",
+  "Description": "Control the Music Player app: play/pause, skip, shuffle, repeat, volume, playlists, Favourites and smart lists, next album, sleep timer, audio output, and the song that's playing with its album cover (keys, dials and touch strip). Needs the app to be running with Settings › Allow Stream Deck control turned on.",
+  "Icon": "imgs/plugin-icon",
+  "Category": "Music Player",
+  "CategoryIcon": "imgs/category-icon",
+  "CodePath": "plugin/index.html",
+  "PropertyInspectorPath": "pi/index.html",
+  "Actions": [
+    {
+      "UUID": "com.musicplayer.remote.playpause",
+      "Name": "Play / Pause",
+      "Tooltip": "Play or pause. The key shows whether music is playing.",
+      "Icon": "imgs/action-playpause",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key-play",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.musicplayer.remote.next",
+      "Name": "Next Song",
+      "Tooltip": "Skip to the next song (Up next goes first).",
+      "Icon": "imgs/action-next",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key-next",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.musicplayer.remote.previous",
+      "Name": "Previous Song",
+      "Tooltip": "Go back a song. More than 3 seconds in, it restarts the song instead.",
+      "Icon": "imgs/action-previous",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key-previous",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.musicplayer.remote.nextalbum",
+      "Name": "Next Album",
+      "Tooltip": "Skip to the next album (or, in a list, to the next song from another album).",
+      "Icon": "imgs/action-nextalbum",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key-nextalbum",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.musicplayer.remote.nowplaying",
+      "Name": "Now Playing",
+      "Tooltip": "Shows the album cover and title of the song that's playing. Press to play/pause.",
+      "Icon": "imgs/action-nowplaying",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key-nowplaying",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.musicplayer.remote.shuffle",
+      "Name": "Shuffle",
+      "Tooltip": "Turn shuffle on or off. Lights up green while it's on.",
+      "Icon": "imgs/action-shuffle",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key-shuffle",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.musicplayer.remote.repeat",
+      "Name": "Repeat",
+      "Tooltip": "Switch between repeat off, repeat all and repeat one.",
+      "Icon": "imgs/action-repeat",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key-repeat",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.musicplayer.remote.volume",
+      "Name": "Volume",
+      "Tooltip": "Volume up, volume down or mute (choose in the settings). Hold to keep changing the volume.",
+      "Icon": "imgs/action-volume",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key-volume",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.musicplayer.remote.random",
+      "Name": "Play Random",
+      "Tooltip": "Play a random song: from the list that's playing, all music, a playlist, Favourites or a smart list, or a random album.",
+      "Icon": "imgs/action-random",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key-random",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.musicplayer.remote.playlist",
+      "Name": "Play Playlist",
+      "Tooltip": "Start playing a playlist, your Favourites or a smart list. Lights up while it's playing.",
+      "Icon": "imgs/action-playlist",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key-playlist",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.musicplayer.remote.favourite",
+      "Name": "Favourite",
+      "Tooltip": "Add the song that's playing to your Favourites, or take it out again. The heart turns green for a favourite.",
+      "Icon": "imgs/action-favourite",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key-favourite",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.musicplayer.remote.addtoplaylist",
+      "Name": "Add Song to Playlist",
+      "Tooltip": "Adds the song that's playing to a playlist. Shows a check mark when the song is already in it.",
+      "Icon": "imgs/action-addtoplaylist",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key-addtoplaylist",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.musicplayer.remote.sleep",
+      "Name": "Sleep Timer",
+      "Tooltip": "Start or stop the sleep timer. Shows the time left; the music fades out and pauses.",
+      "Icon": "imgs/action-sleep",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key-sleep",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.musicplayer.remote.output",
+      "Name": "Audio Output",
+      "Tooltip": "Switch the music to a speaker or headset. Lights up while it's the one playing.",
+      "Icon": "imgs/action-output",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key-output",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.musicplayer.remote.volumedial",
+      "Name": "Volume Dial",
+      "Tooltip": "Turn to change the volume. Press or tap the screen to mute.",
+      "Icon": "imgs/action-volume",
+      "Controllers": [
+        "Encoder"
+      ],
+      "Encoder": {
+        "layout": "$B1",
+        "TriggerDescription": {
+          "Rotate": "Volume",
+          "Push": "Mute / unmute",
+          "Touch": "Mute / unmute"
+        }
+      },
+      "States": [
+        {
+          "Image": "imgs/key-volume",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.musicplayer.remote.nowplayingdial",
+      "Name": "Now Playing Dial",
+      "Tooltip": "Shows the song with its cover on the touch strip. Turn to seek (or to skip songs), press or tap to play/pause, hold the screen for the next song.",
+      "Icon": "imgs/action-nowplaying",
+      "Controllers": [
+        "Encoder"
+      ],
+      "Encoder": {
+        "layout": "layouts/nowplaying.json",
+        "TriggerDescription": {
+          "Rotate": "Seek (or previous / next)",
+          "Push": "Play / Pause",
+          "Touch": "Play / Pause",
+          "LongTouch": "Next song"
+        }
+      },
+      "States": [
+        {
+          "Image": "imgs/key-nowplaying",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.musicplayer.remote.playlistdial",
+      "Name": "Playlist Dial",
+      "Tooltip": "Turn to scroll through your playlists, Favourites and smart lists; press or tap to play one.",
+      "Icon": "imgs/action-playlist",
+      "Controllers": [
+        "Encoder"
+      ],
+      "Encoder": {
+        "layout": "layouts/nowplaying.json",
+        "TriggerDescription": {
+          "Rotate": "Choose a list",
+          "Push": "Play it",
+          "Touch": "Play it",
+          "LongTouch": "Random song from it"
+        }
+      },
+      "States": [
+        {
+          "Image": "imgs/key-playlist",
+          "ShowTitle": false
+        }
+      ]
+    }
+  ],
+  "OS": [
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    }
+  ],
+  "Software": {
+    "MinimumVersion": "6.4"
+  }
+}

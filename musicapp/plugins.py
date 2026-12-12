@@ -1,0 +1,512 @@
+"""Plugins: extra features in their own folder, turned on or off in Settings › Plugins.
+
+Each plugin is a folder in plugins/ (next to the musicapp folder) with:
+
+    plugin.json   {"id": "hello", "name": "Hello", "version": "1.0.0",
+                   "description": "...", "author": "...",
+                   "min_app_version": "1.1.0",          (optional)
+                   "requires": ["yt_dlp"]}               (optional: Python modules it needs)
+    plugin.py     def activate(api): ...                 (required)
+                  def deactivate(api): ...               (optional)
+
+A plugin only does things through `api` (a PluginAPI): sidebar items, song menu
+items, events, adding songs, a settings file, background work and so on. See
+plugins/README.md. Everything a plugin does is wrapped: an error in a plugin is
+shown in Settings and logged, and never takes the player down.
+"""
+
+import importlib.util
+import json
+import os
+import re
+import sys
+import threading
+import time
+import traceback
+import types
+from collections import Counter
+
+from . import __version__
+from .core.artists import split_names
+from .core.themes import DEFAULT_THEME, accent_from_cover
+
+EVENTS = ("song_started", "library_changed", "app_closing")
+_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
+
+
+def version_tuple(text):
+    return tuple(int(n) for n in re.findall(r"\d+", str(text))[:3]) or (0,)
+
+
+class PluginInfo:
+    """A plugin found on disk (whether it's running or not)."""
+
+    def __init__(self, folder, manifest):
+        self.folder = folder
+        self.id = manifest["id"]
+        self.name = str(manifest.get("name") or self.id)
+        self.version = str(manifest.get("version") or "")
+        self.description = str(manifest.get("description") or "")
+        self.author = str(manifest.get("author") or "")
+        self.min_app_version = str(manifest.get("min_app_version") or "")
+        self.requires = [str(r) for r in manifest.get("requires") or []]
+        self.module = None
+        self.api = None
+        self.error = None         # why it isn't running (text), or None
+
+    @property
+    def running(self):
+        return self.api is not None
+
+    def missing(self):
+        """Python modules it needs that aren't installed."""
+        return [r for r in self.requires if importlib.util.find_spec(r) is None]
+
+    def problem(self):
+        """Why it can't be turned on, or None."""
+        if self.min_app_version and version_tuple(__version__) < version_tuple(self.min_app_version):
+            return f"Needs Music Player {self.min_app_version} or newer (this is {__version__})."
+        missing = self.missing()
+        if missing:
+            return "Needs " + ", ".join(missing) + ": install with  pip install " + " ".join(
+                m.replace("_", "-") for m in missing)
+        return None
+
+
+class PluginAPI:
+    """What a plugin can use. One per running plugin; it cleans up after the
+    plugin when it's turned off (menu items, sidebar items, events, windows)."""
+
+    def __init__(self, manager, info):
+        self._manager = manager
+        self._app = manager.app
+        self._info = info
+        self._items = []          # sidebar items: (label, callback)
+        self._song_items = []     # song menu items: (label, callback)
+        self._events = {e: [] for e in EVENTS}
+        self._windows = []
+        self._shared = {}         # what other plugins can read: name -> value
+        self._closed = False
+        self.id = info.id
+        self.name = info.name
+        self.app_version = __version__
+        self.plugin_dir = info.folder
+        self.data_dir = os.path.join(manager.data_dir, info.id)   # the plugin's own files
+
+    # ---------------------------------------------------------------- the UI
+    def add_sidebar_item(self, label, callback):
+        """An item in the sidebar's PLUGINS list; callback() when it's clicked."""
+        self._items.append((str(label), callback))
+        self._manager.changed()
+
+    def add_song_menu_item(self, label, callback):
+        """An item in the menu when you right-click songs; callback(paths)."""
+        self._song_items.append((str(label), callback))
+
+    def open_window(self, title, size="640x480"):
+        """A window in the app's colours. Closed when the plugin is turned off."""
+        import tkinter as tk
+        win = tk.Toplevel(self._app.root, bg=self.colors()["BG"])
+        win.title(title)
+        win.geometry(size)
+        self._windows.append(win)
+        win.bind("<Destroy>", lambda e: e.widget is win and win in self._windows
+                 and self._windows.remove(win), add="+")
+        return win
+
+    def colors(self):
+        """The current colours: BG, PANEL, FG, MUTED, TRACK_BG, SOFT, ACCENT, ACCENT_ACTIVE, ON_ACCENT."""
+        return dict(self._app._palette)
+
+    def flash(self, text):
+        """A short message at the bottom of the sidebar."""
+        self._app._flash(text)
+
+    def notify(self, title, message):
+        """A Windows notification (if the tray icon is on)."""
+        if self._app.tray is not None:
+            self._app.tray.notify(title, message)
+
+    @property
+    def root(self):
+        """The main Tk window (to make dialogs belong to it)."""
+        return self._app.root
+
+    # ---------------------------------------------------------------- music
+    def music_folders(self):
+        return list(self._app.folders)
+
+    def add_songs(self, paths):
+        """Add music files to the library (for example ones the plugin made)."""
+        paths = [os.path.normpath(p) for p in paths if os.path.isfile(p)]
+        if paths:
+            app = self._app
+            if app.excluded & set(paths):
+                app.excluded.difference_update(paths)
+                app._save_excluded()
+            app.scan(iter(paths))
+        return len(paths)
+
+    def current_song(self):
+        """The song that's playing (or paused) as a dict, or None."""
+        song = self.song(self._app.player.current)
+        if song is not None:
+            song["playing"] = self._app.player.is_playing
+            song["position"] = self._app.player.position
+        return song
+
+    def song(self, path):
+        """One song of the library as a dict (path, title, artist, album, length), or None."""
+        m = self._app.meta.get(path)
+        return m and {"path": path, "title": m["title"], "artist": m["artist"], "album": m["album"],
+                      "length": m["length"]}
+
+    def cover(self, path, size=300):
+        """The cover of a song as a square picture (a PIL image), or None. Reads from disk, so
+        use it in run_in_background()."""
+        key = self._app.track_album.get(path)
+        return self._app.covers.album_image(key, size) if key else None
+
+    @staticmethod
+    def cover_color(image):
+        """A clear colour from a cover ("#rrggbb") that reads well on dark, or None if it has none."""
+        return accent_from_cover(image, DEFAULT_THEME)
+
+    def next_song(self):
+        """Skip to the next song, like the Next button."""
+        self._app.next()
+
+    def play(self, path):
+        app = self._app
+        if path in app.meta:
+            app.play_path(path, app.view_for_stats_song(path))
+            return True
+        return False
+
+    def up_next(self, unloaded=False):
+        """The paths of the songs waiting in Up next, in order. unloaded=True: also songs the
+        player can't find (yet), for example while it's still starting up."""
+        return [p for p in self._app.up_next if unloaded or p in self._app.meta]
+
+    def add_to_up_next(self, paths, at=None):
+        """Put songs from the library in Up next: at the end, or at place `at` (0 = first).
+        Songs that are waiting already stay where they are. Returns how many were added."""
+        app = self._app
+        waiting = self.up_next()
+        new = [p for p in dict.fromkeys(paths) if p in app.meta and p not in app.up_next]
+        if new:
+            at = len(waiting) if at is None else max(0, at)
+            # (Counted in the whole list, which can also have songs that aren't loaded yet.)
+            at = app.up_next.index(waiting[at]) if at < len(waiting) else len(app.up_next)
+            app.up_next[at:at] = new
+            app._queue_changed()
+        return len(new)
+
+    def remove_from_up_next(self, paths):
+        app, paths = self._app, set(paths)
+        if paths & set(app.up_next):
+            app.up_next[:] = [p for p in app.up_next if p not in paths]
+            app._queue_changed()
+
+    def library(self):
+        """All song paths in the library."""
+        return list(self._app.library)
+
+    def songs(self):
+        """Every song in the library: [{"path", "title", "artist", "album", "length"}]."""
+        meta = self._app.meta
+        return [{"path": p, "title": m["title"], "artist": m["artist"], "album": m["album"], "length": m["length"]}
+                for p in self._app.library if (m := meta.get(p))]
+
+    def artists(self):
+        """The names of all artists in the library, each in its most used spelling."""
+        spellings = {}
+        for path in self._app.library:
+            meta = self._app.meta.get(path)
+            if meta:
+                for name in split_names(meta["artist"]) + split_names(meta.get("albumartist") or ""):
+                    spellings.setdefault(name.casefold(), Counter())[name] += 1
+        return [names.most_common(1)[0][0] for names in spellings.values()]
+
+    def playlists(self):
+        """The names of the user's playlists."""
+        return list(self._app.playlists)
+
+    def get_playlist(self, name):
+        """The song paths in this playlist, or None if there's no such playlist."""
+        songs = self._app.playlists.get(name)
+        return None if songs is None else list(songs)
+
+    def save_playlist(self, name, paths):
+        """Make a playlist, or give an existing one these songs. Songs that aren't in the
+        library (yet) show up once they are."""
+        app = self._app
+        app.playlists[name] = list(dict.fromkeys(os.path.normpath(p) for p in paths))
+        app._refresh_playlist_nav()
+        if app.view == name:
+            app._rebuild_in_place()
+        app._save_state()
+
+    # ---------------------------------------------------------------- events
+    def on(self, event, callback):
+        """Get told when something happens: "song_started" (callback(song dict)),
+        "library_changed" (callback()), "app_closing" (callback())."""
+        if event not in self._events:
+            raise ValueError(f"unknown event {event!r}; choose from {', '.join(EVENTS)}")
+        self._events[event].append(callback)
+
+    # ---------------------------------------------------------------- other plugins
+    def share(self, name, value):
+        """Let other plugins read this value (see shared). It's gone when this plugin is turned off."""
+        self._shared[name] = value
+
+    def shared(self, plugin_id, name, default=None):
+        """What another plugin shares under this name; default if it doesn't, or isn't on."""
+        info = self._manager.plugins.get(plugin_id)
+        return info.api._shared.get(name, default) if info is not None and info.running else default
+
+    # ---------------------------------------------------------------- helpers
+    def run_in_background(self, work, done=None):
+        """Run work() on a separate thread (for slow things such as downloads);
+        then done(result, error) on the app's thread. Don't touch the window from work()."""
+        def run():
+            try:
+                result, error = work(), None
+            except Exception as exc:     # handed to done()
+                result, error = None, exc
+                self.log("background work failed:\n" + traceback.format_exc())
+            if done is not None and not self._closed:
+                self._manager.call_soon(self, done, result, error)
+        threading.Thread(target=run, daemon=True, name=f"plugin-{self.id}").start()
+
+    def after(self, ms, callback):
+        """callback() after ms milliseconds, on the app's thread."""
+        self._app.root.after(ms, lambda: not self._closed and self._manager.guard(self._info, callback))
+
+    def load_settings(self, default=None):
+        path = os.path.join(self.data_dir, "settings.json")
+        try:
+            with open(path, encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return {} if default is None else default
+
+    def save_settings(self, settings):
+        os.makedirs(self.data_dir, exist_ok=True)
+        path = os.path.join(self.data_dir, "settings.json")
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(settings, f, indent=1, ensure_ascii=False)
+        os.replace(tmp, path)
+
+    def log(self, message):
+        """A line in today's file in data/logs/plugins."""
+        self._manager.log(f"[{self.id}] {message}")
+
+
+class PluginManager:
+    def __init__(self, app, plugins_dir, data_dir, day_log):
+        self.app = app
+        self.plugins_dir = plugins_dir
+        self.data_dir = data_dir
+        self.day_log = day_log     # see core/logs.py
+        self.plugins = {}          # id -> PluginInfo, in name order
+        self.enabled = set()       # ids the user turned on (saved in the settings)
+        self._pending = []         # (api, callback, args) from background threads
+        self._lock = threading.Lock()
+        self.on_change = None      # called when sidebar items change
+
+    # ---------------------------------------------------------------- finding
+    def discover(self):
+        """Look for plugins in the plugins folder (running ones stay as they are)."""
+        found = {}
+        try:
+            names = sorted(os.listdir(self.plugins_dir))
+        except OSError:
+            names = []
+        for name in names:
+            folder = os.path.join(self.plugins_dir, name)
+            manifest_path = os.path.join(folder, "plugin.json")
+            if not os.path.isfile(manifest_path) or not os.path.isfile(os.path.join(folder, "plugin.py")):
+                continue
+            try:
+                with open(manifest_path, encoding="utf-8") as f:
+                    manifest = json.load(f)
+                if not isinstance(manifest, dict) or not _ID.match(str(manifest.get("id", ""))):
+                    raise ValueError('plugin.json needs an "id" (lowercase letters, digits, - and _)')
+            except (OSError, ValueError) as exc:
+                self.log(f"skipped {folder}: {exc}")
+                continue
+            pid = manifest["id"]
+            if pid in found:
+                # Two plugins with one id (say, a copy of a folder): the one whose
+                # folder is named after the id wins.
+                keep, drop = (folder, found[pid].folder) if name == pid else (found[pid].folder, folder)
+                self.log(f"skipped {drop}: the id “{pid}” is already used by {keep}")
+                if keep == found[pid].folder:
+                    continue
+            old = self.plugins.get(pid)
+            found[pid] = old if old is not None and old.running else PluginInfo(folder, manifest)
+        # Plugins whose folder is gone: turn them off.
+        for pid, info in self.plugins.items():
+            if pid not in found and info.running:
+                self.stop(pid)
+        self.plugins = dict(sorted(found.items(), key=lambda kv: kv[1].name.casefold()))
+        return list(self.plugins.values())
+
+    # ---------------------------------------------------------------- on / off
+    def start_enabled(self):
+        for pid in list(self.enabled):
+            if pid in self.plugins and not self.start(pid):
+                self._turned_off(pid)
+
+    def _turned_off(self, pid):
+        """It failed: show it as off in Settings, and don't try again next time."""
+        self.enabled.discard(pid)
+        try:
+            self.app._save_state()
+        except Exception:
+            pass
+
+    def set_enabled(self, pid, on):
+        """The user's choice in Settings: start or stop it, and remember."""
+        if on:
+            self.enabled.add(pid)
+            ok = self.start(pid)
+            if not ok:
+                self.enabled.discard(pid)
+            return ok
+        self.enabled.discard(pid)
+        self.stop(pid)
+        return True
+
+    def start(self, pid):
+        info = self.plugins.get(pid)
+        if info is None:
+            return False
+        if info.running:
+            return True
+        info.error = info.problem()
+        if info.error:
+            return False
+        api = PluginAPI(self, info)
+        try:
+            module = self._load(info)
+            if not callable(getattr(module, "activate", None)):
+                raise AttributeError("plugin.py has no activate(api) function")
+            info.module, info.api = module, api
+            module.activate(api)
+        except Exception as exc:
+            self.log(f"[{pid}] couldn't start:\n" + traceback.format_exc())
+            info.error = f"Couldn't start: {exc}"
+            info.api = None
+            self._cleanup(api)
+            return False
+        self.log(f"[{pid}] started (version {info.version})")
+        self.changed()
+        return True
+
+    def stop(self, pid):
+        info = self.plugins.get(pid)
+        if info is None or not info.running:
+            return
+        api = info.api
+        deactivate = getattr(info.module, "deactivate", None)
+        if callable(deactivate):
+            self.guard(info, deactivate, api, stop_on_error=False)
+        info.api = None
+        self._cleanup(api)
+        self.log(f"[{pid}] stopped")
+        self.changed()
+
+    def stop_all(self):
+        self.emit("app_closing")
+        for pid in list(self.plugins):
+            self.stop(pid)
+
+    def _cleanup(self, api):
+        api._closed = True
+        for win in list(api._windows):
+            try:
+                win.destroy()
+            except Exception:
+                pass
+        api._windows.clear()
+        api._items.clear()
+        api._song_items.clear()
+        for callbacks in api._events.values():
+            callbacks.clear()
+        sys.modules.pop(self._module_name(api._info), None)
+        self.changed()
+
+    @staticmethod
+    def _module_name(info):
+        return f"musicplayer_plugins.{info.id.replace('-', '_')}"
+
+    def _load(self, info):
+        """Import plugin.py as a package, so it can import its own other files
+        (from . import helpers)."""
+        sys.modules.setdefault("musicplayer_plugins", types.ModuleType("musicplayer_plugins"))
+        name = self._module_name(info)
+        for key in [k for k in sys.modules if k == name or k.startswith(name + ".")]:
+            del sys.modules[key]            # fresh code each time it's turned on
+        spec = importlib.util.spec_from_file_location(
+            name, os.path.join(info.folder, "plugin.py"), submodule_search_locations=[info.folder])
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        try:
+            spec.loader.exec_module(module)
+        except BaseException:
+            sys.modules.pop(name, None)
+            raise
+        return module
+
+    # ---------------------------------------------------------------- calling plugins
+    def guard(self, info, callback, *args, stop_on_error=True):
+        """Call into a plugin; an error stops that plugin instead of the app."""
+        try:
+            return callback(*args)
+        except Exception as exc:
+            self.log(f"[{info.id}] error:\n" + traceback.format_exc())
+            if info.running and stop_on_error:
+                info.error = f"Stopped after an error: {exc}"
+                self.stop(info.id)
+                self._turned_off(info.id)
+                self.app._flash(f"Plugin “{info.name}” stopped after an error")
+            return None
+
+    def emit(self, event, *args):
+        for info in list(self.plugins.values()):
+            if info.running:
+                for callback in list(info.api._events[event]):
+                    self.guard(info, callback, *args)
+
+    def sidebar_items(self):
+        """[(plugin info, label, callback)] of the running plugins."""
+        return [(info, label, cb) for info in self.plugins.values() if info.running
+                for label, cb in info.api._items]
+
+    def song_menu_items(self):
+        return [(info, label, cb) for info in self.plugins.values() if info.running
+                for label, cb in info.api._song_items]
+
+    def call_soon(self, api, callback, *args):
+        """From a background thread: run on the app's thread (see poll)."""
+        with self._lock:
+            self._pending.append((api, callback, args))
+
+    def poll(self):
+        """Called by the app's tick."""
+        with self._lock:
+            pending, self._pending = self._pending, []
+        for api, callback, args in pending:
+            if not api._closed:
+                self.guard(api._info, callback, *args)
+
+    def changed(self):
+        if self.on_change is not None:
+            self.on_change()
+
+    # ---------------------------------------------------------------- log
+    def log(self, message):
+        self.day_log.line(message)

@@ -1,0 +1,658 @@
+"""The Settings window, opened with the gear button (or Ctrl+,).
+
+Like the main window: categories in a sidebar on the left, the chosen one's
+settings on the right.
+"""
+
+import json
+import os
+import platform
+import sys
+import tkinter as tk
+from importlib import metadata
+from tkinter import messagebox, ttk
+
+from .. import __version__
+from ..core.themes import ACCENTS, THEMES
+
+from ..control.remote import DEFAULT_PORT
+from ..core.logs import errors_today
+from ..core.history import HEARD_SECONDS, PLAY_SECONDS
+from ..core.player import CROSSFADE_CHOICES, SOFT_CHOICES, output_devices
+
+DEFAULT_DEVICE = "System default"
+
+# (id, sidebar label, page title)
+PAGES = (
+    ("library", "  ♫   Library", "Library"),
+    ("playback", "  ▷   Playback", "Playback"),
+    ("history", "  ◷   Listening history", "Listening history"),
+    ("appearance", "  ◐   Appearance", "Appearance"),
+    ("window", "  ▭   Window", "Window"),
+    ("controls", "  ☷   Controls", "Controls"),
+    ("plugins", "  ⧉   Plugins", "Plugins"),
+    ("about", "  ⓘ   About", "About"),
+)
+ASSETS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets")
+PLUGIN_MANIFEST = os.path.join(os.environ.get("APPDATA", ""), "Elgato", "StreamDeck", "Plugins",
+                               "com.musicplayer.remote.sdPlugin", "manifest.json")
+SHORTCUTS = (
+    ("Space", "Play / pause"), ("Ctrl+L", "Add to / remove from Favourites"),
+    ("Ctrl+→  /  Ctrl+←", "Next / previous song"), ("Ctrl+F", "Search"),
+    ("Ctrl+Shift+→", "Next album"), ("Ctrl+I", "Edit song details"),
+    ("→  /  ←", "Skip 5 seconds forward / back"), ("Ctrl+O", "Add files"),
+    ("Ctrl+↑  /  Ctrl+↓", "Volume up / down"), ("Ctrl+,", "Settings"),
+    ("Delete", "Remove the selected songs"), ("Esc", "Close this window"),
+)
+TEXT_WIDTH = 500   # where long explanations wrap
+
+
+class SettingsWindow:
+    last_page = "library"   # reopening Settings shows the page you were on
+
+    def __init__(self, app, colors, page=None):
+        self.app = app
+        bg, panel, fg, muted, track_bg, accent = colors
+        win = self.win = tk.Toplevel(app.root, bg=bg)
+        win.title("Settings")
+        win.geometry("820x675")
+        win.minsize(720, 640)
+        win.transient(app.root)
+        win.bind("<Escape>", lambda e: self.close())
+        win.protocol("WM_DELETE_WINDOW", self.close)
+
+        # Sidebar with the categories.
+        side = ttk.Frame(win, style="Side.TFrame", width=210)
+        side.pack(side="left", fill="y")
+        side.pack_propagate(False)
+        ttk.Label(side, text="SETTINGS", style="SideHead.TLabel",
+                  padding=(16, 18, 0, 6)).pack(anchor="w")
+        self.nav = tk.Listbox(side, height=len(PAGES), bg=panel, fg=fg, selectbackground=track_bg,
+                              selectforeground=accent, activestyle="none", borderwidth=0,
+                              highlightthickness=0, font=("Segoe UI", 10), exportselection=False)
+        for _id, label, _title in PAGES:
+            self.nav.insert("end", label)
+        self.nav.pack(fill="x", padx=8)
+        self.nav.bind("<<ListboxSelect>>", self._on_nav)
+
+        # The page area: a title, the chosen page, and Close at the bottom.
+        right = ttk.Frame(win)
+        right.pack(side="left", fill="both", expand=True)
+        bottom = ttk.Frame(right, padding=(26, 10, 22, 18))
+        bottom.pack(side="bottom", fill="x")
+        ttk.Button(bottom, text="Close", command=self.close).pack(side="right")
+        self.title_label = ttk.Label(right, text="", style="View.TLabel", padding=(26, 14, 0, 4))
+        self.title_label.pack(anchor="w")
+        holder = ttk.Frame(right, padding=(26, 6, 22, 0))
+        holder.pack(fill="both", expand=True)
+
+        self.pages = {}
+        builders = {"library": self._build_library, "playback": self._build_playback,
+                    "history": self._build_history, "window": self._build_window,
+                    "controls": self._build_controls, "about": self._build_about,
+                    "appearance": self._build_appearance, "plugins": self._build_plugins}
+        for page_id, _label, _title in PAGES:
+            frame = ttk.Frame(holder)
+            builders[page_id](frame, panel, fg, track_bg)
+            self.pages[page_id] = frame
+        self.page = None
+
+        self.refresh()
+        self.show_page(page or SettingsWindow.last_page)
+        win.focus_set()
+
+    # ------------------------------------------------------------ pages
+    def show_page(self, page_id):
+        if page_id not in self.pages:
+            page_id = PAGES[0][0]
+        if self.page is not None:
+            self.pages[self.page].pack_forget()
+        self.page = SettingsWindow.last_page = page_id
+        self.pages[page_id].pack(fill="both", expand=True)
+        index = [p[0] for p in PAGES].index(page_id)
+        self.title_label.configure(text=PAGES[index][2])
+        self.nav.selection_clear(0, "end")
+        self.nav.selection_set(index)
+
+    def _on_nav(self, event=None):
+        sel = self.nav.curselection()
+        if sel:
+            self.show_page(PAGES[sel[0]][0])
+
+    @staticmethod
+    def _section(parent, title, first=False):
+        ttk.Label(parent, text=title, style="Section.TLabel").pack(anchor="w", pady=(0 if first else 18, 6))
+
+    @staticmethod
+    def _hint(parent, text="", indent=True):
+        label = ttk.Label(parent, text=text, style="Muted.TLabel", wraplength=TEXT_WIDTH, justify="left")
+        label.pack(anchor="w", padx=(22, 0) if indent else 0)
+        return label
+
+    def _build_library(self, page, panel, fg, track_bg):
+        self._section(page, "MUSIC FOLDERS", first=True)
+        self._hint(page, "Your songs come from these folders. They're checked for new songs every time "
+                         "the app starts.", indent=False)
+        ttk.Checkbutton(page, text="Add new songs right away while the app is running",
+                        variable=self.app.watch_var, command=self.app._save_state).pack(anchor="w", pady=(6, 0))
+        frame = tk.Frame(page, bg=panel)
+        frame.pack(fill="both", expand=True, pady=(8, 8))
+        self.folder_box = tk.Listbox(frame, bg=panel, fg=fg, selectbackground=track_bg,
+                                     selectforeground=fg, borderwidth=0, highlightthickness=0,
+                                     activestyle="none", font=("Segoe UI", 10), height=5)
+        scroll = ttk.Scrollbar(frame, orient="vertical", command=self.folder_box.yview)
+        self.folder_box.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+        self.folder_box.pack(side="left", fill="both", expand=True, padx=8, pady=6)
+        self.folder_box.bind("<<ListboxSelect>>", lambda e: self._update_buttons())
+        self.folder_box.bind("<Delete>", lambda e: self.remove_folder())
+
+        row = ttk.Frame(page)
+        row.pack(fill="x")
+        ttk.Button(row, text="＋ Add folder", command=self.add_folder).pack(side="left")
+        ttk.Button(row, text="＋ Add files", command=self.add_files).pack(side="left", padx=6)
+        self.remove_btn = ttk.Button(row, text="Remove folder", command=self.remove_folder)
+        self.remove_btn.pack(side="left")
+        ttk.Button(row, text="Rescan", command=self.rescan).pack(side="right")
+
+        self._section(page, "YOUR LIBRARY")
+        row = ttk.Frame(page)
+        row.pack(fill="x")
+        self.count_label = ttk.Label(row, text="")
+        self.count_label.pack(side="left")
+        ttk.Button(row, text="Clear library…", command=self.clear_library).pack(side="right")
+        ttk.Button(row, text="Find duplicates…", command=self.app.open_duplicates).pack(side="right", padx=6)
+        row = ttk.Frame(page)
+        row.pack(fill="x", pady=(8, 0))
+        self.removed_label = ttk.Label(row, text="", style="Muted.TLabel")
+        self.removed_label.pack(side="left")
+        self.restore_btn = ttk.Button(row, text="Bring them back", command=self.restore_removed)
+        self.restore_btn.pack(side="right")
+
+    def _build_playback(self, page, panel, fg, track_bg):
+        app = self.app
+        self._section(page, "OUTPUT", first=True)
+        row = ttk.Frame(page)
+        row.pack(fill="x")
+        ttk.Label(row, text="Audio output").pack(side="left")
+        self.output_choice = tk.StringVar()
+        self.output_combo = ttk.Combobox(row, textvariable=self.output_choice, state="readonly",
+                                         width=40, postcommand=self._fill_outputs)
+        self.output_combo.pack(side="right")
+        self.output_combo.bind("<<ComboboxSelected>>", self._on_output)
+        ttk.Checkbutton(page, text="Start playing when the app opens", variable=app.autoplay,
+                        command=app._save_state).pack(anchor="w", pady=(10, 0))
+
+        self._section(page, "CROSSFADE")
+        row = ttk.Frame(page)
+        row.pack(fill="x")
+        ttk.Label(row, text="Crossfade between songs").pack(side="left")
+        self.crossfade_choice = tk.StringVar()
+        combo = ttk.Combobox(row, textvariable=self.crossfade_choice, state="readonly", width=14,
+                             values=[self._fade_text(n) for n in CROSSFADE_CHOICES])
+        combo.pack(side="right")
+        combo.bind("<<ComboboxSelected>>", self._on_crossfade)
+        self.crossfade_combo = combo
+        self.albums_check = ttk.Checkbutton(
+            page, text="Also crossfade between songs of the same album", variable=app.crossfade_albums,
+            command=app._save_state)
+        self.albums_check.pack(anchor="w", pady=(8, 0))
+        self._hint(page, "Off: albums play as recorded, so songs that run into each other stay intact.")
+
+        self._section(page, "PLAY, PAUSE, STOP AND SKIP")
+        row = ttk.Frame(page)
+        row.pack(fill="x")
+        ttk.Label(row, text="Fade in and out").pack(side="left")
+        self.soft_choice = tk.StringVar()
+        self.soft_combo = ttk.Combobox(row, textvariable=self.soft_choice, state="readonly", width=14,
+                                       values=[self._fade_text(n) for n in SOFT_CHOICES])
+        self.soft_combo.pack(side="right")
+        self.soft_combo.bind("<<ComboboxSelected>>", self._on_soft)
+        self._hint(page, "The music starts, stops and skips to another song softly instead of all at once.")
+
+        self._section(page, "VOLUME")
+        self.levelling_var = tk.BooleanVar(value=app.levelling.get())
+        ttk.Checkbutton(page, text="Volume levelling: play every song at a similar loudness",
+                        variable=self.levelling_var, command=self._on_levelling).pack(anchor="w")
+        self.levelling_label = self._hint(page)
+
+    def _build_history(self, page, panel, fg, track_bg):
+        self._section(page, "WHAT'S RECORDED", first=True)
+        self._hint(page, f"A song shows up in Recently played after you've listened to it for "
+                         f"{HEARD_SECONDS:.0f} seconds. It counts as a play for Most played once you've heard "
+                         f"half of it (or {PLAY_SECONDS // 60:.0f} minutes of a long song), so skipped songs "
+                         "don't count.", indent=False)
+        self.history_label = ttk.Label(page, text="")
+        self.history_label.pack(anchor="w", pady=(14, 0))
+
+        self._section(page, "CLEAR")
+        self._hint(page, "Forget everything: Recently played and Most played start over. "
+                         "Single songs can be removed by right-clicking them in those lists.",
+                   indent=False)
+        self.clear_history_btn = ttk.Button(page, text="Clear listening history…", command=self.clear_history)
+        self.clear_history_btn.pack(anchor="w", pady=(10, 0))
+
+    def _build_window(self, page, panel, fg, track_bg):
+        app = self.app
+        self._section(page, "SYSTEM TRAY", first=True)
+        ttk.Checkbutton(page, text="Keep playing in the system tray when you close the window",
+                        variable=app.tray_var, command=self._toggle_tray).pack(anchor="w")
+        self.tray_hint = self._hint(page)
+
+        self._section(page, "NOTIFICATIONS")
+        self.notify_check = ttk.Checkbutton(page, text="Show a notification when a new song starts",
+                                            variable=app.notify_var, command=app._save_state)
+        self.notify_check.pack(anchor="w")
+        self._hint(page, "Only while the player is hidden or in the background: not while you're using it.")
+
+    # ------------------------------------------------------------ appearance
+    def _build_appearance(self, page, panel, fg, track_bg):
+        app = self.app
+        self._section(page, "THEME", first=True)
+        row = ttk.Frame(page)
+        row.pack(anchor="w")
+        self.theme_cards = {}
+        for name, theme in THEMES.items():
+            card = tk.Canvas(row, width=132, height=96, highlightthickness=0, borderwidth=0, cursor="hand2")
+            card.pack(side="left", padx=(0, 12))
+            card.bind("<Button-1>", lambda e, n=name: app.set_theme(theme=n))
+            self.theme_cards[name] = card
+
+        self._section(page, "ACCENT COLOUR")
+        self.swatches = tk.Canvas(page, height=62, width=len(ACCENTS) * 64, highlightthickness=0,
+                                  borderwidth=0, cursor="hand2")
+        self.swatches.pack(anchor="w")
+        self.swatches.bind("<Button-1>", self._on_swatch_click)
+        self.cover_check = ttk.Checkbutton(page, text="Match the album cover of the song that's playing",
+                                           variable=app.cover_accent,
+                                           command=lambda: app.set_theme(cover=app.cover_accent.get()))
+        self.cover_check.pack(anchor="w", pady=(10, 0))
+        self._hint(page, "Takes the cover's main colour, made light or dark enough to read well. "
+                         "Covers without a clear colour (black and white, greys) use the accent above.")
+        self._draw_appearance()
+
+    def _draw_appearance(self):
+        """Theme previews and accent swatches, with the chosen ones ringed."""
+        app = self.app
+        current = app.theme_var.get()
+        pal = app._palette
+        for name, card in self.theme_cards.items():
+            t = THEMES[name]
+            accent = ACCENTS.get(app.accent_var.get(), ACCENTS["green"])[1 if t["dark"] else 2]
+            card.delete("all")
+            card.configure(bg=pal["BG"])
+            ring = pal["ACCENT"] if name == current else pal["TRACK_BG"]
+            card.create_rectangle(1, 1, 131, 71, fill=t["BG"], outline=ring, width=2 if name == current else 1)
+            card.create_rectangle(3, 3, 34, 69, fill=t["PANEL"], outline="")         # sidebar
+            for i in range(3):                                                      # rows of songs
+                y = 14 + i * 16
+                card.create_rectangle(42, y, 120, y + 9, fill=t["PANEL"], outline="")
+                card.create_rectangle(46, y + 3, 80 if i else 92, y + 6, fill=accent if i == 0 else t["MUTED"],
+                                      outline="")
+            card.create_oval(8, 12, 18, 22, fill=accent, outline="")
+            card.create_text(2, 84, text=("✓ " if name == current else "") + t["name"], anchor="w",
+                             fill=pal["ACCENT"] if name == current else pal["FG"], font=("Segoe UI", 10))
+        c = self.swatches
+        c.delete("all")
+        c.configure(bg=pal["BG"])
+        dark = THEMES.get(current, THEMES["dark"])["dark"]
+        chosen = app.accent_var.get()
+        for i, (name, (label, on_dark, on_light)) in enumerate(ACCENTS.items()):
+            cx = 22 + i * 64
+            color = on_dark if dark else on_light
+            if name == chosen:
+                c.create_oval(cx - 19, 3, cx + 19, 41, outline=pal["FG"], width=2)
+            c.create_oval(cx - 14, 8, cx + 14, 36, fill=color, outline="")
+            c.create_text(cx, 52, text=label, fill=pal["FG"] if name == chosen else pal["MUTED"],
+                          font=("Segoe UI", 9))
+        self.cover_check.state(["!disabled"])
+
+    def _on_swatch_click(self, event):
+        i = int((event.x + 10) // 64)
+        names = list(ACCENTS)
+        if 0 <= i < len(names):
+            self.app.set_theme(accent=names[i])
+
+    # ------------------------------------------------------------ plugins
+    def _build_plugins(self, page, panel, fg, track_bg):
+        self._hint(page, "Plugins add extra features. Put a plugin's folder in the plugins folder, "
+                         "then turn it on here. Only turn on plugins you trust: they can do anything "
+                         "the app can.", indent=False)
+        buttons = ttk.Frame(page)
+        buttons.pack(anchor="w", pady=(10, 0))
+        ttk.Button(buttons, text="Open plugins folder", command=self.app.open_plugins_folder).pack(side="left")
+        ttk.Button(buttons, text="Look for new plugins", command=self._rescan_plugins).pack(side="left", padx=8)
+        self._section(page, "INSTALLED")
+        self.plugin_rows = ttk.Frame(page)
+        self.plugin_rows.pack(anchor="w", fill="x")
+        self._plugin_vars = {}
+        self._fill_plugins()
+
+    def _rescan_plugins(self):
+        self.app.plugins.discover()
+        self._fill_plugins()
+
+    def _fill_plugins(self):
+        box = self.plugin_rows
+        for child in box.winfo_children():
+            child.destroy()
+        plugins = list(self.app.plugins.plugins.values())
+        if not plugins:
+            self._hint(box, "No plugins found. A plugin is a folder with a plugin.json and a plugin.py; "
+                            "see README.md in the plugins folder.", indent=False)
+            return
+        pal = self.app._palette
+        for info in plugins:
+            row = ttk.Frame(box)
+            row.pack(anchor="w", fill="x", pady=(0, 10))
+            var = tk.BooleanVar(value=info.running)
+            self._plugin_vars[info.id] = var
+            title = info.name + (f"  {info.version}" if info.version else "")
+            ttk.Checkbutton(row, text=title, variable=var,
+                            command=lambda i=info, v=var: self._toggle_plugin(i, v)).pack(anchor="w")
+            text = info.description + (f"  ·  by {info.author}" if info.author else "")
+            if text.strip():
+                self._hint(row, text)
+            if info.running:
+                status, color = "On", pal["ACCENT"]
+            else:
+                problem = info.error or info.problem()
+                status, color = (problem, "#e5484d") if problem else ("Off", pal["MUTED"])
+            tk.Label(row, text=status, bg=pal["BG"], fg=color, font=("Segoe UI", 9), wraplength=480,
+                     justify="left").pack(anchor="w", padx=(22, 0))
+
+    def _toggle_plugin(self, info, var):
+        app = self.app
+        app.plugins.set_enabled(info.id, var.get())
+        app._save_state()
+        self.win.after_idle(self._fill_plugins)    # not while its own tick box is still busy
+
+    def plugins_changed(self):
+        """A plugin started or stopped (also on its own, after an error)."""
+        if hasattr(self, "plugin_rows"):
+            self.win.after_idle(self._fill_plugins)
+
+    def theme_changed(self):
+        """Called by the app after it recoloured everything."""
+        self._draw_appearance()
+
+    def _toggle_tray(self):
+        self.app._toggle_tray()
+        self.refresh()
+
+    def _build_controls(self, page, panel, fg, track_bg):
+        app = self.app
+        self._section(page, "KEYBOARD", first=True)
+        ttk.Checkbutton(page, text="Use keyboard media keys (play/pause, next, previous)",
+                        variable=app.media_var, command=app._toggle_media_keys).pack(anchor="w")
+        self._hint(page, "They work anywhere in Windows, also when the player is in the background.")
+
+        self._section(page, "STREAM DECK")
+        ttk.Checkbutton(page, text="Allow Stream Deck control", variable=app.remote_var,
+                        command=self._toggle_remote).pack(anchor="w")
+        self.remote_hint = self._hint(page)
+
+    def _build_about(self, page, panel, fg, track_bg):
+        # The app's name, icon and version.
+        head = ttk.Frame(page)
+        head.pack(anchor="w", fill="x")
+        try:
+            from PIL import Image, ImageTk
+            image = Image.open(os.path.join(ASSETS_DIR, "icon.png")).convert("RGBA").resize((64, 64), Image.LANCZOS)
+            self._about_icon = ImageTk.PhotoImage(image)   # kept, or Tk forgets the picture
+            ttk.Label(head, image=self._about_icon).pack(side="left", padx=(0, 14))
+        except Exception:
+            pass
+        names = ttk.Frame(head)
+        names.pack(side="left")
+        ttk.Label(names, text="Music Player", style="View.TLabel").pack(anchor="w")
+        ttk.Label(names, text=f"Version {__version__}", style="Muted.TLabel").pack(anchor="w")
+        ttk.Label(page, text="A player for the music on your own PC: albums, artists, playlists, Favourites "
+                             "and smart lists, listening stats and themes, with crossfade, volume levelling, "
+                             "a sleep timer, and control from the keyboard, the system tray and the Stream Deck.",
+                  wraplength=TEXT_WIDTH, justify="left").pack(anchor="w", pady=(12, 0))
+
+        self._section(page, "KEYBOARD SHORTCUTS")
+        grid = ttk.Frame(page)
+        grid.pack(anchor="w")
+        for i, (keys, action) in enumerate(SHORTCUTS):
+            row, col = divmod(i, 2)
+            ttk.Label(grid, text=keys, style="Muted.TLabel").grid(row=row, column=col * 2, sticky="w",
+                                                                  padx=(0 if col == 0 else 24, 10), pady=1)
+            ttk.Label(grid, text=action).grid(row=row, column=col * 2 + 1, sticky="w", pady=1)
+
+        self._section(page, "DETAILS")
+        details = ttk.Frame(page)
+        details.pack(anchor="w", fill="x")
+        for row, (label, value) in enumerate(self._details()):
+            ttk.Label(details, text=label, style="Muted.TLabel").grid(row=row, column=0, sticky="w",
+                                                                      padx=(0, 14), pady=1)
+            ttk.Label(details, text=value).grid(row=row, column=1, sticky="w", pady=1)
+        buttons = ttk.Frame(page)
+        buttons.pack(anchor="w", pady=(12, 0))
+        ttk.Button(buttons, text="Open data folder", command=self._open_data_folder).pack(side="left")
+        ttk.Button(buttons, text="Open logs", command=self._open_logs).pack(side="left", padx=(8, 0))
+        ttk.Button(buttons, text="Copy details", command=self._copy_details).pack(side="left", padx=8)
+
+    @staticmethod
+    def _details():
+        """(label, value) rows: versions of the app, its parts and the Stream Deck plugin."""
+        def version(package):
+            try:
+                return metadata.version(package)
+            except metadata.PackageNotFoundError:
+                return "not installed"
+        try:
+            with open(PLUGIN_MANIFEST, encoding="utf-8") as f:
+                plugin = json.load(f).get("Version", "?").removesuffix(".0")
+        except (OSError, ValueError):
+            plugin = "not installed"
+        try:
+            import pygame
+            sdl = ".".join(map(str, pygame.get_sdl_version()))
+            audio = f"pygame-ce {pygame.version.ver} (SDL {sdl})"
+        except Exception:
+            audio = "pygame-ce " + version("pygame-ce")
+        from ..app import app_log
+        errors = errors_today(app_log())
+        return (
+            ("Music Player", __version__),
+            ("Errors today", f"{errors} (see Open logs)" if errors else "None"),
+            ("Stream Deck plugin", plugin),
+            ("Python", f"{platform.python_version()} ({platform.architecture()[0]})"),
+            ("Audio", audio),
+            ("Libraries", f"mutagen {version('mutagen')} · Pillow {version('pillow')} · "
+                          f"numpy {version('numpy')} · pystray {version('pystray')}"),
+            ("Windows", f"{platform.release()} (build {platform.version()})"),
+        )
+
+    def _open_data_folder(self):
+        from .. import app as app_module
+        try:
+            os.startfile(app_module.DATA_DIR)
+        except OSError as exc:
+            messagebox.showerror("Can't open the folder", str(exc), parent=self.win)
+
+    def _open_logs(self):
+        """The logs folder: app (the player's errors) and plugins, with a file per day."""
+        from .. import app as app_module
+        folder = os.path.join(app_module.DATA_DIR, "logs")
+        try:
+            for part in ("app", "plugins"):
+                os.makedirs(os.path.join(folder, part), exist_ok=True)
+            os.startfile(folder)
+        except OSError as exc:
+            messagebox.showerror("Can't open the folder", str(exc), parent=self.win)
+
+    def _copy_details(self):
+        text = "\n".join(f"{label}: {value}" for label, value in self._details())
+        self.win.clipboard_clear()
+        self.win.clipboard_append(text)
+        self.app._flash("Details copied")
+
+    # ------------------------------------------------------------ updating
+    def refresh(self):
+        """Show the current folders, counts, output device, history and remote status."""
+        app = self.app
+        selected = self.folder_box.curselection()
+        self.folder_box.delete(0, "end")
+        for folder in app.folders:
+            self.folder_box.insert("end", "  " + folder)
+        if selected and selected[0] < len(app.folders):
+            self.folder_box.selection_set(selected[0])
+        count = len(app.library)
+        self.count_label.configure(text=f"{count:,} song{'s' if count != 1 else ''} in your library")
+        removed = len(app.excluded)
+        if removed:
+            self.removed_label.configure(text=f"{removed:,} song{'s' if removed != 1 else ''} you removed "
+                                              "from the library stay out of it, though they're in your folders.")
+            self.restore_btn.pack(side="right")
+        else:
+            self.removed_label.configure(text="")
+            self.restore_btn.pack_forget()
+        self.output_choice.set(app.player.device or DEFAULT_DEVICE)
+        if app.remote is not None:
+            hint = f"The Stream Deck plugin and other programs on this PC can control the player (port {DEFAULT_PORT})."
+        else:
+            hint = "Off: the Stream Deck keys show “App closed”."
+        self.remote_hint.configure(text=hint)
+        if app.tray is not None:
+            tray = ("The ♫ icon by the clock shows what's playing. Click it to bring the window back; "
+                    "right-click it to play, pause, skip or quit.")
+        else:
+            tray = "Off: closing the window stops the music."
+        self.tray_hint.configure(text=tray)
+        self.notify_check.state(["!disabled"] if app.tray is not None else ["disabled"])
+        self.crossfade_choice.set(self._fade_text(app.crossfade.get()))
+        self.soft_choice.set(self._fade_text(app.player.soft))
+        self.albums_check.state(["!disabled"] if app.crossfade.get() else ["disabled"])
+        self.levelling_var.set(app.levelling.get())
+        self.update_levelling()
+        self._update_history()
+        self._update_buttons()
+
+    def update_levelling(self):
+        """How far the background measuring is (called every few seconds while open)."""
+        app = self.app
+        if not app.levelling.get():
+            text = "Off: songs play at the volume they were recorded at."
+        else:
+            done, total = app.levelling_progress()
+            if total and done < total:
+                text = (f"Measuring how loud your songs are: {done:,} of {total:,} done. "
+                        "Runs in the background; songs not measured yet get a typical adjustment.")
+            else:
+                text = f"All {total:,} songs measured." if total else "Songs are measured when they're added."
+        if self.levelling_label.cget("text") != text:
+            self.levelling_label.configure(text=text)
+        self._update_history()
+
+    def _update_history(self):
+        songs = self.app.history.songs
+        heard = sum(1 for e in songs.values() if e[1])
+        plays = sum(e[0] for e in songs.values())
+        if songs:
+            text = (f"{heard:,} song{'s' if heard != 1 else ''} heard · "
+                    f"{plays:,} play{'s' if plays != 1 else ''} counted")
+        else:
+            text = "Nothing recorded yet."
+        if self.history_label.cget("text") != text:
+            self.history_label.configure(text=text)
+        self.clear_history_btn.state(["!disabled"] if songs else ["disabled"])
+
+    def _update_buttons(self):
+        self.remove_btn.state(["!disabled"] if self.folder_box.curselection() else ["disabled"])
+
+    def lift(self, page=None):
+        self.refresh()
+        if page:
+            self.show_page(page)
+        self.win.deiconify()
+        self.win.lift()
+        self.win.focus_set()
+
+    def close(self):
+        self.win.destroy()
+        self.app.settings_window = None
+
+    # ------------------------------------------------------------ library
+    def add_folder(self):
+        self.app.add_folder(parent=self.win)
+        self.refresh()
+
+    def add_files(self):
+        self.app.add_files(parent=self.win)
+
+    def remove_folder(self):
+        sel = self.folder_box.curselection()
+        if not sel:
+            return
+        folder = self.app.folders[sel[0]]
+        if not messagebox.askyesno(
+                "Remove folder", f"Stop using this folder?\n\n{folder}\n\n"
+                "Its songs leave your library. The files themselves aren't deleted.",
+                parent=self.win):
+            return
+        self.app.remove_folder(folder)
+        self.refresh()
+
+    def rescan(self):
+        self.app.rescan_folders()
+
+    def restore_removed(self):
+        count = len(self.app.excluded)
+        if messagebox.askyesno("Bring removed songs back",
+                               f"Add the {count:,} song{'s' if count != 1 else ''} you removed back to your library?",
+                               parent=self.win):
+            self.app.restore_removed()
+            self.refresh()
+
+    def clear_library(self):
+        if not self.app.library and not self.app.folders:
+            return
+        if messagebox.askyesno(
+                "Clear library", "Remove all songs and music folders from the app?\n\n"
+                "Your playlists are kept, and no files are deleted.", parent=self.win):
+            self.app.clear_library()
+            self.refresh()
+
+    # ------------------------------------------------------------ playback
+    def _fill_outputs(self):
+        """Read the devices when the list opens, so newly plugged-in ones show up."""
+        self.output_combo.configure(values=[DEFAULT_DEVICE] + output_devices())
+
+    def _on_output(self, event=None):
+        choice = self.output_choice.get()
+        self.app.set_output(None if choice == DEFAULT_DEVICE else choice, parent=self.win)
+        self.output_combo.selection_clear()
+        self.refresh()
+
+    @staticmethod
+    def _fade_text(seconds):
+        if not seconds:
+            return "Off"
+        return "1 second" if seconds == 1 else f"{seconds} seconds"
+
+    def _on_crossfade(self, event=None):
+        text = self.crossfade_choice.get()
+        self.app.set_crossfade(0 if text == "Off" else int(text.split()[0]))
+        self.crossfade_combo.selection_clear()
+        self.refresh()
+
+    def _on_soft(self, event=None):
+        self.app.set_soft(SOFT_CHOICES[self.soft_combo.current()])
+        self.soft_combo.selection_clear()
+
+    def _on_levelling(self):
+        self.app.set_levelling(self.levelling_var.get())
+        self.refresh()
+
+    # ------------------------------------------------------------ history
+    def clear_history(self):
+        self.app.clear_history(parent=self.win)
+        self.refresh()
+
+    # ------------------------------------------------------------ controls
+    def _toggle_remote(self):
+        self.app._toggle_remote()
+        self.refresh()

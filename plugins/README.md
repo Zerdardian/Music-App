@@ -1,0 +1,82 @@
+# Music Player plugins
+
+A plugin adds a feature to Music Player without changing the app itself. Each plugin is a
+folder in this `plugins` folder. Turn plugins on and off in **Settings › Plugins**. New
+plugins start switched off.
+
+## What a plugin folder contains
+
+```
+plugins/
+  my-plugin/
+    plugin.json     what the plugin is
+    plugin.py       its code: activate(api), and optionally deactivate(api)
+    ...             any other files it needs (import them with: from . import helpers)
+```
+
+`plugin.json`:
+
+```json
+{
+  "id": "my-plugin",
+  "name": "My plugin",
+  "version": "1.0.0",
+  "description": "One or two sentences, shown in Settings › Plugins.",
+  "author": "You",
+  "min_app_version": "1.1.0",
+  "requires": ["yt_dlp"]
+}
+```
+
+- `id`: lowercase letters, digits, `-` and `_`. It must be different from every other plugin's id.
+- `min_app_version` and `requires` are optional. `requires` lists Python modules by their import
+  name. If one is missing, Settings shows the `pip install` command for it, and the plugin
+  can't be turned on until it's installed.
+
+`plugin.py`:
+
+```python
+def activate(api):
+    api.add_sidebar_item("My plugin", lambda: api.flash("Hello!"))
+
+def deactivate(api):      # optional
+    pass
+```
+
+## The `api` object
+
+| What | Use |
+|---|---|
+| `api.add_sidebar_item(label, callback)` | Adds an item under **PLUGINS** in the sidebar. `callback()` runs on click. |
+| `api.add_song_menu_item(label, callback)` | Adds an item when you right-click songs. `callback(paths)` gets the selected songs. |
+| `api.open_window(title, size="640x480")` | Opens a window in the app's colours, closed automatically when the plugin is turned off. |
+| `api.colors()` | The current theme's colours: `BG`, `PANEL`, `FG`, `MUTED`, `TRACK_BG`, `ACCENT`, … |
+| `api.flash(text)` / `api.notify(title, text)` | Shows a short message in the sidebar, or a Windows notification. |
+| `api.root` | The main Tk window, for dialogs. |
+| `api.music_folders()` / `api.library()` | Returns the music folders, or every song's path. |
+| `api.songs()` | Every song with its path, title, artist, album and length (app 1.2.3 or newer). |
+| `api.artists()` | The names of all artists in the library (app 1.2.1 or newer). |
+| `api.playlists()` | The names of the playlists (app 1.2.4 or newer). |
+| `api.get_playlist(name)` / `api.save_playlist(name, paths)` | A playlist's song paths (`None`: no such playlist), or make or change one (app 1.2.2 or newer). |
+| `api.add_songs(paths)` | Adds music files to the library, for example ones the plugin just downloaded. |
+| `api.current_song()` / `api.play(path)` | Returns the song that's playing (a dict, also with `playing` and `position`, or `None`), or plays a song from the library. |
+| `api.song(path)` / `api.next_song()` | One song from the library (a dict, or `None`), or skips to the next song (app 1.2.9 or newer). |
+| `api.cover(path, size)` / `api.cover_color(image)` | A song's cover as a PIL image (or `None`), and a clear colour from it. Use these in `run_in_background` (app 1.2.10 or newer). |
+| `api.up_next()` / `api.add_to_up_next(paths, at=None)` / `api.remove_from_up_next(paths)` | The songs waiting in Up next; adding some (at the end, or at place `at`); taking some out (app 1.2.8 or newer). |
+| `api.on(event, callback)` | Events: `"song_started"` (`callback(song)`), `"library_changed"`, `"app_closing"`. |
+| `api.share(name, value)` / `api.shared(plugin_id, name, default=None)` | Lets other plugins read a value, and reads one that another plugin shares (`default` if that plugin is off). The Twitch plugin shares `"request"`: `{"path", "user", "picture"}` (the picture: PNG bytes or `None`) of the requested song that's playing, or `None` (app 1.2.11 or newer). |
+| `api.run_in_background(work, done)` | Runs slow `work()` on its own thread, then `done(result, error)` on the app's thread. |
+| `api.after(ms, callback)` | Runs `callback()` later, on the app's thread. |
+| `api.load_settings(default)` / `api.save_settings(dict)` | Loads or saves the plugin's own settings, in `data/plugins/<id>/`. |
+| `api.data_dir` / `api.plugin_dir` | Where the plugin can keep files, and where its code is. |
+| `api.log(text)` | Writes a line to today's file in `data/logs/plugins/`. |
+
+Rules:
+- Only touch the window, `api.flash` and so on from the app's thread. In `work()`, just do
+  the work, and update the window in `done`.
+- If a plugin raises an error, it's stopped and the error goes to today's file in `data/logs/plugins/`.
+  The app keeps running.
+- When a plugin is turned off, its sidebar items, menu items, events and windows are removed
+  automatically.
+
+`example/` is a small working plugin that uses most of this, and a good place to start.
