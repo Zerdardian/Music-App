@@ -10,6 +10,10 @@ wasn't kept.
 
 ### Not released yet
 
+### 1.4.0 (2026-12-13)
+- Backups: every day, and whenever you want, in Settings › Backup. They have your song list,
+  playlists, favourites, history, stats and settings, and you can go back to any of them.
+
 ### 1.3.0 (2026-12-13)
 - Updates: the player looks for a new version once a day, shows what's new, and installs it from
   Settings › Updates. If a new version doesn't start, the old one is put back.

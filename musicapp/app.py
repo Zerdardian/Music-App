@@ -5,6 +5,7 @@ import queue
 import threading
 import datetime
 import random
+import subprocess
 import sys
 import time
 import tkinter as tk
@@ -44,6 +45,7 @@ from .core.storage import Storage
 from .ui.tageditor import TagEditor
 from .core.tags import TagError, write_tags
 from .core.updater import Updater
+from .core import backup
 
 # The project folder (one up from this package): data/ lives there, next to main.py.
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -241,6 +243,15 @@ def normalise(text):
     return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
 
 
+def backup_day(when):
+    """"2026-12-13 01.30.00" -> "13 December 2026, 01:30"."""
+    try:
+        t = time.strptime(when, "%Y-%m-%d %H.%M.%S")
+    except (TypeError, ValueError):
+        return "an unknown day"
+    return f"{t.tm_mday} {time.strftime('%B %Y, %H:%M', t)}"
+
+
 def plural(n, word="song"):
     return f"{n:,} {word}{'' if n == 1 else 's'}"
 
@@ -358,6 +369,15 @@ class MusicApp:
         self._row_image = {}        # path -> image name shown on that row (current view)
         self._highlighted = None
         self.folders = []           # music folders, rescanned on every start
+        # A backup the user chose to restore goes in place before anything is read.
+        restored = None
+        try:
+            restored = backup.apply_restore(DATA_DIR)
+        except OSError as exc:
+            restored = exc
+        self.backups = backup.Backups(DATA_DIR, __version__)
+        self.backup_var = tk.BooleanVar(value=True)     # Settings › Backup: one every day
+        self._told_about_backup = False
         # Read the saved data first: converting an old save also moves the tag cache.
         self.storage = Storage(DATA_DIR, legacy_state=STATE_FILE, legacy_cache=CACHE_FILE)
         self._saved = self.storage.load()
@@ -471,6 +491,59 @@ class MusicApp:
                 self.updater.state, self.updater.error = "error", str(updated.get("error"))
                 root.after(1000, lambda: self.open_settings("updates"))
         root.after(5000, self._look_for_updates)
+        if restored is not None:
+            self._notice = "Restoring the backup didn't work; it's tried again next time" if \
+                isinstance(restored, OSError) else f"The backup of {backup_day(restored)} is restored"
+            self._flash(self._notice, 8000)
+        root.after(120_000, self._auto_backup)
+
+    # ------------------------------------------------------------ backups
+    def _auto_backup(self):
+        """Once a day. Not while songs are loading, or the list isn't complete yet."""
+        if not self.scanning and self.backups.due():
+            self.make_backup(backup.AUTO)
+        if self.backups.error and not self._told_about_backup:
+            self._told_about_backup = True
+            self._flash("The backup didn't work: see Settings › Backup", 10000)
+        self.root.after(60_000, self._auto_backup)
+
+    def make_backup(self, kind=backup.BY_HAND, wait=False):
+        self._save_state()
+        self.loudness.save(force=True)
+        self.added.save(force=True)
+        self.backups.make(kind, {"songs": len(self.library), "playlists": len(self.playlists)}, wait)
+
+    def restore_backup(self, path, parent):
+        """Ask, keep what's there now as a backup too, and start again with the old data."""
+        try:
+            about, files = backup.read_backup(path, __version__)
+        except backup.BackupError as exc:
+            messagebox.showerror("Restore a backup", str(exc), parent=parent)
+            return
+        if not messagebox.askyesno(
+                "Restore a backup", f"Go back to the backup of {backup_day(about.get('made', ''))}?\n\n"
+                f"It has {plural(about.get('songs', 0))} and {plural(about.get('playlists', 0), 'playlist')}. "
+                "Your library, playlists, favourites, history and settings will be as they were then. "
+                "Your music files aren't changed.\n\n"
+                "What you have now is kept as a backup first. Then the player restarts.", parent=parent):
+            return
+        try:
+            self.make_backup(backup.SAFETY, wait=True)
+        except backup.BackupError as exc:
+            if not messagebox.askyesno("Restore a backup", f"{exc}\n\nSo what you have now can't be kept. "
+                                       "Restore the old backup anyway?", icon="warning", default="no", parent=parent):
+                return
+        try:
+            backup.prepare_restore(DATA_DIR, files, about, {"backup": self.backups.settings()})
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Restore a backup", f"This didn't work, so nothing was changed.\n\n{exc}",
+                                 parent=parent)
+            return
+        self.restart()
+
+    def restart(self):
+        self.on_close()
+        subprocess.Popen([sys.executable, os.path.join(APP_DIR, "Music Player.pyw")], cwd=APP_DIR)
 
     # ------------------------------------------------------------ updates
     def _look_for_updates(self):
@@ -3223,6 +3296,7 @@ class MusicApp:
             "cover_accent": self.cover_accent.get(),
             "watch_folders": self.watch_var.get(),
             "check_updates": self.updates_var.get(),
+            "backup": self.backups.settings(),
             "plugins": sorted(self.plugins.enabled),
             "now_playing": self._now_playing_state(),
         }
@@ -3259,6 +3333,8 @@ class MusicApp:
         self.cover_accent.set(bool(data.get("cover_accent", False)))
         self.watch_var.set(bool(data.get("watch_folders", True)))
         self.updates_var.set(bool(data.get("check_updates", True)))
+        self.backups.load_settings(data.get("backup"))
+        self.backup_var.set(self.backups.auto)
         enabled = data.get("plugins")
         self.plugins.enabled = {p for p in enabled if isinstance(p, str)} if isinstance(enabled, list) else set()
         self.apply_theme(save=False)

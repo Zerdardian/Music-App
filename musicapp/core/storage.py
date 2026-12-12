@@ -9,6 +9,7 @@
       playlists/<name>.json         one file per playlist
       session/session.json          the last song and position, Up next, the last view
       backup/                       the old single-file save, kept after converting it
+                                    (the user's backups are elsewhere, see backup.py)
 
 Saving only writes the files whose contents changed, so the save that runs
 every 30 seconds while music plays only touches the small session file.
@@ -24,7 +25,7 @@ VERSION = 1
 SETTINGS_KEYS = ("volume", "shuffle", "repeat", "output_device", "autoplay",
                  "media_keys", "remote_control", "crossfade", "crossfade_albums", "soft_start_stop", "volume_levelling",
                  "tray", "notifications", "theme", "accent", "cover_accent", "plugins",
-                 "watch_folders", "check_updates")
+                 "watch_folders", "check_updates", "backup")
 SESSION_KEYS = ("now_playing", "up_next", "view")
 
 _RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)),

@@ -10,7 +10,7 @@ import platform
 import sys
 import tkinter as tk
 from importlib import metadata
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 
 from .. import __version__
 from ..core.themes import ACCENTS, THEMES
@@ -31,6 +31,7 @@ PAGES = (
     ("window", "  ▭   Window", "Window"),
     ("controls", "  ☷   Controls", "Controls"),
     ("plugins", "  ⧉   Plugins", "Plugins"),
+    ("backup", "  ⛁   Backup", "Backup"),
     ("updates", "  ⬆   Updates", "Updates"),
     ("about", "  ⓘ   About", "About"),
 )
@@ -57,7 +58,7 @@ class SettingsWindow:
         win = self.win = tk.Toplevel(app.root, bg=bg)
         win.title("Settings")
         win.geometry("820x675")
-        win.minsize(720, 640)
+        win.minsize(780, 640)
         win.transient(app.root)
         win.bind("<Escape>", lambda e: self.close())
         win.protocol("WM_DELETE_WINDOW", self.close)
@@ -90,7 +91,7 @@ class SettingsWindow:
         self.pages = {}
         builders = {"library": self._build_library, "playback": self._build_playback,
                     "history": self._build_history, "window": self._build_window,
-                    "controls": self._build_controls, "about": self._build_about, "updates": self._build_updates,
+                    "controls": self._build_controls, "about": self._build_about, "updates": self._build_updates, "backup": self._build_backup,
                     "appearance": self._build_appearance, "plugins": self._build_plugins}
         for page_id, _label, _title in PAGES:
             frame = ttk.Frame(holder)
@@ -392,6 +393,119 @@ class SettingsWindow:
         ttk.Checkbutton(page, text="Allow Stream Deck control", variable=app.remote_var,
                         command=self._toggle_remote).pack(anchor="w")
         self.remote_hint = self._hint(page)
+
+    def _build_backup(self, page, panel, fg, track_bg):
+        app = self.app
+        ttk.Checkbutton(page, text="Make a backup every day", variable=app.backup_var,
+                        command=self._toggle_backup).pack(anchor="w")
+        self._hint(page, "Your song list, playlists, favourites, history, stats and settings. Not the music files "
+                         "themselves, and not your Twitch login.")
+        self._section(page, "WHERE")
+        row = ttk.Frame(page)
+        row.pack(fill="x")
+        ttk.Button(row, text="Open", command=self._open_backups).pack(side="right")
+        ttk.Button(row, text="Change…", command=self._choose_backups).pack(side="right", padx=6)
+        self.backup_folder = ttk.Label(row, wraplength=TEXT_WIDTH - 140, justify="left")
+        self.backup_folder.pack(side="left")
+        self.backup_hint = self._hint(page, indent=False)
+
+        self._section(page, "YOUR BACKUPS")
+        row = ttk.Frame(page)                    # (packed before the list, so it stays visible)
+        row.pack(side="bottom", fill="x", pady=(8, 0))
+        self.backup_btn = ttk.Button(row, text="Back up now", style="Accent.TButton", command=app.make_backup)
+        self.backup_btn.pack(side="left")
+        self.restore_backup_btn = ttk.Button(row, text="Restore…", command=self._restore_backup)
+        self.restore_backup_btn.pack(side="left", padx=6)
+        ttk.Button(row, text="Restore from a file…", command=self._restore_file).pack(side="left")
+        self.backup_text = ttk.Label(page, wraplength=TEXT_WIDTH, justify="left")
+        self.backup_text.pack(side="bottom", anchor="w", pady=(8, 0))
+        frame = tk.Frame(page, bg=panel)
+        frame.pack(fill="both", expand=True)
+        self.backup_box = tk.Listbox(frame, bg=panel, fg=fg, selectbackground=track_bg, selectforeground=fg,
+                                     borderwidth=0, highlightthickness=0, activestyle="none",
+                                     font=("Segoe UI", 10), height=5, exportselection=False)
+        scroll = ttk.Scrollbar(frame, orient="vertical", command=self.backup_box.yview)
+        self.backup_box.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+        self.backup_box.pack(side="left", fill="both", expand=True, padx=8, pady=6)
+        self.backup_box.bind("<<ListboxSelect>>", lambda e: self._backup_buttons())
+        self._shown_backups, self._backup_paths = None, ()
+        if not app.backups.busy:
+            app.backups.look()
+        self._update_backups()
+
+    def _update_backups(self):
+        """Runs while Settings is open: the list, and how making a backup is going."""
+        from ..app import backup_day, plural
+        b = self.app.backups
+        now = (b.busy, b.error, b.folder, tuple(i[2] for i in b.items), b.looked)
+        if now != self._shown_backups:
+            self._shown_backups = now
+            chosen = self._chosen_backup()
+            self.backup_folder.configure(text=b.folder)
+            self.backup_hint.configure(text="This is on the same drive as the player. If that drive fails, the backups "
+                                            "are gone too, so another drive is safer." if b.same_drive else "")
+            self.backup_box.delete(0, "end")
+            items = list(b.items)
+            self._backup_paths = tuple(item[2] for item in items)
+            for when, kind, path, about, size in items:
+                parts = [backup_day(when)]
+                if about:
+                    parts.append(f"{plural(about.get('songs', 0))}, {plural(about.get('playlists', 0), 'playlist')}")
+                else:
+                    parts.append("damaged")
+                parts.append(f"{size / 1e6:.1f} MB")
+                self.backup_box.insert("end", "   ·   ".join(parts) + (f"   ·   {kind}" if kind else ""))
+                if path == chosen:
+                    self.backup_box.selection_set("end")
+            if b.error:
+                text = b.error
+            elif b.busy:
+                text = "One moment…"
+            elif not b.items:
+                text = "There are no backups here yet."
+            else:
+                text = f"Last backup: {backup_day(b.items[0][0])}."
+            self.backup_text.configure(text=text)
+            self._backup_buttons()
+        self.win.after(250, self._update_backups)
+
+    def _chosen_backup(self):
+        chosen = self.backup_box.curselection()
+        return self._backup_paths[chosen[0]] if chosen else None
+
+    def _backup_buttons(self):
+        busy = self.app.backups.busy
+        self.backup_btn.state(["disabled" if busy else "!disabled"])
+        self.restore_backup_btn.state(["!disabled" if self.backup_box.curselection() and not busy else "disabled"])
+
+    def _toggle_backup(self):
+        self.app.backups.auto = self.app.backup_var.get()
+        self.app._save_state()
+
+    def _choose_backups(self):
+        folder = filedialog.askdirectory(title="Where should the backups go?", parent=self.win)
+        if folder:
+            self.app.backups.change_folder(folder)
+            self.app._save_state()
+
+    def _open_backups(self):
+        try:
+            os.makedirs(self.app.backups.folder, exist_ok=True)
+            os.startfile(self.app.backups.folder)
+        except OSError as exc:
+            messagebox.showerror("Can't open the folder", str(exc), parent=self.win)
+
+    def _restore_backup(self):
+        path = self._chosen_backup()
+        if path:
+            self.app.restore_backup(path, self.win)
+
+    def _restore_file(self):
+        path = filedialog.askopenfilename(title="Choose a backup", parent=self.win,
+                                          filetypes=[("Backups", "*.zip")])
+        if path:
+            self.app.restore_backup(path, self.win)
 
     def _build_updates(self, page, panel, fg, track_bg):
         self.update_text = ttk.Label(page, wraplength=TEXT_WIDTH, justify="left")
