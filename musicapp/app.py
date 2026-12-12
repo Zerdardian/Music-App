@@ -43,6 +43,7 @@ from .ui.settings import SettingsWindow
 from .core.storage import Storage
 from .ui.tageditor import TagEditor
 from .core.tags import TagError, write_tags
+from .core.updater import Updater
 
 # The project folder (one up from this package): data/ lives there, next to main.py.
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -401,6 +402,9 @@ class MusicApp:
         self.accent_var = tk.StringVar(value=DEFAULT_ACCENT)
         self.watch_var = tk.BooleanVar(value=True)   # Settings › Library: add new songs right away
         self.watcher = FolderWatcher(SUPPORTED_EXTENSIONS, iter_audio_files, lambda: set(self._known))
+        self.updater = Updater(APP_DIR, DATA_DIR, __version__)
+        self.updates_var = tk.BooleanVar(value=True)   # Settings › Updates: look for new versions
+        self._told_about_update = None      # the version there was a message about
         self._gone_playing = set()    # the playing song's file was deleted: dropped once it's done
         self.cover_accent = tk.BooleanVar(value=False)         # accent from the playing song's cover
         self._palette = palette(DEFAULT_THEME, DEFAULT_ACCENT)
@@ -459,6 +463,45 @@ class MusicApp:
         # New windows (Settings, dialogs) get a title bar that matches the theme.
         root.bind_class("Toplevel", "<Map>", self._on_window_map, add="+")
         self._tick()
+        updated = self.updater.result()
+        if updated is not None:             # the player was just updated (or that didn't work)
+            self._notice = f"Updated to version {updated['to']}" if updated.get("ok") else "Updating didn't work"
+            self._flash(self._notice, 8000)
+            if not updated.get("ok"):
+                self.updater.state, self.updater.error = "error", str(updated.get("error"))
+                root.after(1000, lambda: self.open_settings("updates"))
+        root.after(5000, self._look_for_updates)
+
+    # ------------------------------------------------------------ updates
+    def _look_for_updates(self):
+        """Once a day, and tell about a new version in the sidebar."""
+        updater = self.updater
+        if self.updates_var.get() and updater.due():
+            updater.check()
+        self.show_update()
+        self.root.after(5000, self._look_for_updates)
+
+    def show_update(self):
+        new = self.updater.latest if self.updater.available and not self.updater.workshop else None
+        if new != self._told_about_update:
+            self._told_about_update = new
+            if new:
+                self.update_label.configure(text=f"⬆  Version {new} is out")
+                self.update_label.pack(side="bottom", fill="x", after=self.status_label)
+            else:
+                self.update_label.pack_forget()
+
+    def update_now(self):
+        """Download the new version; then close, let the helper swap the files, and come back."""
+        self.updater.download()
+        self._finish_update()
+
+    def _finish_update(self):
+        if self.updater.state == "ready":
+            self.updater.hand_over()
+            self.on_close()
+        elif self.updater.busy:
+            self.root.after(300, self._finish_update)
 
     # ------------------------------------------------------------------ UI
     def _build_styles(self):
@@ -486,6 +529,7 @@ class MusicApp:
         style.map("Gear.TButton", background=[("active", PANEL)], foreground=[("active", FG)])
         style.configure("Section.TLabel", background=BG, foreground=MUTED,
                         font=("Segoe UI", 8, "bold"))
+        style.configure("Update.TLabel", background=PANEL, foreground=ACCENT, font=("Segoe UI Semibold", 9))
         style.configure("Status.TLabel", background=PANEL, foreground=MUTED, font=("Segoe UI", 9))
         style.configure("TCombobox", fieldbackground=PANEL, background=TRACK_BG, foreground=FG,
                         arrowcolor=FG, bordercolor=TRACK_BG, lightcolor=PANEL, darkcolor=PANEL,
@@ -672,6 +716,9 @@ class MusicApp:
         self.status_label = ttk.Label(side, text="", style="Status.TLabel", wraplength=180,
                                       justify="left", padding=(16, 4, 12, 12))
         self.status_label.pack(side="bottom", fill="x")
+        # Only there when a new version is out.
+        self.update_label = ttk.Label(side, style="Update.TLabel", cursor="hand2", padding=(16, 4, 12, 0))
+        self.update_label.bind("<Button-1>", lambda e: self.open_settings("updates"))
 
         self.nav_pl = tk.Listbox(side, **box_opts)
         self.nav_pl.pack(fill="both", expand=True, padx=8, pady=(0, 8))
@@ -3175,6 +3222,7 @@ class MusicApp:
             "accent": self.accent_var.get(),
             "cover_accent": self.cover_accent.get(),
             "watch_folders": self.watch_var.get(),
+            "check_updates": self.updates_var.get(),
             "plugins": sorted(self.plugins.enabled),
             "now_playing": self._now_playing_state(),
         }
@@ -3210,6 +3258,7 @@ class MusicApp:
         self.accent_var.set(accent if accent in ACCENTS else DEFAULT_ACCENT)
         self.cover_accent.set(bool(data.get("cover_accent", False)))
         self.watch_var.set(bool(data.get("watch_folders", True)))
+        self.updates_var.set(bool(data.get("check_updates", True)))
         enabled = data.get("plugins")
         self.plugins.enabled = {p for p in enabled if isinstance(p, str)} if isinstance(enabled, list) else set()
         self.apply_theme(save=False)

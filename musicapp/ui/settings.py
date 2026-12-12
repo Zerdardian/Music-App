@@ -31,6 +31,7 @@ PAGES = (
     ("window", "  ▭   Window", "Window"),
     ("controls", "  ☷   Controls", "Controls"),
     ("plugins", "  ⧉   Plugins", "Plugins"),
+    ("updates", "  ⬆   Updates", "Updates"),
     ("about", "  ⓘ   About", "About"),
 )
 ASSETS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets")
@@ -89,7 +90,7 @@ class SettingsWindow:
         self.pages = {}
         builders = {"library": self._build_library, "playback": self._build_playback,
                     "history": self._build_history, "window": self._build_window,
-                    "controls": self._build_controls, "about": self._build_about,
+                    "controls": self._build_controls, "about": self._build_about, "updates": self._build_updates,
                     "appearance": self._build_appearance, "plugins": self._build_plugins}
         for page_id, _label, _title in PAGES:
             frame = ttk.Frame(holder)
@@ -391,6 +392,79 @@ class SettingsWindow:
         ttk.Checkbutton(page, text="Allow Stream Deck control", variable=app.remote_var,
                         command=self._toggle_remote).pack(anchor="w")
         self.remote_hint = self._hint(page)
+
+    def _build_updates(self, page, panel, fg, track_bg):
+        self.update_text = ttk.Label(page, wraplength=TEXT_WIDTH, justify="left")
+        self.update_text.pack(anchor="w")
+        row = ttk.Frame(page)
+        row.pack(anchor="w", fill="x", pady=(10, 0))
+        self.install_btn = ttk.Button(row, text="Update and restart", style="Accent.TButton",
+                                      command=self.app.update_now)
+        self.check_btn = ttk.Button(row, text="Check now", command=self.app.updater.check)
+        self.check_btn.pack(side="left")
+        self.updates_check = ttk.Checkbutton(page, text="Look for a new version once a day",
+                                             variable=self.app.updates_var, command=self.app._save_state)
+        self.updates_check.pack(anchor="w", pady=(14, 0))
+        self._hint(page, "The player asks GitHub which versions there are. Nothing about you or your music is sent.")
+        self.news_head = ttk.Label(page, text="WHAT'S NEW", style="Section.TLabel")
+        self.news_box = tk.Text(page, wrap="word", bg=panel, fg=fg, relief="flat", font=("Segoe UI", 10), height=6,
+                                padx=12, pady=10, borderwidth=0, highlightthickness=0, state="disabled", cursor="arrow")
+        self.news_box.tag_configure("head", font=("Segoe UI Semibold", 10), spacing1=6, spacing3=2)
+        self.news_box.tag_configure("line", lmargin2=14)
+        self._shown_update = None
+        self._update_updates()
+
+    def _update_updates(self):
+        """Runs while Settings is open: how the update is going."""
+        up = self.app.updater
+        now = (up.state, up.error, up.latest, up.news, up.progress)
+        if now != self._shown_update:
+            self._shown_update = now
+            here = f"You have version {up.version}."
+            if not up.set_up:
+                text = f"{here} Updates aren't set up yet."
+            elif up.state == "error":
+                text = up.error
+            elif up.state == "checking":
+                text = f"{here} Looking for a new version…"
+            elif up.state == "downloading":
+                text = f"Downloading version {up.latest}… {up.progress / 1e6:.1f} MB"
+            elif up.state in ("installing", "ready"):
+                text = f"Getting version {up.latest} ready…"
+            elif up.available:
+                text = f"Version {up.latest} is out. {here}"
+            elif up.state == "newest":
+                text = f"{here} That's the newest one."
+            else:
+                text = here
+            if up.workshop:
+                text += "\nThis is the folder the player is made in, so updates are never installed here. " \
+                        "Restart the player to use the latest changes."
+            elif up.available and not up.busy:
+                text += "\nThe music stops for a moment while the player restarts. Your library, playlists and " \
+                        "settings stay as they are."
+            self.update_text.configure(text=text)
+            self.check_btn.state(["disabled" if up.busy or not up.set_up else "!disabled"])
+            self.install_btn.state(["disabled" if up.busy else "!disabled"])
+            if up.available and not up.workshop:
+                self.install_btn.pack(side="left", padx=(0, 8), before=self.check_btn)
+            else:
+                self.install_btn.pack_forget()
+            if up.available and up.news:
+                self.news_head.pack(anchor="w", pady=(18, 6))
+                self.news_box.pack(fill="both", expand=True)
+            else:
+                self.news_head.pack_forget()
+                self.news_box.pack_forget()
+            self.news_box.configure(state="normal")
+            self.news_box.delete("1.0", "end")
+            for line in up.news.replace("\n  ", " ").splitlines():      # (long lines are wrapped in the file)
+                if line.strip():
+                    head = not line.startswith("- ")
+                    self.news_box.insert("end", (line if head else "•  " + line[2:]) + "\n", "head" if head else "line")
+            self.news_box.configure(state="disabled")
+            self.app.show_update()
+        self.win.after(250, self._update_updates)
 
     def _build_about(self, page, panel, fg, track_bg):
         # The app's name, icon and version.

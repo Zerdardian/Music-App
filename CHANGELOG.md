@@ -10,6 +10,10 @@ wasn't kept.
 
 ### Not released yet
 
+### 1.3.0 (2026-12-13)
+- Updates: the player looks for a new version once a day, shows what's new, and installs it from
+  Settings › Updates. If a new version doesn't start, the old one is put back.
+
 ### 1.2.12 (2026-12-12)
 - Fixed: small leftover files from a Mac (`._Song.mp3`) were listed as songs. They're skipped now.
 - Fixed: a file without playable music said "Out of memory". It now says what's really wrong.
