@@ -1,8 +1,12 @@
 # Music Player
 
-A music player for Windows, for the music on your own PC: albums, artists, playlists, smart lists,
-listening stats and themes, with crossfade and volume levelling. It plays MP3, FLAC, OGG, Opus
-and WAV.
+This is a music player created and assisted with Claude.AI. I, myself wanted to try Claud in its whole picture in this case. And what it is capable of as a Developer. Of course, vibecoded but I wanted a MP3 player that I can call my own and Use as my own.
+
+This music player is for PC, currently only supported on Windows! It displays your downloaded Albums, Artists, you can create custom playlists and more. You can play almost all audio files without a problem (MP3, FLAC, OGG, Opus and WAV)!
+
+You are able to create your own Plugins in the plugin folder if you are missing something for yourself!. Future updates are on the way! And also mostly trying out Claude at its full potential as a rookie Developer.
+
+For more information about Installing, look no further!
 
 ## Installing
 
@@ -14,12 +18,14 @@ and WAV.
 
 Add your music in **Settings › Library**. New versions show up in **Settings › Updates**.
 
-Your library, playlists and settings are kept in the `data` folder. Updates don't touch it.
+Your library, playlists and settings are kept in the `data` folder. Updates don't touch it. I cannot touch them. They stay on your pc at all times, I have no interest to them in anyway regardless!
 
 ## Plugins
 
-Turn these on in **Settings › Plugins**:
+Some ready made plugins are already here. You can turn them on in **Settings › Plugins**. What are they?
 - **YouTube downloader:** also needs `yt-dlp` and ffmpeg.
+
+For streamers:
 - **Twitch:** song requests from your chat. Also needs `websockets`.
 - **OBS overlay:** shows the song that's playing on your stream.
 
@@ -27,8 +33,8 @@ To make your own, see [plugins/README.md](plugins/README.md).
 
 ## Stream Deck
 
-`python streamdeck/install.py` installs the plugin for Elgato's Stream Deck. It restarts the
-Stream Deck app.
+If you own a streamdeck, you can also install the plugin with python. Use `python streamdeck/install.py` to install the plugin for Elgato's Stream Deck. It restarts the
+Stream Deck app as a note. It will be a future update for a plugin.
 
 What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
