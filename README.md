@@ -31,3 +31,7 @@ To make your own, see [plugins/README.md](plugins/README.md).
 Stream Deck app.
 
 What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+[MIT](LICENSE): you may use, change and share it, as long as the license stays with it.
