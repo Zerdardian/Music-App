@@ -34,8 +34,9 @@ from .core.recycle import to_recycle_bin
 from .core.artists import UNKNOWN as UNKNOWN_ARTIST, artist_keys, display_name, is_artist, split_names
 from .core.covers import THUMB_SIZE, CoverStore, album_key
 from .ui.dragdrop import FilesFromOutside, SongDrag
-from .ui.closing import ASK, CHOICES, CLOSE, MINIMISE, QUIT, TASKBAR, TRAY, ButtonQuestion
+from .ui.closing import ASK, CHOICES, CLOSE, MINI, MINIMISE, QUIT, TASKBAR, TRAY, ButtonQuestion
 from .ui.hover import CellHover
+from .ui.mini import MiniPlayer, TrayPopup
 from .ui.sidebar import ScrollingSide
 from .core.logs import DayLog, ErrorStream
 from .core.library import Loader, MetaCache
@@ -443,6 +444,10 @@ class MusicApp:
         self.crossfade_albums = tk.BooleanVar(value=False)  # also between songs of one album
         self.levelling = tk.BooleanVar(value=True)  # Settings: volume levelling
         self.tray_var = tk.BooleanVar(value=True)   # Settings: the icon by the clock
+        self.popup_var = tk.BooleanVar(value=True)  # Settings: a small player when pointing at that icon
+        self.tray_popup = None      # (made when it's needed)
+        self.mini = None            # the mini player, the same
+        self.mini_place = {}        # where it is ("x", "y"), and if it's always on top ("top")
         self.window_buttons = {CLOSE: ASK, MINIMISE: ASK}       # Settings: what ✕ and minimise do
         self.autostart_hidden = tk.BooleanVar(value=False)  # Settings: in the tray when Windows started it
         self.autostart_wait = tk.BooleanVar(value=False)    # Settings: and no music until the user presses play
@@ -730,8 +735,10 @@ class MusicApp:
 
         head = ttk.Frame(main, padding=(16, 16, 10, 0))
         head.pack(fill="x")
-        ttk.Button(head, text="⚙", style="Gear.TButton", cursor="hand2",
+        ttk.Button(head, text="⚙", style="Gear.TButton", cursor="hand2", width=2,
                    command=self.open_settings).pack(side="right", padx=(6, 0))
+        ttk.Button(head, text="◲", style="Gear.TButton", cursor="hand2", width=2,
+                   command=self.show_mini).pack(side="right", padx=(6, 0))
         self.back_btn = ttk.Button(head, text="←  Albums", command=self._go_back)
         self.view_label = ttk.Label(head, text="All music", style="View.TLabel")
         self.view_label.pack(side="left")
@@ -952,6 +959,7 @@ class MusicApp:
         r.bind("<Control-comma>", lambda e: self.open_settings())
         r.bind("<Control-i>", lambda e: self.edit_selected())
         r.bind("<Control-l>", lambda e: self.toggle_favourite())
+        r.bind("<Control-m>", lambda e: self.show_mini())
         r.bind("<Control-f>", lambda e: self.focus_search())
         self.tree.bind("<Delete>", lambda e: self.remove_selected())
 
@@ -3375,6 +3383,13 @@ class MusicApp:
                     return      # "Quit" from the tray menu
             if self._ticks % 5 == 0:
                 self._update_tray()
+            if self.popup_var.get():
+                if self.tray_popup is None and self.tray.pointed > 0:
+                    self.tray_popup = TrayPopup(self)
+                if self.tray_popup is not None:
+                    self.tray_popup.step(self.tray)
+        if self.tray_popup is not None and (self.tray is None or not self.popup_var.get()):
+            self.tray_popup.hide()
         if self.instance_guard is not None:
             request = self.instance_guard.request()
             if request == "replace":         # a newer version is starting: hand over to it
@@ -3660,6 +3675,8 @@ class MusicApp:
             "soft_start_stop": self.player.soft,
             "volume_levelling": self.levelling.get(),
             "tray": self.tray_var.get(),
+            "tray_popup": self.popup_var.get(),
+            "mini": self.mini_place,
             **self.window_buttons,
             "autostart_hidden": self.autostart_hidden.get(),
             "autostart_wait": self.autostart_wait.get(),
@@ -3701,6 +3718,8 @@ class MusicApp:
         self.player.soft = soft if soft in SOFT_CHOICES else 0.3
         self.levelling.set(bool(data.get("volume_levelling", True)))
         self.tray_var.set(bool(data.get("tray", True)))
+        self.popup_var.set(bool(data.get("tray_popup", True)))
+        self.mini_place = dict(data["mini"]) if isinstance(data.get("mini"), dict) else {}
         self.autostart_hidden.set(bool(data.get("autostart_hidden", False)))
         self.autostart_wait.set(bool(data.get("autostart_wait", False)))
         self._autostart_told = bool(data.get("autostart_told", False))
@@ -4028,9 +4047,9 @@ class MusicApp:
     def button_choice(self, button):
         """What it does now."""
         choice = self.window_buttons[button]
-        if self.tray is None and button == MINIMISE:
-            return TASKBAR              # the only possibility: nothing to ask
-        return choice if choice in self.button_choices(button) else ASK
+        if choice in self.button_choices(button):
+            return choice
+        return TASKBAR if button == MINIMISE else ASK       # (hiding in the tray, without the icon)
 
     def set_button_choice(self, button, choice):
         self.window_buttons[button] = choice
@@ -4060,6 +4079,8 @@ class MusicApp:
     def _do_window_button(self, choice):
         if choice == QUIT:
             self.on_close()
+        elif choice == MINI:
+            self.show_mini()
         elif choice == TASKBAR:
             if self.root.state() != "iconic":
                 self._just_minimise = True
@@ -4091,7 +4112,17 @@ class MusicApp:
         elif not windows_key_down():    # (Win+D and Win+M minimise everything: just for a moment)
             self.root.after_idle(self._window_button, MINIMISE)
 
+    def show_mini(self):
+        """The mini player, instead of this window."""
+        if self.mini is None:
+            self.mini = MiniPlayer(self)
+        self._save_state()
+        self.root.withdraw()
+        self.mini.show()
+
     def show_window(self):
+        if self.mini is not None:
+            self.mini.hide()
         self.root.deiconify()
         self.root.state("zoomed" if self._zoomed else "normal")
         self.root.lift()
@@ -4131,6 +4162,8 @@ class MusicApp:
     def _tray_command(self, command):
         if command == "show":
             self.show_window()
+        elif command == "mini":
+            self.show_mini()
         elif command == "quit":
             self.on_close()
         elif command == "play_pause":
@@ -4154,6 +4187,8 @@ class MusicApp:
             tooltip = f"{'' if self.player.is_playing else 'Paused: '}{title}"
         else:
             title, tooltip = "Nothing playing", "Music Player"
+        if self.popup_var.get() and self.tray.pointed > 0:
+            tooltip = ""                # the pop-up shows it
         # (Between two songs it's neither for a moment: then the icon stays as it is.)
         if path is None or self.player.is_playing or self.player.paused:
             self.tray.show_status(None if path is None else PLAYING if self.player.is_playing else PAUSED)
@@ -4165,6 +4200,8 @@ class MusicApp:
         in the background (not while you're using it: you can see it there)."""
         if self.tray is None or not self.notify_var.get() or path not in self.meta:
             return
+        if self.mini is not None and self.mini.visible:
+            return                      # it's visible there
         hidden = self.root.state() == "withdrawn" or self.root.state() == "iconic"
         if not hidden and self.root.focus_displayof() is not None:
             return

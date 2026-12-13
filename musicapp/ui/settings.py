@@ -43,7 +43,7 @@ SHORTCUTS = (
     ("Ctrl+Shift+→", "Next album"), ("Ctrl+I", "Edit song details"),
     ("→  /  ←", "Skip 5 seconds forward / back"), ("Ctrl+O", "Add files"),
     ("Ctrl+↑  /  Ctrl+↓", "Volume up / down"), ("Ctrl+,", "Settings"),
-    ("Delete", "Remove the selected songs"), ("Esc", "Close this window"),
+    ("Ctrl+M", "Mini player, and back"), ("Delete", "Remove the selected songs"), ("Esc", "Close this window"),
 )
 TEXT_WIDTH = 500   # where long explanations wrap
 
@@ -263,6 +263,9 @@ class SettingsWindow:
         self._section(page, "SYSTEM TRAY")
         ttk.Checkbutton(page, text="Show an icon by the clock",
                         variable=app.tray_var, command=self._toggle_tray).pack(anchor="w")
+        self.popup_check = ttk.Checkbutton(page, text="Show a small player when I point at it", variable=app.popup_var,
+                                           command=app._save_state)
+        self.popup_check.pack(anchor="w", padx=(22, 0), pady=(4, 0))
         self.tray_hint = self._hint(page)
 
         self._section(page, "NOTIFICATIONS")
@@ -783,8 +786,8 @@ class SettingsWindow:
             hint = "Off: the Stream Deck keys show “App closed”."
         self.remote_hint.configure(text=hint)
         if app.tray is not None:
-            tray = ("It shows if the music is playing or paused. Point at it to see the song, click it to bring the "
-                    "window back, or right-click it to play, pause, skip or quit.")
+            tray = ("It shows if the music is playing or paused. Click it to bring the window back, or right-click it "
+                    "to play, pause, skip or quit.")
             hint = "Hidden in the tray? Click the icon by the clock, or just start the player again."
         else:
             tray = "Off: there are no notifications either."
@@ -810,6 +813,7 @@ class SettingsWindow:
         for button, combo in self.button_combos.items():
             combo.configure(values=[CHOICES[button][c] for c in app.button_choices(button)])
             combo.set(CHOICES[button][app.button_choice(button)])
+        self.popup_check.state(["!disabled"] if app.tray is not None else ["disabled"])
         self.notify_check.state(["!disabled"] if app.tray is not None else ["disabled"])
         self.crossfade_choice.set(self._fade_text(app.crossfade.get()))
         self.soft_choice.set(self._fade_text(app.player.soft))

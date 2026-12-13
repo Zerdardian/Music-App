@@ -9,7 +9,12 @@ wasn't kept.
 
 ## Music Player
 
-### 1.13.0 (2026-12-13)
+### 1.14.0 (2026-12-13)
+- Mini player: a small card with the cover, the song and the buttons, on top of your other windows.
+  Open it with the new button at the top, Ctrl+M or the icon by the clock, or choose it for ✕ or
+  minimise in Settings › Window. - 1.14.0
+- Point at the icon by the clock for a small bar with the song and the buttons. Turn it off in
+  Settings › Window. - 1.14.0
 - When the player starts together with Windows, the music can wait until you press play: see
   Settings › Window. - 1.13.0
 - The player can start together with Windows: turn it on in Settings › Window. It can also stay

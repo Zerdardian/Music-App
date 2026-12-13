@@ -6,14 +6,24 @@ thread; menu clicks are queued and handled by the app on the window's thread
 (see `commands`), the same way as Stream Deck commands.
 """
 
+import ctypes
 import queue
 import threading
+import time
+from ctypes import wintypes
 
 try:
     import pystray
     from PIL import Image, ImageDraw
 except ImportError:   # pystray not installed: no tray icon
     pystray = None
+
+
+MOUSE_MOVE, CLICKS = 0x0200, (0x0201, 0x0204)        # Windows' messages about the icon
+
+
+class _Identifier(ctypes.Structure):
+    _fields_ = [("size", wintypes.DWORD), ("window", wintypes.HWND), ("id", wintypes.UINT), ("guid", ctypes.c_byte * 16)]
 
 
 PLAYING, PAUSED = "playing", "paused"
@@ -36,10 +46,12 @@ def status_icon(status):
 
 class Tray:
     def __init__(self, icon_path):
-        self.commands = queue.Queue()     # "show", "quit", "play_pause", "next", "previous", "favourite"
+        self.commands = queue.Queue()     # "show", "quit", "play_pause", "next", "previous", "favourite", "mini"
         self._icon_path = icon_path
         self._icon = None
         self._logo = None
+        self.pointed = float("-inf")      # when the mouse last moved over the icon
+        self.clicked = 0.0                # when it was last clicked
         self._status = None               # what the icon shows: PLAYING, PAUSED or None (the logo)
         self._state = {"title": "Nothing playing", "playing": False, "loaded": False, "favourite": False}
 
@@ -67,11 +79,40 @@ class Tray:
                  send("favourite"), enabled=lambda i: self._state["loaded"]),
             pystray.Menu.SEPARATOR,
             item("Show Music Player", send("show"), default=True),   # also: clicking the icon
+            item("Show the mini player", send("mini")),
             item("Quit", send("quit")),
         )
         self._icon = pystray.Icon("MusicPlayer", image, "Music Player", menu)
+        self._listen(self._icon)
         threading.Thread(target=self._run, daemon=True).start()
         return True
+
+    def _listen(self, icon):
+        """Also hear about the mouse moving over the icon, which pystray doesn't tell."""
+        handlers = getattr(icon, "_message_handlers", {})
+        for message, handler in handlers.items():
+            if handler == icon._on_notify:
+                def heard(wparam, lparam):
+                    if lparam == MOUSE_MOVE:
+                        self.pointed = time.monotonic()
+                    elif lparam in CLICKS:
+                        self.clicked = time.monotonic()
+                    return handler(wparam, lparam)
+                handlers[message] = heard
+                return
+
+    def place(self):
+        """Where the icon is on the screen: left, top, right, bottom; None if Windows doesn't say."""
+        icon = self._icon
+        window = getattr(icon, "_hwnd", None)
+        if not window:
+            return None
+        rect = wintypes.RECT()
+        for number in (0, id(icon) & 0xFFFFFFFF):      # (pystray means the second, but Windows gets 0)
+            identifier = _Identifier(size=ctypes.sizeof(_Identifier), window=window, id=number)
+            if ctypes.windll.shell32.Shell_NotifyIconGetRect(ctypes.byref(identifier), ctypes.byref(rect)) == 0:
+                return rect.left, rect.top, rect.right, rect.bottom
+        return None
 
     def _run(self):
         try:

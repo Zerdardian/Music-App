@@ -3,19 +3,22 @@
 import tkinter as tk
 from tkinter import ttk
 
-ASK, TRAY, TASKBAR, QUIT = "ask", "tray", "taskbar", "quit"
+ASK, TRAY, TASKBAR, MINI, QUIT = "ask", "tray", "taskbar", "mini", "quit"
 CLOSE, MINIMISE = "close_button", "minimise_button"     # also the names in the settings
 CHOICES = {CLOSE: {ASK: "Ask me each time",
                    TRAY: "Hide in the tray, keep playing",
                    TASKBAR: "Minimise to the taskbar",
+                   MINI: "Show the mini player",
                    QUIT: "Quit the player"},
            MINIMISE: {ASK: "Ask me each time",
                       TASKBAR: "Minimise to the taskbar",
-                      TRAY: "Hide in the tray"}}
+                      TRAY: "Hide in the tray",
+                      MINI: "Show the mini player"}}
 QUESTIONS = {CLOSE: ("Close Music Player?", "What should happen when you press ✕?"),
              MINIMISE: ("Minimise Music Player", "Where should the player go when you minimise it?")}
 EXPLAIN = {TRAY: "The music keeps playing. Bring the window back with the icon by the clock.",
            TASKBAR: "The music keeps playing, with the player in the taskbar.",
+           MINI: "The music keeps playing, with a small player on top of your other windows.",
            QUIT: "The music stops."}
 WIDTH = 380
 
