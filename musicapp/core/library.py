@@ -142,6 +142,8 @@ class Loader:
             stat = os.stat(path)
         except OSError:
             return None  # file is gone
+        if not stat.st_size:
+            return None  # empty, for example from a download that broke off
         self._seen.add(path)
 
         entry = self.cache.get(path, stat)

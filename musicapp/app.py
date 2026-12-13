@@ -88,6 +88,7 @@ COLUMNS = {
     "stat": ("Plays", 120, False, "e"),   # only in Recently / Most played
 }
 SLEEP_MINUTES = (15, 30, 45, 60, 90)   # the sleep timer's choices
+MOST_SKIPPED = 100    # songs in a row that can't be played, before the music stops
 SLEEP_FADE = 10       # seconds the music fades out before the sleep timer pauses it
 TAIL_LEAD = 45   # seconds before a crossfade: get the end of the song ready (decoding a
                  # long song being measured in the background can hold it up a few seconds)
@@ -457,6 +458,9 @@ class MusicApp:
         self._tail = None           # (path, start, pcm): end of the current song, ready to crossfade
         self._tail_asked = None     # the song whose end was asked for
         self._fade_next = 0.0       # crossfade: the next song fades in over this many seconds
+        self._broken = set()        # songs that couldn't be played, since the last one that could
+        self._played_last = None    # the song that played before those
+        self._skip_with = None      # next or previous, if the song being loaded may be skipped
         self._shuffle_pick = None   # in shuffle: the song chosen to come next
         self._level_urgent = set()  # songs about to play, being measured
         self._level_pending = set()  # background measurements in progress
@@ -2577,21 +2581,30 @@ class MusicApp:
             self.queue_src = LIBRARY
         return self._view_paths(self.queue_src)
 
-    def play_path(self, path, source, queued=False):
+    def play_path(self, path, source, queued=False, skip_with=None):
         """Play a song; next/previous then move through `source` (a view).
 
         queued=True: the song comes from Up next. The list that was playing
         (and the place in it) is kept, so it carries on once Up next is empty.
+
+        skip_with: self.next or self.previous, if it isn't a song the user picked.
+        When it can't be played, the one after (or before) it is tried.
+        Returns False if it can't be played.
         """
         fade, self._fade_next = self._fade_next, 0.0
         if path not in self.meta:
-            return
+            return False
+        self._skip_with = skip_with
+        if self.player.current is not None and self.player.current not in self._broken:
+            self._played_last = self.player.current
         try:
             self.player.load_and_play(path, length=self.meta[path]["length"],
                                       gain=self._gain_for(path), fade_in=fade)
         except Exception as exc:
-            self._show_cant_play(path, exc)
-            return
+            self._broken.add(path)
+            if skip_with is None:
+                self._show_cant_play(path, exc)
+            return False
         self._playing_queued = queued
         if not queued:
             self.queue_src = source
@@ -2606,18 +2619,43 @@ class MusicApp:
         self._update_now_playing()
         self._notify_song(path)
         self._save_state()  # remember the song in case the app is closed unexpectedly
+        return True
 
     @staticmethod
     def _show_cant_play(path, exc):
         # ("Out of memory" is what the sound library says when it finds no music in a file.)
-        reason = "There's no playable music in this file. It may be damaged." \
-            if "out of memory" in str(exc).lower() else exc
+        reason = exc
+        try:
+            if not os.path.getsize(path):
+                reason = "This file is empty. Maybe a download or copy broke off."
+            elif "out of memory" in str(exc).lower() or "corrupt" in str(exc).lower():
+                reason = "There's no playable music in this file. It may be damaged."
+        except OSError:
+            reason = "The file isn't there any more."
         messagebox.showerror("Can't play file", f"{os.path.basename(path)}\n\n{reason}")
 
     def _cant_play(self, path, exc):
         """The song that was skipped to can't be loaded: nothing plays now."""
+        self._broken.add(path)
         self._update_now_playing()
-        self._show_cant_play(path, exc)
+        if self._skip_with is not None:
+            self.root.after_idle(self._skip_with)
+        else:
+            self._show_cant_play(path, exc)
+
+    def _skipping(self):
+        """Songs couldn't be played: say so. False if it's time to give up."""
+        n = len(self._broken)
+        if n:
+            name = self.meta.get(next(iter(self._broken)), {}).get("title", "a song")
+            self._flash(f"Skipped “{name}”: it can't be played" if n == 1 else
+                        f"Skipped {plural(n)} that can't be played", 8000)
+        if n < MOST_SKIPPED:
+            return True
+        self._broken.clear()
+        self.stop()
+        self._flash("The music stopped: these songs can't be played", 8000)
+        return False
 
     def _play_from_view(self, path):
         """Play a song the user picked in the current view."""
@@ -2671,29 +2709,40 @@ class MusicApp:
         return self._queue_pos          # stopped: carry on from the last song
 
     def next(self, auto=False):
+        """The next song. Ones that can't be played are skipped."""
+        while self._skipping() and not self._play_next(auto):
+            pass
+
+    def _play_next(self, auto):
+        """True: a song plays, or there's nothing more to play. False: it can't be played."""
         # Up next always goes first.
         queued = self._take_from_queue()
         if queued is not None:
-            self.play_path(queued, self.queue_src, queued=True)
+            played = self.play_path(queued, self.queue_src, queued=True, skip_with=self._next_auto)
             self._queue_changed()
-            return
+            return played
         queue_list = self._queue()
-        if not queue_list:
+        if all(p in self._broken for p in queue_list):
             self.stop()
-            return
+            return True
         if self.shuffle.get() and len(queue_list) > 1:
             pick = self._shuffle_pick   # chosen earlier (to get it ready), if still fine
-            if pick is None or pick == self.player.current or pick not in queue_list:
-                pick = random.choice([p for p in queue_list if p != self.player.current])
-            self.play_path(pick, self.queue_src)
-            return
+            if pick is None or pick == self.player.current or pick not in queue_list or pick in self._broken:
+                fine = [p for p in queue_list if p not in self._broken]
+                pick = random.choice([p for p in fine if p not in (self.player.current, self._played_last)] or fine)
+            return self.play_path(pick, self.queue_src, skip_with=self._next_auto)
         nxt = self._current_pos(queue_list) + 1
+        while nxt < len(queue_list) and queue_list[nxt] in self._broken:
+            nxt += 1
         if nxt >= len(queue_list):
             if auto and self.repeat.get() == "off":
                 self.stop()
-                return
-            nxt = 0
-        self.play_path(queue_list[nxt], self.queue_src)
+                return True
+            nxt = next(i for i, p in enumerate(queue_list) if p not in self._broken)
+        return self.play_path(queue_list[nxt], self.queue_src, skip_with=self._next_auto)
+
+    def _next_auto(self):
+        self.next(auto=True)
 
     def _upcoming(self):
         """The song that will play after this one (None: the music will stop),
@@ -3221,7 +3270,11 @@ class MusicApp:
             prev = min(self._queue_pos, len(queue_list) - 1)
         else:
             prev = (self._current_pos(queue_list) - 1) % len(queue_list)
-        self.play_path(queue_list[prev], self.queue_src)
+        while self._skipping() and not all(p in self._broken for p in queue_list):
+            while queue_list[prev] in self._broken:
+                prev = (prev - 1) % len(queue_list)
+            if self.play_path(queue_list[prev], self.queue_src, skip_with=self.previous):
+                return
 
     def seek_fraction(self, fraction):
         if self.player.current and self.player.length:
@@ -3250,6 +3303,8 @@ class MusicApp:
         self._handle_analysis()
         self._crossfade_step()
         self._sleep_step()
+        if self._broken and self.player.is_playing and self.player.position > 1:
+            self._broken.clear()        # the music goes on
         if self.player.finished():
             if self._sleep_at_song_end():
                 pass

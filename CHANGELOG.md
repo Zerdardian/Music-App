@@ -10,6 +10,10 @@ wasn't kept.
 
 ### Not released yet
 
+### 1.8.1 (2026-12-13)
+- Fixed: empty files, for example from a download that broke off, were listed as songs.
+- Fixed: a song that can't be played stopped the music with an error. It's skipped now.
+
 ### 1.8.0 (2026-12-13)
 - A song that you have in two formats, such as a Steam soundtrack with both MP3 and FLAC, is shown
   only once: in the best quality. The other one is hidden, not deleted, and lends its title, artist
