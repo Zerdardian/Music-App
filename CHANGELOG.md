@@ -9,7 +9,9 @@ wasn't kept.
 
 ## Music Player
 
-### 1.17.0 (2026-12-13)
+### 1.17.1 (2026-12-13)
+- Sort the albums by artist, from A to Z or by release date, and the artists by name or by how many
+  albums you have of them. Click the same button again for the other way around. - 1.17.1
 - Missing covers, a new plugin: it shows the albums without a cover and looks for one at MusicBrainz,
   Deezer and Apple Music. You choose the picture, and it's saved in the songs or in their folder. You
   can also use a picture of your own. Turn it on in Settings › Plugins. - 1.17.0
