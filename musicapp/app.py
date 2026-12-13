@@ -35,6 +35,7 @@ from .core.artists import UNKNOWN as UNKNOWN_ARTIST, artist_keys, display_name, 
 from .core.covers import THUMB_SIZE, CoverStore, album_key
 from .ui.dragdrop import FilesFromOutside, SongDrag
 from .ui.hover import CellHover
+from .ui.sidebar import ScrollingSide
 from .core.logs import DayLog, ErrorStream
 from .core.library import Loader, MetaCache
 from .control.mediakeys import MediaKeys
@@ -656,6 +657,10 @@ class MusicApp:
                         bordercolor=PANEL, lightcolor=TRACK_BG, darkcolor=TRACK_BG,
                         arrowcolor=MUTED, gripcount=0)
         style.map("Vertical.TScrollbar", background=[("active", MUTED)])
+        # The sidebar's: slim, without arrows.
+        style.layout("Side.Vertical.TScrollbar", [("Vertical.Scrollbar.trough", {"sticky": "ns", "children": [
+            ("Vertical.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])
+        style.configure("Side.Vertical.TScrollbar", arrowsize=8, width=8)
         style.configure("Treeview", background=PANEL, fieldbackground=PANEL, foreground=FG,
                         borderwidth=0, rowheight=THUMB_SIZE + 8, font=("Segoe UI", 10),
                         indent=0)
@@ -782,6 +787,20 @@ class MusicApp:
         side = ttk.Frame(parent, style="Side.TFrame", width=210)
         side.pack(side="left", fill="y")
         side.pack_propagate(False)
+        outside = side
+
+        # Status messages (scanning progress, "Added to …") at the bottom of the sidebar.
+        self.status_label = ttk.Label(outside, text="", style="Status.TLabel", wraplength=180,
+                                      justify="left", padding=(16, 4, 12, 12))
+        self.status_label.pack(side="bottom", fill="x")
+        # Only there when a new version is out.
+        self.update_label = ttk.Label(outside, style="Update.TLabel", cursor="hand2", padding=(16, 4, 12, 0))
+        self.update_label.bind("<Button-1>", lambda e: self.open_settings("updates"))
+
+        # Everything above that scrolls together.
+        self.side_scroll = ScrollingSide(outside, PANEL)
+        self.side_scroll.pack(fill="both", expand=True)
+        side = self.side_scroll.page
 
         box_opts = dict(bg=PANEL, fg=FG, selectbackground=TRACK_BG, selectforeground=ACCENT,
                         activestyle="none", borderwidth=0, highlightthickness=0,
@@ -822,15 +841,7 @@ class MusicApp:
                                      command=self.new_playlist)
         self.new_pl_btn.pack(side="right")
 
-        # Status messages (scanning progress, "Added to …") at the bottom of the sidebar.
-        self.status_label = ttk.Label(side, text="", style="Status.TLabel", wraplength=180,
-                                      justify="left", padding=(16, 4, 12, 12))
-        self.status_label.pack(side="bottom", fill="x")
-        # Only there when a new version is out.
-        self.update_label = ttk.Label(side, style="Update.TLabel", cursor="hand2", padding=(16, 4, 12, 0))
-        self.update_label.bind("<Button-1>", lambda e: self.open_settings("updates"))
-
-        self.nav_pl = tk.Listbox(side, **box_opts)
+        self.nav_pl = tk.Listbox(side, height=1, **box_opts)
         self.nav_pl.pack(fill="both", expand=True, padx=8, pady=(0, 8))
         self.nav_pl.bind("<<ListboxSelect>>", self._on_playlist_select)
         self.nav_pl.bind("<Double-Button-1>", lambda e: self._play_playlist_at(e.y))
@@ -838,6 +849,7 @@ class MusicApp:
         self.nav_hint = ttk.Label(side, text="No playlists yet.\nDrag songs here, or\n"
                                   "right-click a song\n→ Add to playlist", style="SideHead.TLabel",
                                   padding=(16, 0, 16, 12), font=("Segoe UI", 9), justify="left")
+        self.side_scroll.bind_wheel()
 
     def _build_player_area(self, parent):
         # Now playing
@@ -1057,6 +1069,9 @@ class MusicApp:
             # then it keeps the order the music is going through.)
             self._history_lists.pop(view, None)
         self._select_nav()
+        for box in (self.nav_lib, self.nav_smart, self.nav_pl):
+            if box.curselection():
+                self.side_scroll.see(box, box.curselection()[0])
         self._rebuild_rows()
         self.tree.yview_moveto(0)
         if view in GRIDS or view == STATS:
@@ -1077,9 +1092,7 @@ class MusicApp:
         else:
             names = list(self.playlists)
             if self.view in names:
-                i = names.index(self.view)
-                self.nav_pl.selection_set(i)
-                self.nav_pl.see(i)
+                self.nav_pl.selection_set(names.index(self.view))
 
     def _on_library_nav(self, event):
         sel = self.nav_lib.curselection()
@@ -1480,6 +1493,8 @@ class MusicApp:
         self.nav_pl.delete(0, "end")
         for name in self.playlists:
             self.nav_pl.insert("end", f"  ♪   {name}")
+        # One empty line at the end, to drop songs on for a new playlist.
+        self.nav_pl.configure(height=len(self.playlists) + 1)
         if self.playlists:
             self.nav_hint.pack_forget()
         else:

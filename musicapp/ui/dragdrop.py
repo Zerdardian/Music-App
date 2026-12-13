@@ -29,6 +29,7 @@ class SongDrag:
         self._target = None       # (kind, name, listbox, index) under the mouse
         self._pointer = (0, 0)    # last mouse position (screen coordinates)
         self._scroll_job = None
+        self._side_job = None     # the same, for the sidebar
         tree = app.tree
         self._line = tk.Frame(tree, bg=self.accent, height=2)  # where reordered songs will land
         tree.bind("<ButtonPress-1>", self._press)
@@ -98,6 +99,9 @@ class SongDrag:
     def cancel(self):
         self._set_target(None)
         self._line.place_forget()
+        if self._side_job is not None:
+            self.app.root.after_cancel(self._side_job)
+            self._side_job = None
         if self._scroll_job is not None:
             self.app.root.after_cancel(self._scroll_job)
             self._scroll_job = None
@@ -192,6 +196,7 @@ class SongDrag:
         target = self._target_at(x_root, y_root)
         self._set_target(target)
         self._autoscroll()
+        self._scroll_side()
         kind = target[0] if target else None
         blocked = self.app.reorder_blocked()
         over_table = self.app.root.winfo_containing(x_root, y_root) in (self.app.tree, self._line)
@@ -239,6 +244,20 @@ class SongDrag:
             self.app.root.after_cancel(self._scroll_job)
             self._scroll_job = None
 
+    def _scroll_side(self):
+        """Scroll the sidebar while something is held near its top or bottom edge."""
+        side = self.app.side_scroll
+
+        def scroll():
+            self._side_job = None
+            if self.active and side.scroll(side.edge(*self._pointer) * 12):
+                if self.dragging:
+                    self._update(*self._pointer)        # another playlist is under the mouse now
+                else:
+                    self.files_over(None, *self._pointer)
+        if self._side_job is None and side.edge(*self._pointer):
+            self._side_job = self.app.root.after(SCROLL_MS // 2, scroll)
+
     def _header_height(self):
         """Height of the column headers: the top of the first row on screen."""
         first = self._first_visible()
@@ -264,6 +283,8 @@ class SongDrag:
         """Files are dragged over the window: show where they'd go. `what` describes them."""
         if self._ghost is None:
             self._make_ghost(what)
+        self._pointer = (x_root, y_root)
+        self._scroll_side()
         target = self._target_at(x_root, y_root)
         if target is None or target[0] == "reorder":
             view = self.app.view

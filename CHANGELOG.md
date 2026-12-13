@@ -10,6 +10,10 @@ wasn't kept.
 
 ### Not released yet
 
+### 1.9.1 (2026-12-13)
+- The sidebar scrolls when it has more plugins and playlists than fit: with the mouse wheel, a
+  touchpad, or the slim bar next to it. It also scrolls when you drag songs to its top or bottom.
+
 ### 1.9.0 (2026-12-13)
 - New plugin: Discord status, with the song you're listening to on your Discord profile. Turn it on
   in Settings › Plugins.
