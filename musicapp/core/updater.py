@@ -65,14 +65,25 @@ def _get(url, limit, progress=None):
 
 
 def news(changelog, since, until):
-    """The player's part of CHANGELOG.md: what's new after version `since`, up to `until`."""
+    """The player's part of CHANGELOG.md: what's new after version `since`, up to `until`.
+
+    Each day has a heading that starts with its newest version (players up to 1.11 only look at
+    that). A change ends with " - " and its own version, unless that's the one in the heading."""
     part = re.split(r"^## ", changelog.replace("\r\n", "\n"), flags=re.MULTILINE)
     player = next((p for p in part if p.startswith("Music Player")), "")
     found = []
     for block in re.split(r"^### ", player, flags=re.MULTILINE)[1:]:
-        version = re.match(r"\d+\.\d+\.\d+\b", block)
-        if version and numbers(since) < numbers(version.group()) <= numbers(until):
-            found.append(block.strip())
+        heading, _, text = block.partition("\n")
+        newest = re.match(r"\d+\.\d+\.\d+\b", heading)
+        if not newest:
+            continue
+        new = []
+        for change in re.split(r"^(?=- )", text, flags=re.MULTILINE):
+            own = re.search(r"\s-\s+(\d+\.\d+\.\d+)\s*$", change)
+            if change.strip() and numbers(since) < numbers((own or newest).group(own and 1 or 0)) <= numbers(until):
+                new.append(change.strip())
+        if new:
+            found.append("\n".join([heading.strip()] + new))
     return "\n\n".join(found)
 
 
