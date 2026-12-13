@@ -236,6 +236,13 @@ class Arranger:
         if "sidebar" in self.layout["hidden"]:
             p["menu"].pack(side="left", padx=(0, 8), before=back if back_shown else self.app.view_label)
 
+    def place_sleep_label(self):
+        """What the sleep timer is at, next to the moon: while it's on, and where there's room for it."""
+        label, moon = self.parts["sleep_label"], self.parts["sleep"]
+        label.pack_forget()             # (the moon can have got another place in the row)
+        if self.layout["player"] != "side" and moon.winfo_manager() and label.cget("text"):
+            label.pack(side="left", padx=(0, 6), after=moon)
+
     def _place_player(self):
         layout, p, app = self.layout, self.parts, self.app
         under, above = layout["player"] == "side", large_cover(layout)
@@ -301,6 +308,7 @@ class Arranger:
         space = {"side": "left", "padx": (0, 2)}
         self._row(("shuffle", p["shuffle"], space), ("repeat", p["repeat"], space), ("sleep", p["sleep"], space),
                   ("volume", p["volume"], {"side": "left", "padx": (12, 0)} if beside else {"side": "right"}))
+        self.place_sleep_label()
         p["options"].pack_forget()
         p["controls"].pack_forget()
         place = layout["controls"]

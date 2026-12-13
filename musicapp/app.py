@@ -704,6 +704,7 @@ class MusicApp:
         style.configure("Side.TFrame", background=PANEL)
         style.configure("TLabel", background=BG, foreground=FG)
         style.configure("Muted.TLabel", background=BG, foreground=MUTED)
+        style.configure("Accent.TLabel", background=BG, foreground=ACCENT)
         style.configure("Title.TLabel", background=BG, foreground=FG, font=fonts.TITLE)
         style.configure("View.TLabel", background=BG, foreground=FG, font=("Segoe UI", 18, "bold"))
         style.configure("SideHead.TLabel", background=PANEL, foreground=MUTED,
@@ -1015,6 +1016,8 @@ class MusicApp:
         repeat = IconButton(bottom, REPEAT, self.cycle_repeat)
         self.sleep_btn = IconButton(bottom, SLEEP, self._sleep_menu)
         self.sleep_btn.tell("Sleep: off", False)
+        self.sleep_label = ttk.Label(bottom, style="Accent.TLabel", font=fonts.SMALL, cursor="hand2")
+        self.sleep_label.bind("<Button-1>", lambda e: self._sleep_menu())
 
         def tell(*_):           # (whoever changes them: the buttons, the keys, the Stream Deck…)
             shuffle.tell(f"Shuffle: {'on' if self.shuffle.get() else 'off'}", self.shuffle.get())
@@ -1033,7 +1036,7 @@ class MusicApp:
             side="right", padx=(0, 6))
         self.arranger.parts.update(
             controls_row=controls, controls=center, previous=previous, play=self.play_btn, next=next_btn, stop=stop,
-            options=bottom, shuffle=shuffle, repeat=repeat, sleep=self.sleep_btn, volume=volume,
+            options=bottom, shuffle=shuffle, repeat=repeat, sleep=self.sleep_btn, sleep_label=self.sleep_label, volume=volume,
             volume_bar=self.volume_bar, cover=self.cover_label, text=text, seek=seek)
 
     def _bind_keys(self):
@@ -3340,6 +3343,8 @@ class MusicApp:
         text = f"Sleep: {self._sleep_text()}"
         if self.sleep_btn.text != text:
             self.sleep_btn.tell(text, text != "Sleep: off")
+            self.sleep_label.configure(text="" if self.sleep is None else text[len("Sleep: "):])
+            self.arranger.place_sleep_label()
 
     def _sleep_menu(self):
         menu = tk.Menu(self.root, tearoff=0)
