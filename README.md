@@ -33,13 +33,11 @@ To make your own, see [plugins/README.md](plugins/README.md).
 
 ## Stream Deck
 
-If you own a streamdeck, you can also install the plugin with python. Use `python streamdeck/install.py` to install the plugin for Elgato's Stream Deck. It restarts the
-Stream Deck app as a note.
+You are able to control it with a streamdeck (even with dials). The plugin is Avalable in the [Streamdeck Folder](streamdeck/com.musicplayer.remote.streamDeckPlugin). You can also download it from inside the app as well!
 
-**Planned:** Installing it straight from the Stream Deck App without Python. 
-Maybe even through the app itself!
+That doesn't work, you can also download it with a python command being `python streamdeck/install.py` if that doesn't work. Note, it restarts the Streamdeck as a note!
 
-What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
+For all changes, see [CHANGELOG.md](CHANGELOG.md) for more information!.
 
 ## License
 
