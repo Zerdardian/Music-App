@@ -14,7 +14,7 @@ from tkinter import filedialog, messagebox, ttk
 from .. import __version__
 from ..core.themes import ACCENTS, THEMES
 
-from ..control import streamdeck
+from ..control import autostart, streamdeck
 from ..control.remote import DEFAULT_PORT
 from ..core.logs import errors_today
 from .closing import CHOICES, CLOSE, MINIMISE
@@ -248,6 +248,15 @@ class SettingsWindow:
             combo.bind("<<ComboboxSelected>>", lambda e, b=button: self._on_button_choice(b))
         self.buttons_hint = self._hint(page, indent=False)
 
+        self._section(page, "STARTING")
+        self.autostart_var = tk.BooleanVar(self.win, False)
+        ttk.Checkbutton(page, text="Start the player when Windows starts", variable=self.autostart_var,
+                        command=self._toggle_autostart).pack(anchor="w")
+        self.hidden_check = ttk.Checkbutton(page, text="Then stay hidden in the tray, without opening the window",
+                                            variable=app.autostart_hidden, command=app._save_state)
+        self.hidden_check.pack(anchor="w", padx=(22, 0), pady=(4, 0))
+        self.autostart_hint = self._hint(page)
+
         self._section(page, "SYSTEM TRAY")
         ttk.Checkbutton(page, text="Show an icon by the clock",
                         variable=app.tray_var, command=self._toggle_tray).pack(anchor="w")
@@ -389,6 +398,10 @@ class SettingsWindow:
     def theme_changed(self):
         """Called by the app after it recoloured everything."""
         self._draw_appearance()
+
+    def _toggle_autostart(self):
+        self.app.set_autostart(self.autostart_var.get(), self.win)
+        self.refresh()
 
     def _on_button_choice(self, button):
         combo = self.button_combos[button]
@@ -771,6 +784,16 @@ class SettingsWindow:
             hint = "Hiding in the tray is only possible with the icon below turned on."
         self.tray_hint.configure(text=tray)
         self.buttons_hint.configure(text=hint)
+        start = autostart.state()
+        self.autostart_var.set(start == autostart.ON)
+        self.hidden_check.state(["!disabled"] if start == autostart.ON and app.tray is not None else ["disabled"])
+        if start == autostart.BLOCKED:
+            text = "Turned off in Windows itself (Task Manager › Startup apps). Tick it to turn it on again."
+        elif start == autostart.ON and app.autoplay.get():
+            text = "The music also starts then: “Start playing when the app opens” is on in Settings › Playback."
+        else:
+            text = ""
+        self.autostart_hint.configure(text=text)
         for button, combo in self.button_combos.items():
             combo.configure(values=[CHOICES[button][c] for c in app.button_choices(button)])
             combo.set(CHOICES[button][app.button_choice(button)])

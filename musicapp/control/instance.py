@@ -110,6 +110,10 @@ class InstanceGuard:
                 except OSError:
                     pass
 
+    def asked(self):
+        """Something is waiting in request()."""
+        return not self._requests.empty()
+
     def request(self):
         """What another start-up asked: "replace" (quit for a newer version),
         "show", or None."""

@@ -10,6 +10,10 @@ wasn't kept.
 
 ### Not released yet
 
+### 1.12.0 (2026-12-13)
+- The player can start together with Windows: turn it on in Settings › Window. It can also stay
+  hidden in the tray then. It waits for your audio output, so it doesn't start playing on another.
+
 ### 1.11.0 (2026-12-13)
 - The icon by the clock shows if the music is playing or paused, and the logo when nothing is on.
 

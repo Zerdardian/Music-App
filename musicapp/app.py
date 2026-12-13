@@ -46,7 +46,7 @@ from .control.remote import RemoteServer, png_bytes
 from .control.instance import InstanceGuard
 from .control.tray import PAUSED, PLAYING, Tray
 from .control.filedrop import FileDrop
-from .control import streamdeck
+from .control import autostart, streamdeck
 from .ui.duplicates import DuplicatesWindow
 from .ui.settings import SettingsWindow
 from .core.storage import Storage
@@ -359,8 +359,9 @@ def ask_name(parent, title, prompt, initial=""):
 class MusicApp:
     QUEUE_NAV_INDEX = QUEUE_NAV_INDEX
     FAVOURITES_NAV_INDEX = FAVOURITES_NAV_INDEX
-    def __init__(self, root):
+    def __init__(self, root, with_windows=False):
         self.root = root
+        self.with_windows = with_windows    # Windows started it, not the user
         self.player = Player(schedule=root.after)
         self.player.on_error = self._cant_play
 
@@ -443,6 +444,8 @@ class MusicApp:
         self.levelling = tk.BooleanVar(value=True)  # Settings: volume levelling
         self.tray_var = tk.BooleanVar(value=True)   # Settings: the icon by the clock
         self.window_buttons = {CLOSE: ASK, MINIMISE: ASK}       # Settings: what ✕ and minimise do
+        self.autostart_hidden = tk.BooleanVar(value=False)  # Settings: in the tray when Windows started it
+        self._autostart_told = False    # the message about starting with Windows was shown
         self._question = None       # the open question about that
         self._just_minimise = False     # the player minimises itself: no question
         self._place = (0, 0, 1060, 740)     # of the window, when it was last visible
@@ -2300,7 +2303,8 @@ class MusicApp:
             self.tree.focus(path)
             self.tree.see(path)
         self._new_song_started(path)
-        if self.autoplay.get():
+        # (Started by Windows, without the chosen output: don't surprise anyone on another one.)
+        if self.autoplay.get() and not (self.with_windows and self.output_pref != self.player.device):
             self.player.toggle_pause()
         self._update_now_playing()
 
@@ -3654,6 +3658,8 @@ class MusicApp:
             "volume_levelling": self.levelling.get(),
             "tray": self.tray_var.get(),
             **self.window_buttons,
+            "autostart_hidden": self.autostart_hidden.get(),
+            "autostart_told": self._autostart_told,
             "notifications": self.notify_var.get(),
             "theme": self.theme_var.get(),
             "accent": self.accent_var.get(),
@@ -3691,6 +3697,8 @@ class MusicApp:
         self.player.soft = soft if soft in SOFT_CHOICES else 0.3
         self.levelling.set(bool(data.get("volume_levelling", True)))
         self.tray_var.set(bool(data.get("tray", True)))
+        self.autostart_hidden.set(bool(data.get("autostart_hidden", False)))
+        self._autostart_told = bool(data.get("autostart_told", False))
         # (Before version 1.10.0, ✕ stopped the player if the tray icon was turned off.)
         old = {CLOSE: ASK if self.tray_var.get() else QUIT, MINIMISE: ASK}
         for button, choices in CHOICES.items():
@@ -4086,6 +4094,19 @@ class MusicApp:
         self.root.after(200, lambda: self.root.attributes("-topmost", False))
         self.root.focus_force()
 
+    def set_autostart(self, on, parent=None):
+        """Settings: start the player together with Windows."""
+        try:
+            autostart.turn_on() if on else autostart.turn_off()
+        except OSError as exc:
+            messagebox.showerror("Start with Windows", f"Windows didn't allow that.\n\n{exc}", parent=parent or self.root)
+            return
+        if on and not self._autostart_told:         # only the very first time
+            self._autostart_told = True
+            self._save_state()
+            messagebox.showinfo("Start with Windows", "Music Player now starts by itself when you start your PC.\n\n"
+                                "You can turn this off in Settings › Window.", parent=parent or self.root)
+
     def _toggle_tray(self, save=True):
         """Settings: tray icon on or off."""
         if self.tray_var.get() and self.tray is None:
@@ -4214,14 +4235,23 @@ def main():
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("MusicPlayer.App")
         except (AttributeError, OSError):
             pass
+    with_windows = autostart.FLAG in sys.argv
+    autostart.repair()
+    if with_windows:
+        settings = load_json(os.path.join(DATA_DIR, "settings", "settings.json"), {})
+        autostart.wait_for_output(settings.get("output_device") if isinstance(settings, dict) else None, guard.asked)
     root = tk.Tk()
+    if with_windows:
+        root.withdraw()         # until it's known if it should stay hidden
     try:
         root.iconbitmap(default=os.path.join(ASSETS_DIR, "icon.ico"))
     except tk.TclError:
         pass
     try:
-        app = MusicApp(root)
+        app = MusicApp(root, with_windows)
         app.instance_guard = guard
+        if with_windows and not (app.autostart_hidden.get() and app.tray is not None):
+            root.deiconify()
     except Exception:
         if log is None:
             raise
