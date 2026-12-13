@@ -8,8 +8,8 @@ from ..core.layouts import STANDARD, cover_size, large_cover
 
 # Pictures from Windows' own icon font, "Segoe MDL2 Assets"
 SHUFFLE, REPEAT, REPEAT_ONE, SLEEP = "\ue8b1", "\ue8ee", "\ue8ed", "\ue708"
-SPEAKER, PLAY, PAUSE = "\ue767", "\ue768", "\ue769"
-BUTTONS = {"previous": ("⏮", "\ue892"), "next": ("⏭", "\ue893"), "stop": ("⏹", "\ue71a")}     # usual, small player
+PREVIOUS, PLAY, PAUSE, NEXT, STOP = "\ue892", "\ue768", "\ue769", "\ue893", "\ue71a"
+SPEAKER = "\ue767"
 
 
 class ShortLabel(ttk.Label):
@@ -81,23 +81,6 @@ class IconButton(ttk.Button):
             self._tip = None
 
 
-class TextButton(ttk.Button):
-    """"Repeat: off", for example. Its `icon` is there instead where there's little room."""
-    icon = None
-
-    def configure(self, cnf=None, **options):
-        result = super().configure(cnf, **options)
-        if "text" in options:
-            self.tell_icon()
-        return result
-
-    def tell_icon(self):
-        if self.icon is not None:
-            text = str(self.cget("text"))
-            picture = REPEAT_ONE if text.endswith(": one") else REPEAT if text.startswith("Repeat") else None
-            self.icon.tell(text, not text.endswith(": off"), picture)
-
-
 class StatusLabel(ttk.Label):
     """The messages at the bottom of the sidebar. While that's hidden they're shown somewhere else."""
     copy = None
@@ -135,7 +118,6 @@ class Arranger:
         self.parts = {}
         self.layout = dict(STANDARD)
         self.peeking = set()        # hidden parts that are shown for now
-        self.small = False          # the player has small buttons, as pictures
         self._jobs = {}
 
     def hidden(self, part):
@@ -228,11 +210,6 @@ class Arranger:
             high = 560 + max(0, size - (150 if layout["beside"] else STANDARD["cover_size"]))
         root.minsize(max(700, wide), max(560, high))
 
-    def tell_play(self):
-        """Play or pause on the button."""
-        playing = self.app.player.is_playing
-        self.parts["play"].configure(text=(PAUSE if playing else PLAY) if self.small else "⏸" if playing else "▶")
-
     def _place_top(self):
         """The row above the songs: from the right, then from the left. (What's packed last gives way first.)"""
         p = self.parts
@@ -305,27 +282,15 @@ class Arranger:
             app.from_label.pack(anchor="w")
 
         # The buttons
-        small = self.small = under or beside        # with pictures from the icon font, and a slim volume bar
         narrow = under and layout["sidebar_width"] < 210
-        kind = "" if not small else "Tiny." if narrow else "Small."
-        for part, texts in BUTTONS.items():
-            p[part].configure(text=texts[small], style=kind + "TButton", width=0 if small else 3)
-        p["play"].configure(style=kind + "Play.TButton", width=0 if small else 3)
-        self.tell_play()
+        for part in ("previous", "play", "next", "stop"):
+            style = "Play.TButton" if part == "play" else "Control.TButton"
+            p[part].configure(style="Narrow." + style if narrow else style)
         button = {"side": "left", "padx": 4 if not under else 1 if narrow else 2}
         self._row(("skip", p["previous"], button), (None, p["play"], button), ("skip", p["next"], button),
                   ("stop", p["stop"], button))
-        for part in ("shuffle", "repeat", "sleep"):
-            p[part + "_text"].pack_forget()
-            p[part + "_icon"].pack_forget()
-            p[part] = p[part + ("_icon" if small else "_text")]
-        for part in ("volume_scale", "volume_bar", "speaker"):
-            p[part].pack_forget()
         p["volume_bar"].configure(width=min(160, layout["sidebar_width"] - 135) if under else 140)
-        p["volume_bar" if small else "volume_scale"].pack(side="right")
-        p["speaker"].configure(text=SPEAKER if small else "🔊", font=("Segoe MDL2 Assets", 11) if small else "")
-        p["speaker"].pack(side="right", padx=(0, 6))
-        space = {"side": "left", "padx": (0, 2)} if small else {"side": "left", "padx": (0, 10)}
+        space = {"side": "left", "padx": (0, 2)}
         self._row(("shuffle", p["shuffle"], space), ("repeat", p["repeat"], space), ("sleep", p["sleep"], space),
                   ("volume", p["volume"], {"side": "left", "padx": (12, 0)} if beside else {"side": "right"}))
         p["options"].pack_forget()
