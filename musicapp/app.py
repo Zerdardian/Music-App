@@ -44,7 +44,7 @@ from .core.player import (CROSSFADE_CHOICES, SOFT_CHOICES, SUPPORTED_EXTENSIONS,
                           output_devices, read_metadata)
 from .control.remote import RemoteServer, png_bytes
 from .control.instance import InstanceGuard
-from .control.tray import Tray
+from .control.tray import PAUSED, PLAYING, Tray
 from .control.filedrop import FileDrop
 from .control import streamdeck
 from .ui.duplicates import DuplicatesWindow
@@ -3576,6 +3576,7 @@ class MusicApp:
             self.apply_theme(save=False)
 
     def _update_play_button(self):
+        self._update_tray()
         self.play_btn.configure(text="⏸" if self.player.is_playing else "▶")
 
     def _update_now_playing(self):
@@ -4127,6 +4128,9 @@ class MusicApp:
             tooltip = f"{'' if self.player.is_playing else 'Paused: '}{title}"
         else:
             title, tooltip = "Nothing playing", "Music Player"
+        # (Between two songs it's neither for a moment: then the icon stays as it is.)
+        if path is None or self.player.is_playing or self.player.paused:
+            self.tray.show_status(None if path is None else PLAYING if self.player.is_playing else PAUSED)
         self.tray.update(title if len(title) <= 60 else title[:59] + "…", self.player.is_playing,
                          path is not None, bool(path) and path in self.favourites, tooltip)
 

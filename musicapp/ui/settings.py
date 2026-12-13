@@ -249,7 +249,7 @@ class SettingsWindow:
         self.buttons_hint = self._hint(page, indent=False)
 
         self._section(page, "SYSTEM TRAY")
-        ttk.Checkbutton(page, text="Show the ♫ icon by the clock",
+        ttk.Checkbutton(page, text="Show an icon by the clock",
                         variable=app.tray_var, command=self._toggle_tray).pack(anchor="w")
         self.tray_hint = self._hint(page)
 
@@ -763,9 +763,9 @@ class SettingsWindow:
             hint = "Off: the Stream Deck keys show “App closed”."
         self.remote_hint.configure(text=hint)
         if app.tray is not None:
-            tray = ("It shows what's playing. Click it to bring the window back; right-click it to play, pause, "
-                    "skip or quit.")
-            hint = "Hidden in the tray? Click the ♫ icon by the clock, or just start the player again."
+            tray = ("It shows if the music is playing or paused. Point at it to see the song, click it to bring the "
+                    "window back, or right-click it to play, pause, skip or quit.")
+            hint = "Hidden in the tray? Click the icon by the clock, or just start the player again."
         else:
             tray = "Off: there are no notifications either."
             hint = "Hiding in the tray is only possible with the icon below turned on."

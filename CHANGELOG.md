@@ -10,6 +10,9 @@ wasn't kept.
 
 ### Not released yet
 
+### 1.11.0 (2026-12-13)
+- The icon by the clock shows if the music is playing or paused, and the logo when nothing is on.
+
 ### 1.10.0 (2026-12-13)
 - Choose what the ✕ and minimise buttons do, in Settings › Window: hide in the tray, go to the
   taskbar, quit, or ask each time. They ask until you choose "Don't ask again".

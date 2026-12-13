@@ -1,7 +1,7 @@
 """The icon in the Windows system tray (the area by the clock).
 
-It shows what's playing when you point at it, and its menu (right-click)
-controls the player. Clicking it shows the window. The icon runs on its own
+The icon shows if the music is playing or paused (and the logo if neither); pointing at it shows
+the song, and its menu (right-click) controls the player. Clicking it shows the window. The icon runs on its own
 thread; menu clicks are queued and handled by the app on the window's thread
 (see `commands`), the same way as Stream Deck commands.
 """
@@ -11,9 +11,27 @@ import threading
 
 try:
     import pystray
-    from PIL import Image
+    from PIL import Image, ImageDraw
 except ImportError:   # pystray not installed: no tray icon
     pystray = None
+
+
+PLAYING, PAUSED = "playing", "paused"
+COLORS = {PLAYING: "#1db954", PAUSED: "#8b919d"}
+
+
+def status_icon(status):
+    """A circle with a play or pause sign. It fills the icon: it's only 16 pixels on most screens."""
+    size = 256
+    image = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    draw.ellipse((0, 0, size - 1, size - 1), fill=COLORS[status])
+    if status == PLAYING:
+        draw.polygon(((88, 56), (88, 200), (208, 128)), fill="white")
+    else:
+        draw.rectangle((72, 64, 111, 191), fill="white")
+        draw.rectangle((144, 64, 183, 191), fill="white")
+    return image.resize((64, 64), Image.LANCZOS)
 
 
 class Tray:
@@ -21,6 +39,8 @@ class Tray:
         self.commands = queue.Queue()     # "show", "quit", "play_pause", "next", "previous", "favourite"
         self._icon_path = icon_path
         self._icon = None
+        self._logo = None
+        self._status = None               # what the icon shows: PLAYING, PAUSED or None (the logo)
         self._state = {"title": "Nothing playing", "playing": False, "loaded": False, "favourite": False}
 
     @staticmethod
@@ -35,6 +55,7 @@ class Tray:
             image = Image.open(self._icon_path)
         except OSError:
             image = Image.new("RGBA", (64, 64), (29, 185, 84, 255))
+        self._logo, self._status = image, None
         item, send = pystray.MenuItem, self._send
         menu = pystray.Menu(
             item(lambda i: self._state["title"], None, enabled=False),
@@ -60,6 +81,16 @@ class Tray:
 
     def _send(self, command):
         return lambda icon, item: self.commands.put(command)
+
+    def show_status(self, status):
+        """Change the icon: PLAYING, PAUSED, or None for the logo."""
+        if self._icon is None or status == self._status:
+            return
+        try:
+            self._icon.icon = status_icon(status) if status else self._logo
+            self._status = status
+        except Exception:
+            pass                          # (tried again a moment later)
 
     def update(self, title, playing, loaded, favourite, tooltip):
         """What's playing, for the menu and the tooltip. Cheap when nothing changed."""

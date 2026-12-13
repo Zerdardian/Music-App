@@ -14,7 +14,7 @@ CHOICES = {CLOSE: {ASK: "Ask me each time",
                       TRAY: "Hide in the tray"}}
 QUESTIONS = {CLOSE: ("Close Music Player?", "What should happen when you press ✕?"),
              MINIMISE: ("Minimise Music Player", "Where should the player go when you minimise it?")}
-EXPLAIN = {TRAY: "The music keeps playing. Bring the window back with the ♫ icon by the clock.",
+EXPLAIN = {TRAY: "The music keeps playing. Bring the window back with the icon by the clock.",
            TASKBAR: "The music keeps playing, with the player in the taskbar.",
            QUIT: "The music stops."}
 WIDTH = 380
