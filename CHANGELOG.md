@@ -9,7 +9,20 @@ wasn't kept.
 
 ## Music Player
 
-### 1.15.3 (2026-12-13)
+### 1.16.0 (2026-12-13)
+- Layouts: choose where everything is in the player's window, in Settings › Layout. There are six:
+  Standard, Sidebar right, Player on top, Long list (the player under the sidebar, so the songs have
+  the full height), Big cover, and List and cover. They work with every theme. - 1.16.0
+- Make your own layout with “Edit layout…”: drag blocks to another place, change their size, and hide
+  what you don't use. If the settings button is hidden, Shift shows it for a moment. Your own layouts
+  are in the backups, and each one is a small file you can share. - 1.16.0
+- Choose the font, the text size and the height of the rows, at the bottom of Settings › Layout. - 1.16.0
+- Albums can be a cover wall: only the pictures, close together, with the name of the one you point
+  at. The covers can be small, normal or large, with or without names. - 1.16.0
+- Plugins can put blocks in the player's window: in the sidebar, below the songs or next to them. You
+  choose which ones and where, in “Edit layout…”. The example plugin has a clock to try it
+  with. - 1.16.0
+- New buttons in the player, with clear pictures and a slim volume bar. - 1.16.0
 - If a plugin breaks the player: hold Shift while the player starts, and no plugin runs that time. Or
   use “Restart without plugins” in Settings › Plugins. Which ones are on is remembered. - 1.15.3
 - The menu of the icon by the clock has Settings. - 1.15.3
@@ -137,6 +150,9 @@ wasn't kept.
 - Recognises songs you already have.
 
 ### Example
+**1.1.0** (2026-12-13)
+- A clock to put in the player's window, with the songs you played.
+
 **1.0.0** (2026-12-12)
 - A small plugin to start from.
 
