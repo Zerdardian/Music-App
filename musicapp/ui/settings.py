@@ -12,6 +12,7 @@ from importlib import metadata
 from tkinter import filedialog, messagebox, ttk
 
 from .. import __version__
+from ..core import layouts
 from ..core.themes import ACCENTS, THEMES, palette
 
 from ..control import autostart, streamdeck
@@ -31,6 +32,7 @@ PAGES = (
     ("playback", "  ▷   Playback", "Playback"),
     ("history", "  ◷   Listening history", "Listening history"),
     ("appearance", "  ◐   Appearance", "Appearance"),
+    ("layout", "  ◫   Layout", "Layout"),
     ("window", "  ▭   Window", "Window"),
     ("controls", "  ☷   Controls", "Controls"),
     ("plugins", "  ⧉   Plugins", "Plugins"),
@@ -94,7 +96,7 @@ class SettingsWindow:
         builders = {"library": self._build_library, "playback": self._build_playback,
                     "history": self._build_history, "window": self._build_window,
                     "controls": self._build_controls, "about": self._build_about, "updates": self._build_updates, "backup": self._build_backup,
-                    "appearance": self._build_appearance, "plugins": self._build_plugins}
+                    "appearance": self._build_appearance, "layout": self._build_layout, "plugins": self._build_plugins}
         for page_id, _label, _title in PAGES:
             frame = ttk.Frame(holder)
             builders[page_id](frame, panel, fg, track_bg)
@@ -119,6 +121,8 @@ class SettingsWindow:
         self.nav.selection_set(index)
         if page_id == "appearance":
             self._look_for_themes()
+        elif page_id == "layout":
+            self._look_for_layouts()
 
     def _on_nav(self, event=None):
         sel = self.nav.curselection()
@@ -327,6 +331,124 @@ class SettingsWindow:
                          "Covers without a clear colour (black and white, greys) use the accent above.")
         self._draw_appearance()
         self.win.bind("<FocusIn>", self._look_for_themes, add="+")      # back from the themes folder
+
+    # ------------------------------------------------------------ layout
+    def _build_layout(self, page, panel, fg, track_bg):
+        app = self.app
+        self._hint(page, "Where everything is in the player's window. It works together with every theme.",
+                   indent=False)
+        self._section(page, "LAYOUT")
+        self.layout_list = ScrollingSide(page, app._palette["BG"], "TFrame")
+        self.layout_cards = tk.Canvas(self.layout_list.page, highlightthickness=0, borderwidth=0, height=CARD_HEIGHT)
+        self.layout_cards.pack(fill="x")
+        self._layout_places = []
+        self.layout_cards.bind("<Button-1>", self._on_layout_click)
+        self.layout_cards.bind("<Configure>", lambda e: self._draw_layouts())
+        self.layout_cards.bind("<Motion>", lambda e: self.layout_cards.configure(
+            cursor="hand2" if self._layout_at(e) else ""))
+        self.layout_list.bind_wheel()
+        bottom = ttk.Frame(page)
+        bottom.pack(side="bottom", fill="x")
+        row = ttk.Frame(bottom)
+        row.pack(fill="x", pady=(10, 0))
+        ttk.Button(row, text="Edit layout…", style="Accent.TButton", command=app.edit_layout).pack(side="left")
+        self.rename_layout_btn = ttk.Button(row, text="Rename…", command=self._rename_layout)
+        self.rename_layout_btn.pack(side="left", padx=6)
+        self.delete_layout_btn = ttk.Button(row, text="Delete", command=self._delete_layout)
+        self.delete_layout_btn.pack(side="left")
+        ttk.Button(row, text="Open layouts folder", command=app.open_layouts_folder).pack(side="right")
+        self.layout_hint = self._hint(bottom, indent=False)
+        self.layout_hint.pack_configure(pady=(8, 6))
+        self.layout_list.pack(fill="both", expand=True)
+        self.win.bind("<FocusIn>", self._look_for_layouts, add="+")
+
+    def _look_for_layouts(self, event=None):
+        if self.page == "layout" and (event is None or event.widget is self.win):
+            self.app.find_layouts()
+            self._draw_layouts()
+
+    def _rename_layout(self):
+        self.app.rename_layout()
+        self._look_for_layouts()
+
+    def _delete_layout(self):
+        self.app.delete_layout(self.win)
+        self._look_for_layouts()
+
+    def _layout_at(self, event):
+        return next((name for left, top, name in self._layout_places
+                     if left <= event.x < left + CARD_WIDTH and top <= event.y < top + CARD_HEIGHT), None)
+
+    def _on_layout_click(self, event):
+        name = self._layout_at(event)
+        if name:
+            self.app.set_layout(name)
+            self._draw_layouts()
+
+    def _draw_layouts(self):
+        """A small drawing of each layout, with the chosen one ringed."""
+        app, box = self.app, self.layout_cards
+        pal, current = app._palette, app.layout_id
+        width = box.winfo_width()
+        columns = max(1, (width + CARD_GAP) // (CARD_WIDTH + CARD_GAP)) if width > 1 else 3
+        box.delete("all")
+        rows = -(-len(layouts.LAYOUTS) // columns)
+        box.configure(bg=pal["BG"], height=rows * (CARD_HEIGHT + 4))
+        self._layout_places = []
+        for i, (name, layout) in enumerate(layouts.LAYOUTS.items()):
+            x, y = i % columns * (CARD_WIDTH + CARD_GAP), i // columns * (CARD_HEIGHT + 4)
+            self._layout_places.append((x, y, name))
+            chosen = name == current
+            self._draw_layout(box, layout, x, y, pal)
+            box.create_rectangle(x + 1, y + 1, x + 131, y + 71, width=2 if chosen else 1,
+                                 outline=pal["ACCENT"] if chosen else pal["TRACK_BG"])
+            label = ("✓ " if chosen else "") + layout["name"]
+            box.create_text(x + 2, y + 84, text=label if len(label) <= 19 else label[:18].rstrip() + "…", anchor="w",
+                            fill=pal["ACCENT"] if chosen else pal["FG"], font=("Segoe UI", 10))
+        mine = "file" in layouts.LAYOUTS[current]
+        for button in (self.rename_layout_btn, self.delete_layout_btn):
+            button.state(["!disabled"] if mine else ["disabled"])
+        if app.layout_problems:
+            file, problem = app.layout_problems[0]
+            text = f"{file} can't be used: {problem}."
+        elif mine:
+            text = "This is your own layout. Edit layout… changes it."
+        else:
+            text = "Edit layout… makes your own one, starting from the one that's chosen."
+        self.layout_hint.configure(text=text)
+
+    @staticmethod
+    def _draw_layout(box, layout, x, y, pal):
+        hidden = layout["hidden"]
+
+        def block(x0, y0, x1, y1, color):
+            box.create_rectangle(x + x0, y + y0, x + x1, y + y1, fill=pal[color], outline="")
+        block(1, 1, 131, 71, "BG")
+        top = layout["player"] == "top"
+        body, player = (24, 69) if top else (3, 48), (3, 22) if top else (50, 69)
+        wide = 0 if "sidebar" in hidden else max(18, layout["sidebar_width"] * 31 // 210)
+        left = layout["sidebar"] == "left"
+        if wide:
+            x0 = 3 if left else 129 - wide
+            block(x0, body[0], x0 + wide, body[1], "PANEL")
+            for line in range(3):
+                block(x0 + 4, body[0] + 6 + line * 8, x0 + wide - 5, body[0] + 8 + line * 8, "MUTED")
+        x0, x1 = (3 + wide, 129) if left else (3, 129 - wide)
+        for line in range(4):
+            block(x0 + 5, body[0] + 9 + line * 9, x1 - 5, body[0] + 14 + line * 9, "PANEL")
+        size = 0 if "cover" in hidden else max(7, min(17, layout["cover_size"] * 11 // 96))
+        x0 = 5 if layout["cover"] == "left" else 127 - size
+        if size:
+            block(x0, player[0] + 1, x0 + size, player[0] + 1 + size, "TRACK_BG")
+        x0 = 9 + size if layout["cover"] == "left" else 5
+        block(x0, player[0] + 3, x0 + 34, player[0] + 6, "FG")
+        middle = {"left": 22, "center": 66, "right": 110}[layout["controls"]]
+        if layout["controls"] != "center" and size and layout["controls"] == layout["cover"]:
+            middle += size if middle < 66 else -size
+        block(middle - 5, player[0] + 10, middle + 5, player[0] + 17, "ACCENT")
+        if "skip" not in hidden:
+            block(middle - 12, player[0] + 11, middle - 7, player[0] + 16, "MUTED")
+            block(middle + 7, player[0] + 11, middle + 12, player[0] + 16, "MUTED")
 
     def _look_for_themes(self, event=None):
         if self.page == "appearance" and (event is None or event.widget is self.win):
@@ -555,6 +677,7 @@ class SettingsWindow:
 
     def theme_changed(self):
         """Called by the app after it recoloured everything."""
+        self._draw_layouts()
         self._draw_appearance()
 
     def _save_and_refresh(self):

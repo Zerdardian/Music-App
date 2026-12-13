@@ -49,18 +49,20 @@ class CoverStore:
         self._thumbs = {}          # album key -> PhotoImage (kept so Tk doesn't drop it)
         self._folder_cache = {}    # folder -> cover image path or None
         self._large = (None, None) # (key, PhotoImage) for the now-playing cover
+        self._large_picture = None # the picture itself, to make that in another size
         self._colors = (placeholder_bg, placeholder_fg)
         self._thumb_cache = {}     # album key text -> {"source", "mtime", "size", "rgb"}
         self._thumb_cache_path = None
         self._cache_write_lock = threading.Lock()
         self.placeholder_thumb = ImageTk.PhotoImage(self._placeholder(THUMB_SIZE))
+        self.large_size = LARGE_SIZE
         self.placeholder_large = ImageTk.PhotoImage(self._placeholder(LARGE_SIZE))
 
     def recolor(self, placeholder_bg, placeholder_fg):
         """A new theme: redraw the ♪ placeholders (in place, so every use updates)."""
         self._colors = (placeholder_bg, placeholder_fg)
         self.placeholder_thumb.paste(self._placeholder(THUMB_SIZE))
-        self.placeholder_large.paste(self._placeholder(LARGE_SIZE))
+        self.placeholder_large.paste(self._placeholder(self.large_size))
 
     # ------------------------------------------------- loader thread
     def find_thumb(self, key, path, art_hint=None):
@@ -226,6 +228,18 @@ class CoverStore:
     def has_cover(self, key):
         return key in self._thumbs
 
+    def set_large_size(self, size):
+        """For another layout. Returns False if it already is this size."""
+        if size == self.large_size:
+            return False
+        self.large_size = size
+        self.placeholder_large = ImageTk.PhotoImage(self._placeholder(size))
+        if self._large[0] is not None:
+            picture = self._large_picture
+            self._large = (self._large[0], ImageTk.PhotoImage(picture.resize((size, size), Image.LANCZOS)) if picture
+                           else self.placeholder_large)
+        return True
+
     def large(self, key):
         """Big cover for the now-playing area (re-read from disk, then cached)."""
         if self._large[0] == key:
@@ -233,7 +247,8 @@ class CoverStore:
         with self._lock:
             source = self._source.get(key)
         image = self._open(source) if source else None
-        photo = ImageTk.PhotoImage(_square(image, LARGE_SIZE)) if image else self.placeholder_large
+        photo = ImageTk.PhotoImage(_square(image, self.large_size)) if image else self.placeholder_large
+        self._large_picture = _square(image, 200) if image else None
         self._large = (key, photo)
         return photo
 

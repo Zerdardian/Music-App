@@ -28,7 +28,7 @@ from .core.themes import (ACCENTS, DEFAULT_ACCENT, DEFAULT_THEME, ROLES, THEMES,
                           palette, set_title_bar)
 from .ui.stats import StatsPanel
 from .core.history import HEARD_SECONDS, PLAY_FRACTION, PLAY_SECONDS, PlayHistory
-from .core import mythemes
+from .core import layouts, mythemes
 from .core.jsonfile import load_json, write_json
 from .core.loudness import LoudnessStore
 from .core.recycle import to_recycle_bin
@@ -52,6 +52,8 @@ from .control import autostart, streamdeck
 from .ui.duplicates import DuplicatesWindow
 from .ui.settings import SettingsWindow
 from .core.storage import Storage
+from .ui.layout import Arranger, StatusCopy, StatusLabel
+from .ui.layouteditor import LayoutEditor
 from .ui.pluginquestion import short
 from .ui.tageditor import TagEditor
 from .ui.themeeditor import ThemeEditor
@@ -526,6 +528,11 @@ class MusicApp:
         self.remote_var = tk.BooleanVar(value=True)  # Settings: allow Stream Deck control
         self._unmute_volume = None  # volume to go back to after "mute"
         self.settings_window = None  # the Settings window while it's open
+        self.arranger = Arranger(self)      # puts the blocks of this window in their places
+        self.layout_id = layouts.DEFAULT    # Settings › Layout (see core/layouts.py)
+        self.layouts_dir = os.path.join(DATA_DIR, "layouts")    # the user's own
+        self.layout_problems = []
+        self.layout_editor = None           # while the layout is being changed
 
         root.title("Music Player")
         root.geometry("1060x740")
@@ -537,6 +544,8 @@ class MusicApp:
         self.plugins.on_change = self._refresh_plugin_nav
         self._build_styles()
         self._build_ui()
+        self.status_label.copy = self.status_copy
+        self.arranger.apply()
         self._no_button_focus(root)
         self._bind_keys()
         self.drag = SongDrag(self, (BG, PANEL, FG, MUTED, ACCENT, TRACK_BG))  # songs -> sidebar
@@ -753,6 +762,7 @@ class MusicApp:
         bottom_area = ttk.Frame(self.root)
         bottom_area.pack(side="bottom", fill="x")
         self._build_player_area(bottom_area)
+        parts = self.arranger.parts
 
         body = ttk.Frame(self.root)
         body.pack(side="top", fill="both", expand=True)
@@ -760,21 +770,22 @@ class MusicApp:
 
         main = ttk.Frame(body)
         main.pack(side="left", fill="both", expand=True)
+        parts.update(player=bottom_area, body=body, main=main)
 
         head = ttk.Frame(main, padding=(16, 16, 10, 0))
         head.pack(fill="x")
-        ttk.Button(head, text="⚙", style="Gear.TButton", cursor="hand2", width=2,
-                   command=self.open_settings).pack(side="right", padx=(6, 0))
-        ttk.Button(head, text="◲", style="Gear.TButton", cursor="hand2", width=2,
-                   command=self.show_mini).pack(side="right", padx=(6, 0))
+        parts["settings"] = ttk.Button(head, text="⚙", style="Gear.TButton", cursor="hand2", width=2,
+                                       command=self.open_settings)
+        parts["mini"] = ttk.Button(head, text="◲", style="Gear.TButton", cursor="hand2", width=2,
+                                   command=self.show_mini)
+        parts["menu"] = ttk.Button(head, text="☰", style="Gear.TButton", cursor="hand2", width=2,
+                                   command=self.arranger.toggle_sidebar)    # while the sidebar is hidden
         self.back_btn = ttk.Button(head, text="←  Albums", command=self._go_back)
         self.view_label = ttk.Label(head, text="All music", style="View.TLabel")
-        self.view_label.pack(side="left")
         self.view_count = ttk.Label(head, text="", style="Muted.TLabel")
-        self.view_count.pack(side="left", padx=10, pady=(8, 0))
-        ttk.Button(head, text="🔀  Play random", command=lambda: self.play_random(self.view)
-                   ).pack(side="right", pady=(4, 0))
+        parts["random"] = ttk.Button(head, text="🔀  Play random", command=lambda: self.play_random(self.view))
         self._build_search(head)
+        self.status_copy = StatusCopy(main)
 
         # Album grid (shown instead of the song table in the Albums view)
         self.album_grid = AlbumGrid(main, self.covers, (PANEL, FG, MUTED, ACCENT),
@@ -820,7 +831,7 @@ class MusicApp:
     def _build_search(self, parent):
         box = tk.Frame(parent, bg=PANEL, highlightthickness=1, highlightbackground=TRACK_BG,
                        highlightcolor=ACCENT)
-        box.pack(side="right", padx=(0, 10), pady=(4, 0))
+        self.arranger.parts["search"] = box
         tk.Label(box, text="🔍", bg=PANEL, fg=MUTED, font=("Segoe UI", 9)).pack(side="left", padx=(8, 2))
         self.search_var = tk.StringVar()
         self.search_entry = tk.Entry(box, textvariable=self.search_var, width=26, bg=PANEL, fg=FG,
@@ -843,11 +854,11 @@ class MusicApp:
         side = ttk.Frame(parent, style="Side.TFrame", width=210)
         side.pack(side="left", fill="y")
         side.pack_propagate(False)
-        outside = side
+        outside = self.arranger.parts["sidebar"] = side
 
         # Status messages (scanning progress, "Added to …") at the bottom of the sidebar.
-        self.status_label = ttk.Label(outside, text="", style="Status.TLabel", wraplength=180,
-                                      justify="left", padding=(16, 4, 12, 12))
+        self.status_label = StatusLabel(outside, text="", style="Status.TLabel", wraplength=180,
+                                        justify="left", padding=(16, 4, 12, 12))
         self.status_label.pack(side="bottom", fill="x")
         # Only there when a new version is out.
         self.update_label = ttk.Label(outside, style="Update.TLabel", cursor="hand2", padding=(16, 4, 12, 0))
@@ -876,8 +887,8 @@ class MusicApp:
         self.nav_lib.bind("<<ListboxSelect>>", self._on_library_nav)
         self.nav_lib.bind("<Button-3>", self._on_library_right_click)
 
-        ttk.Label(side, text="SMART LISTS", style="SideHead.TLabel",
-                  padding=(16, 18, 16, 4)).pack(anchor="w")
+        smart_head = ttk.Label(side, text="SMART LISTS", style="SideHead.TLabel", padding=(16, 18, 16, 4))
+        smart_head.pack(anchor="w")
         self.nav_smart = tk.Listbox(side, height=len(SMART_VIEWS), **box_opts)
         for label in ("  ✚   Recently added", "  ◷   Recently played", "  ★   Most played",
                       "  ○   Never played", "  ↺   Rediscover", "  ♡   Forgotten favourites"):
@@ -888,6 +899,7 @@ class MusicApp:
 
         head = ttk.Frame(side, style="Side.TFrame", padding=(16, 18, 8, 4))
         head.pack(fill="x")
+        self.arranger.parts.update(smart_head=smart_head, smart=self.nav_smart, playlists_head=head)
         ttk.Label(head, text="PLAYLISTS", style="SideHead.TLabel").pack(side="left")
         self.new_pl_btn = ttk.Button(head, text="＋ New", style="Side.TButton",
                                      command=self.new_playlist)
@@ -915,9 +927,8 @@ class MusicApp:
         info = ttk.Frame(parent, padding=(16, 6, 16, 0))
         info.pack(fill="x")
         self.cover_label = tk.Label(info, image=self.covers.placeholder_large, bg=BG, bd=0)
-        self.cover_label.pack(side="left", padx=(0, 14))
         text = ttk.Frame(info)
-        text.pack(side="left", fill="x", expand=True)
+        self.arranger.parts.update(info=info, cover=self.cover_label, text=text)
         title_row = ttk.Frame(text)
         title_row.pack(anchor="w", fill="x")
         self.title_label = ttk.Label(title_row, text="Nothing playing", style="Title.TLabel")
@@ -948,28 +959,26 @@ class MusicApp:
         controls = ttk.Frame(parent, padding=(16, 6, 16, 16))
         controls.pack(fill="x")
         center = ttk.Frame(controls)
-        center.pack()
-        ttk.Button(center, text="⏮", width=3, command=self.previous).pack(side="left", padx=4)
+        previous = ttk.Button(center, text="⏮", width=3, command=self.previous)
         self.play_btn = ttk.Button(center, text="▶", width=3, style="Play.TButton",
                                    command=self.play_pause)
-        self.play_btn.pack(side="left", padx=4)
         next_btn = ttk.Button(center, text="⏭", width=3, command=self.next)
-        next_btn.pack(side="left", padx=4)
         next_btn.bind("<Button-3>", self._on_next_right_click)
-        ttk.Button(center, text="⏹", width=3, command=self.stop).pack(side="left", padx=4)
+        stop = ttk.Button(center, text="⏹", width=3, command=self.stop)
 
         bottom = ttk.Frame(controls)
-        bottom.pack(fill="x", pady=(10, 0))
-        ttk.Checkbutton(bottom, text="Shuffle", variable=self.shuffle).pack(side="left")
+        shuffle = ttk.Checkbutton(bottom, text="Shuffle", variable=self.shuffle)
         self.repeat_btn = ttk.Button(bottom, text="Repeat: off", command=self.cycle_repeat)
-        self.repeat_btn.pack(side="left", padx=10)
         self.sleep_btn = ttk.Button(bottom, text="Sleep: off", command=self._sleep_menu)
-        self.sleep_btn.pack(side="left")
 
         self.volume_var = tk.DoubleVar(value=self.player.volume * 100)
-        ttk.Scale(bottom, from_=0, to=100, variable=self.volume_var, length=140,
+        volume = ttk.Frame(bottom)
+        ttk.Scale(volume, from_=0, to=100, variable=self.volume_var, length=140,
                   command=lambda v: setattr(self.player, "volume", float(v) / 100)).pack(side="right")
-        ttk.Label(bottom, text="🔊", style="Muted.TLabel").pack(side="right", padx=(0, 6))
+        ttk.Label(volume, text="🔊", style="Muted.TLabel").pack(side="right", padx=(0, 6))
+        self.arranger.parts.update(
+            controls_row=controls, controls=center, previous=previous, play=self.play_btn, next=next_btn, stop=stop,
+            options=bottom, shuffle=shuffle, repeat=self.repeat_btn, sleep=self.sleep_btn, volume=volume)
 
     def _bind_keys(self):
         r = self.root
@@ -993,6 +1002,8 @@ class MusicApp:
         r.bind("<Control-l>", lambda e: self.toggle_favourite())
         r.bind("<Control-m>", lambda e: self.show_mini())
         r.bind("<Control-f>", lambda e: self.focus_search())
+        for shift in ("<KeyPress-Shift_L>", "<KeyPress-Shift_R>"):     # it can be hidden, so this always works
+            r.bind(shift, key(lambda: self.arranger.peek("settings", 6000)))
         self.tree.bind("<Delete>", lambda e: self.remove_selected())
 
     def _no_button_focus(self, widget):
@@ -1013,6 +1024,7 @@ class MusicApp:
 
     # -------------------------------------------------------------- search
     def focus_search(self):
+        self.arranger.peek("search")       # (until it's cleared, if it's hidden)
         self.search_entry.focus_set()
         self.search_entry.select_range(0, "end")
 
@@ -1020,6 +1032,7 @@ class MusicApp:
         self.search_var.set("")
         self._apply_search()
         self.tree.focus_set()
+        self.arranger.unpeek("search")
 
     def _on_search_change(self, *args):
         has_text = bool(self.search_var.get())
@@ -3576,6 +3589,78 @@ class MusicApp:
         for child in widget.winfo_children():
             self._recolor(child, mapping, skip_canvases)
 
+    # ------------------------------------------------------------ layouts
+    def set_cover_size(self, size):
+        if self.covers.set_large_size(size):
+            path = self.player.current
+            self.cover_label.configure(image=self.covers.large(self.track_album[path]) if path in self.meta
+                                       else self.covers.placeholder_large)
+
+    def find_layouts(self):
+        """Look in the folder with the user's layouts."""
+        if self.layout_editor is not None:
+            return
+        before = layouts.LAYOUTS.get(self.layout_id)
+        self.layout_problems = layouts.load(self.layouts_dir)
+        if self.layout_id not in layouts.LAYOUTS:
+            self.layout_id = layouts.DEFAULT
+        if layouts.LAYOUTS[self.layout_id] != before:
+            self.arranger.use(layouts.LAYOUTS[self.layout_id])
+
+    def set_layout(self, layout_id):
+        if self.layout_editor is not None:
+            self.layout_editor.cancel()
+        self.layout_id = layout_id if layout_id in layouts.LAYOUTS else layouts.DEFAULT
+        self.arranger.use(layouts.LAYOUTS[self.layout_id])
+        self._save_state()
+
+    def edit_layout(self):
+        """Change the chosen layout, in this window itself."""
+        if self.settings_window is not None:
+            self.settings_window.close()
+        if self.layout_editor is None:
+            self.show_window()
+            self.layout_editor = LayoutEditor(self, self.layout_id)
+
+    def ask_layout_name(self, name=None):
+        if name is None:
+            names = {layout["name"].casefold() for layout in layouts.LAYOUTS.values()}
+            name, number = "My layout", 2
+            while name.casefold() in names:
+                name, number = f"My layout {number}", number + 1
+        name = ask_name(self.root, "Layout", "Name of your layout:", name)
+        return " ".join(name.split())[:40] if name else None
+
+    def layout_saved(self, file):
+        self.layout_problems = layouts.load(self.layouts_dir)
+        self.set_layout(layouts.PREFIX + os.path.basename(file)[:-5])
+
+    def rename_layout(self):
+        layout = layouts.LAYOUTS[self.layout_id]
+        name = self.ask_layout_name(layout["name"])
+        if name and layout.get("file") and layouts.save({**layout, "name": name}):
+            self.find_layouts()
+
+    def delete_layout(self, parent):
+        layout = layouts.LAYOUTS[self.layout_id]
+        if not layout.get("file") or not messagebox.askyesno(
+                "Delete layout", f"Delete the layout “{layout['name']}”?\n\nIts file goes to the Recycle Bin.",
+                parent=parent):
+            return
+        try:
+            to_recycle_bin([layout["file"]])
+        except OSError:
+            pass
+        if os.path.exists(layout["file"]):
+            messagebox.showerror("Delete layout", "The file couldn't be deleted.", parent=parent)
+            return
+        self.find_layouts()
+        self._save_state()
+
+    def open_layouts_folder(self):
+        os.makedirs(self.layouts_dir, exist_ok=True)
+        os.startfile(self.layouts_dir)
+
     def set_theme(self, theme=None, accent=None, cover=None):
         """From Settings › Appearance."""
         if theme is not None and theme != self.theme_var.get():
@@ -3791,6 +3876,7 @@ class MusicApp:
             "theme": self._theme_before or self.theme_var.get(),
             "theme_accent": self._accent_before if self._theme_before else self.theme_accent.get(),
             "accent": self.accent_var.get(),
+            "layout": self.layout_id,
             "cover_accent": self.cover_accent.get(),
             "watch_folders": self.watch_var.get(),
             "best_format": self.best_var.get(),
@@ -3838,6 +3924,10 @@ class MusicApp:
             choice = data.get(button)
             self.window_buttons[button] = choice if choice in choices else old[button]
         self.notify_var.set(bool(data.get("notifications", True)))
+        self.layout_problems = layouts.load(self.layouts_dir)
+        layout = data.get("layout")
+        self.layout_id = layout if isinstance(layout, str) and layout in layouts.LAYOUTS else layouts.DEFAULT
+        self.arranger.use(layouts.LAYOUTS[self.layout_id])
         theme, accent = data.get("theme"), data.get("accent")
         self.theme_problems = mythemes.load(self.themes_dir)
         self.theme_var.set(theme if theme in THEMES else DEFAULT_THEME)

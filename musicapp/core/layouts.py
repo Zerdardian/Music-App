@@ -1,0 +1,81 @@
+"""How the main window is laid out: where the sidebar, the player, the cover and the play buttons are,
+and what's hidden. A few come with the player; the user's own are .json files in data/layouts.
+
+A layout has nothing to do with the colours (see themes.py): every one works with every theme.
+"""
+
+import json
+import os
+
+from .jsonfile import write_json
+
+SIDEBAR_WIDTH = (170, 360)      # least and most
+COVER_SIZE = (56, 200)
+
+STANDARD = {"name": "Standard", "sidebar": "left", "sidebar_width": 210, "player": "bottom",
+            "cover": "left", "cover_size": 96, "controls": "center", "hidden": []}
+PLACES = {"sidebar": ("left", "right"), "player": ("bottom", "top"), "cover": ("left", "right"),
+          "controls": ("left", "center", "right")}
+# What can be hidden. Not the list of songs, or there'd be no way to choose one. Not the player, its
+# title, the line with the time and the play button either: then it's no player anymore.
+HIDEABLE = {"sidebar": "Sidebar", "smart": "Smart lists", "search": "Search", "random": "Play random",
+            "mini": "Mini player button", "settings": "Settings button", "cover": "Cover", "skip": "Previous and next",
+            "stop": "Stop", "shuffle": "Shuffle", "repeat": "Repeat", "sleep": "Sleep", "volume": "Volume"}
+
+DEFAULT = "standard"
+PREFIX = "my:"
+LAYOUTS = {DEFAULT: STANDARD,
+           "right": {**STANDARD, "name": "Sidebar right", "sidebar": "right"},
+           "top": {**STANDARD, "name": "Player on top", "player": "top"}}
+
+
+def clean(content):
+    """A complete layout from what's in a file: whatever is missing or wrong is as in the standard one."""
+    layout = dict(STANDARD)
+    for key, places in PLACES.items():
+        if content.get(key) in places:
+            layout[key] = content[key]
+    for key, (least, most) in (("sidebar_width", SIDEBAR_WIDTH), ("cover_size", COVER_SIZE)):
+        value = content.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value:
+            layout[key] = int(max(least, min(most, value)))
+    hidden = content.get("hidden")
+    layout["hidden"] = [part for part in HIDEABLE if part in hidden] if isinstance(hidden, list) else []
+    name = content.get("name")
+    layout["name"] = " ".join(name.split())[:40] if isinstance(name, str) else ""
+    return layout
+
+
+def load(folder):
+    """Put the user's layouts in LAYOUTS. Returns the problems: [(file, what's wrong)]."""
+    found, problems = {}, []
+    try:
+        files = sorted((f for f in os.listdir(folder) if f.lower().endswith(".json")), key=str.casefold)
+    except OSError:
+        files = []
+    for file in files:
+        path = os.path.join(folder, file)
+        try:
+            with open(path, encoding="utf-8-sig") as f:
+                content = json.load(f)
+        except (OSError, ValueError):
+            problems.append((file, "it can't be read"))
+            continue
+        if not isinstance(content, dict):
+            problems.append((file, "it isn't a layout"))
+            continue
+        layout = clean(content)
+        layout["name"] = layout["name"] or file[:-5]
+        found[PREFIX + file[:-5]] = {**layout, "file": path}
+    for name in [n for n in LAYOUTS if n.startswith(PREFIX) and n not in found]:
+        del LAYOUTS[name]
+    LAYOUTS.update(found)
+    return problems
+
+
+def save(layout):
+    """Write a layout to its file. Returns False if that doesn't work."""
+    try:
+        return write_json(layout["file"], {k: v for k, v in layout.items() if k != "file"}) is not False
+    except OSError:
+        return False

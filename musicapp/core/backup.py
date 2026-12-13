@@ -40,7 +40,7 @@ def covered(name):
     if len(parts) == 2:
         folder, file = parts
         return (folder == "library" and file in LIBRARY) \
-            or (folder in ("playlists", "themes") and file.endswith(".json")) \
+            or (folder in ("playlists", "themes", "layouts") and file.endswith(".json")) \
             or name in ("settings/settings.json", "session/session.json")
     return len(parts) == 3 and parts[0] == "plugins" and not parts[2].endswith((".dat", ".tmp", ".damaged"))
 
@@ -51,7 +51,7 @@ def read_data(data_dir):
     for base, folders, files in os.walk(data_dir):
         inside = os.path.relpath(base, data_dir).replace(os.sep, "/")
         if inside == ".":
-            folders[:] = [f for f in folders if f in ("library", "playlists", "themes", "settings", "session", "plugins")]
+            folders[:] = [f for f in folders if f in ("library", "playlists", "themes", "layouts", "settings", "session", "plugins")]
             continue
         for file in files:
             name, path = f"{inside}/{file}", os.path.join(base, file)
@@ -180,7 +180,7 @@ def apply_restore(data_dir):
         os.makedirs(os.path.dirname(target), exist_ok=True)
         shutil.copyfile(source, target + ".tmp")
         os.replace(target + ".tmp", target)
-    # What wasn't there when the backup was made, such as a newer playlist. (Plugins and own themes stay.)
+    # What wasn't there when the backup was made, such as a newer playlist. (Plugins, own themes and layouts stay.)
     for folder in ("library", "playlists"):
         path = os.path.join(data_dir, folder)
         for file in os.listdir(path) if os.path.isdir(path) else ():
