@@ -10,6 +10,9 @@ wasn't kept.
 
 ### Not released yet
 
+### 1.6.1 (2026-12-13)
+- Up next shows where a song was requested, and by whom, when a plugin takes requests.
+
 ### 1.6.0 (2026-12-13)
 - Up next: buttons to shuffle it, save it as a playlist and clear it, and songs can be moved to the
   top with a right-click.
@@ -103,6 +106,9 @@ The first version with a number. It had:
 - The song that's playing as a wide bar, a card or only text, with colours from the cover.
 
 ### Twitch
+**1.0.3** (2026-12-13)
+- Up next shows who requested a song. A ★ means it was requested with channel points.
+
 **1.0.2** (2026-12-12)
 - Looks up the profile pictures of viewers who request songs, for the OBS overlay.
 

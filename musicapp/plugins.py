@@ -86,6 +86,7 @@ class PluginAPI:
         self._events = {e: [] for e in EVENTS}
         self._windows = []
         self._shared = {}         # what other plugins can read: name -> value
+        self._requested = {}      # songs in Up next: path -> where the request came from
         self._closed = False
         self.id = info.id
         self.name = info.name
@@ -207,6 +208,13 @@ class PluginAPI:
         if paths & set(app.up_next):
             app.up_next[:] = [p for p in app.up_next if p not in paths]
             app._queue_changed()
+
+    def mark_requested(self, requests):
+        """Show where songs in Up next were requested, in an extra column: {path: "Twitch · Ann"}.
+        Replaces what this plugin showed before."""
+        if requests != self._requested:
+            self._requested = dict(requests)
+            self._app.requests_changed()
 
     def library(self):
         """All song paths in the library."""
@@ -434,6 +442,7 @@ class PluginManager:
         api._windows.clear()
         api._items.clear()
         api._song_items.clear()
+        api.mark_requested({})
         for callbacks in api._events.values():
             callbacks.clear()
         sys.modules.pop(self._module_name(api._info), None)
@@ -502,6 +511,11 @@ class PluginManager:
         for api, callback, args in pending:
             if not api._closed:
                 self.guard(api._info, callback, *args)
+
+    def requested(self, path):
+        """Where a song in Up next was requested ("Twitch · Ann"), or ""."""
+        return next((info.api._requested[path] for info in self.plugins.values()
+                     if info.api is not None and path in info.api._requested), "")
 
     def changed(self):
         if self.on_change is not None:

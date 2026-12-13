@@ -118,7 +118,9 @@ FAVOURITES_NAV_INDEX = NAV_VIEWS.index(FAVOURITES)
 # Remote names for the app's own lists ("smart:favourites" etc.), so they can't clash with playlists.
 REMOTE_LISTS = {"smart:" + view[0]: view for view in LIST_VIEWS}
 STAT_HEADINGS = {ADDED: "Added", RECENT: "Last played", MOST: "Plays", FAVOURITES: "Favourited",
-                 NEVER: "Added", REDISCOVER: "Last played", FORGOTTEN: "Last played"}
+                 NEVER: "Added", REDISCOVER: "Last played", FORGOTTEN: "Last played",
+                 QUEUE: "Requested on"}       # (only when a plugin added requests)
+REQUESTED_WIDTH = 170
 REDISCOVER_PLAYS = 3            # Rediscover: played at least this often…
 REDISCOVER_DAYS = 60            # …but not in this many days
 FORGOTTEN_DAYS = 30             # Forgotten favourites: not heard in this many days
@@ -448,6 +450,7 @@ class MusicApp:
         self._level_urgent = set()  # songs about to play, being measured
         self._level_pending = set()  # background measurements in progress
         self._level_todo = None     # iterator over songs still to measure (False: all done)
+        self._stat_width = COLUMNS["stat"][1]
         self._history_lists = {}    # Recently added / played, Most played: the list as it was when opened
         self._resume = None         # song from last time, waiting for it to load
         self._ticks = 0
@@ -1093,8 +1096,12 @@ class MusicApp:
             self.queue_shuffle_btn.state(["!disabled" if waiting > 1 else "disabled"])
         else:
             self.queue_bar.pack_forget()
-        shown = tuple(c for c in COLUMNS if c != "stat" or self.view in LIST_VIEWS)
-        if shown != tuple(self.tree.cget("displaycolumns")):
+        requests = self.view == QUEUE and any(self.plugins.requested(p) for p in self._view_paths(QUEUE))
+        shown = tuple(c for c in COLUMNS if c != "stat" or self.view in LIST_VIEWS or requests)
+        stat_width = REQUESTED_WIDTH if requests else COLUMNS["stat"][1]
+        if shown != tuple(self.tree.cget("displaycolumns")) or \
+                ("stat" in shown and stat_width != self._stat_width):
+            self._stat_width = stat_width
             self.tree.configure(displaycolumns=shown)
             # Once the table is laid out (it may have just replaced a grid).
             self.root.after_idle(self._fit_columns, shown)
@@ -1405,6 +1412,11 @@ class MusicApp:
         if message:
             self._flash(message)
         self._save_state()
+
+    def requests_changed(self):
+        """A plugin tells which songs in Up next were requested, and where."""
+        if self.view == QUEUE:
+            self._rebuild_in_place()
 
     def _take_from_queue(self):
         """Remove and return the next playable song in Up next, or None."""
@@ -1825,6 +1837,8 @@ class MusicApp:
             stat = fmt_when(self.history.last_heard(path)) or "Never"
         elif self.view == MOST:
             stat = self.history.plays(path) or ""
+        elif self.view == QUEUE:
+            stat = self.plugins.requested(path)
         return (m["tracknumber"] or "", m["title"], m["artist"], m["album"], m["year"],
                 fmt_time(m["length"]) if m["length"] else "", stat)
 
@@ -1852,6 +1866,9 @@ class MusicApp:
             if column == "length":
                 return (m["length"],)
             if column == "stat":
+                if self.view == QUEUE:      # the requests together, before the other songs
+                    asked = self.plugins.requested(path)
+                    return (not asked, text(asked))
                 if self.view in (ADDED, NEVER):
                     return (self.added.get(path) or 0,) + album_order
                 if self.view == FAVOURITES:
@@ -2005,12 +2022,15 @@ class MusicApp:
             return   # another view was opened in the meantime
         self.root.update_idletasks()
         room = self.tree.winfo_width() - self.tree.column("#0", "width")
-        fixed = sum(COLUMNS[c][1] for c in shown if not COLUMNS[c][2])
+        widths = {c: COLUMNS[c][1] for c in shown}
+        if "stat" in shown:
+            widths["stat"] = self._stat_width
+        fixed = sum(widths[c] for c in shown if not COLUMNS[c][2])
         stretchy = [c for c in shown if COLUMNS[c][2]]
         normal = sum(COLUMNS[c][1] for c in stretchy)
         scale = (room - fixed) / normal if room > 1 and room - fixed > 0 else 1.0
         for col in shown:
-            width, stretch = COLUMNS[col][1], COLUMNS[col][2]
+            width, stretch = widths[col], COLUMNS[col][2]
             self.tree.column(col, width=max(60, int(width * scale)) if stretch else width)
 
     def _show_sort_arrow(self, column, desc):

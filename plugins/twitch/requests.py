@@ -34,6 +34,7 @@ class Requests:
         self._load()
         self.pictures = Pictures(plugin, self._share)
         self._share()
+        self._mark()
         self.api.on("library_changed", self._library_changed)
         self.api.on("song_started", self._song_started)
 
@@ -49,7 +50,13 @@ class Requests:
         except (OSError, ValueError, KeyError, TypeError) as exc:
             self.api.log(f"can't read the saved requests: {exc!r}")
 
+    def _mark(self):
+        """Show in Up next who requested which song."""
+        self.api.mark_requested({r["path"]: ("★ " if r.get("paid") else "") + f"Twitch · {r['user']}"
+                                 for r in self.open})
+
     def _changed(self):
+        self._mark()
         try:
             os.makedirs(self.api.data_dir, exist_ok=True)
             with open(self._path + ".tmp", "w", encoding="utf-8") as f:
