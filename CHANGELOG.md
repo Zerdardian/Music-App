@@ -11,7 +11,8 @@ wasn't kept.
 ### Not released yet
 
 ### 1.6.1 (2026-12-13)
-- Up next shows where a song was requested, and by whom, when a plugin takes requests.
+- Up next shows a logo at songs that were requested, when a plugin takes requests. Point at it to
+  see who requested the song.
 
 ### 1.6.0 (2026-12-13)
 - Up next: buttons to shuffle it, save it as a playlist and clear it, and songs can be moved to the
@@ -107,7 +108,8 @@ The first version with a number. It had:
 
 ### Twitch
 **1.0.3** (2026-12-13)
-- Up next shows who requested a song. A ★ means it was requested with channel points.
+- Requested songs have the Twitch logo in Up next. Point at it to see who requested the song, and
+  whether it was with channel points.
 
 **1.0.2** (2026-12-12)
 - Looks up the profile pictures of viewers who request songs, for the OBS overlay.

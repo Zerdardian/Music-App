@@ -10,6 +10,7 @@ import re
 import time
 
 from . import search
+from .logo import logo
 from .pictures import Pictures
 
 _LINK = re.compile(r"https?://|www\.|\b(?:youtu\.be|youtube\.com|spotify\.com)\b", re.IGNORECASE)
@@ -26,6 +27,7 @@ class Requests:
         self.api = plugin.api
         self.open = []           # dicts: path, title, artist, user, user_id, time, asked (in seconds), paid (with points)
         self.current = None      # the one that's playing now
+        self._logo = logo()      # for Up next
         self._index = None       # search.Index of the library; made when needed
         self._version = 0        # goes up when the library changes
         self._queue = []         # (text, message, answer) still to look up
@@ -52,8 +54,8 @@ class Requests:
 
     def _mark(self):
         """Show in Up next who requested which song."""
-        self.api.mark_requested({r["path"]: ("★ " if r.get("paid") else "") + f"Twitch · {r['user']}"
-                                 for r in self.open})
+        self.api.mark_requested({r["path"]: r["user"] + (" with channel points" if r.get("paid") else "")
+                                 for r in self.open}, self._logo)
 
     def _changed(self):
         self._mark()

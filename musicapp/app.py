@@ -13,6 +13,8 @@ import unicodedata
 from collections import defaultdict
 from tkinter import filedialog, messagebox, ttk
 
+from PIL import Image, ImageTk
+
 from .ui.albums import AlbumGrid
 from .core.added import AddedDates
 from .core.favourites import Favourites
@@ -31,6 +33,7 @@ from .core.recycle import to_recycle_bin
 from .core.artists import UNKNOWN as UNKNOWN_ARTIST, artist_keys, display_name, is_artist, split_names
 from .core.covers import THUMB_SIZE, CoverStore, album_key
 from .ui.dragdrop import SongDrag
+from .ui.hover import CellHover
 from .core.logs import DayLog, ErrorStream
 from .core.library import Loader, MetaCache
 from .control.mediakeys import MediaKeys
@@ -119,8 +122,9 @@ FAVOURITES_NAV_INDEX = NAV_VIEWS.index(FAVOURITES)
 REMOTE_LISTS = {"smart:" + view[0]: view for view in LIST_VIEWS}
 STAT_HEADINGS = {ADDED: "Added", RECENT: "Last played", MOST: "Plays", FAVOURITES: "Favourited",
                  NEVER: "Added", REDISCOVER: "Last played", FORGOTTEN: "Last played",
-                 QUEUE: "Requested on"}       # (only when a plugin added requests)
-REQUESTED_WIDTH = 170
+                 QUEUE: "Requested"}          # (only when a plugin added requests)
+REQUESTED_WIDTH = 96
+REQUEST_LOGO = 18
 REDISCOVER_PLAYS = 3            # Rediscover: played at least this often…
 REDISCOVER_DAYS = 60            # …but not in this many days
 FORGOTTEN_DAYS = 30             # Forgotten favourites: not heard in this many days
@@ -451,6 +455,7 @@ class MusicApp:
         self._level_pending = set()  # background measurements in progress
         self._level_todo = None     # iterator over songs still to measure (False: all done)
         self._stat_width = COLUMNS["stat"][1]
+        self._logos = {}            # id of a plugin's logo -> (PhotoImage, the logo)
         self._history_lists = {}    # Recently added / played, Most played: the list as it was when opened
         self._resume = None         # song from last time, waiting for it to load
         self._ticks = 0
@@ -731,6 +736,7 @@ class MusicApp:
         self.tree.bind("<Double-Button-1>", self._on_double_click)
         self.tree.bind("<Return>", lambda e: self.play_selected())
         self.tree.bind("<Button-3>", self._on_song_right_click)
+        CellHover(self.tree, self._request_hover, lambda: (PANEL, FG, TRACK_BG))
 
     def _build_search(self, parent):
         box = tk.Frame(parent, bg=PANEL, highlightthickness=1, highlightbackground=TRACK_BG,
@@ -1096,7 +1102,7 @@ class MusicApp:
             self.queue_shuffle_btn.state(["!disabled" if waiting > 1 else "disabled"])
         else:
             self.queue_bar.pack_forget()
-        requests = self.view == QUEUE and any(self.plugins.requested(p) for p in self._view_paths(QUEUE))
+        requests = self.view == QUEUE and any(self.plugins.requested(p)[0] for p in self._view_paths(QUEUE))
         shown = tuple(c for c in COLUMNS if c != "stat" or self.view in LIST_VIEWS or requests)
         stat_width = REQUESTED_WIDTH if requests else COLUMNS["stat"][1]
         if shown != tuple(self.tree.cget("displaycolumns")) or \
@@ -1116,12 +1122,38 @@ class MusicApp:
         for path in self.rows:
             self.tree.insert("", "end", iid=path, values=self._row_values(path))
         self._refresh_cover_images()
+        if requests:
+            self._show_request_logos()
         if grid is not None:
             self._refresh_grid()
         self._update_view_header()
         self._refresh_highlight()
         column, desc = self._sorts.get(self.view, (None, False))
         self._show_sort_arrow(column, desc)
+
+    def _show_request_logos(self):
+        """In Up next: the logo of where a song was requested (it's part of the row, so it moves along)."""
+        for path in self.rows:
+            logo = self.plugins.requested(path)[1]
+            if logo is None:
+                continue
+            if id(logo) not in self._logos:
+                small = logo.resize((REQUEST_LOGO, REQUEST_LOGO), Image.Resampling.LANCZOS)
+                self._logos[id(logo)] = (ImageTk.PhotoImage(small), logo)    # (kept: the id stays in use)
+            tag = f"logo-{id(logo)}"
+            try:
+                self.tree.tk.call(self.tree, "tag", "configure", tag, "-image", self._logos[id(logo)][0],
+                                  "-imageanchor", "center")
+                self.tree.tk.call(self.tree, "tag", "cell", "add", tag, ((path, "stat"),))
+            except tk.TclError:          # Tk 8 has no pictures in cells
+                self.tree.set(path, "stat", self.plugins.requested(path)[0])
+
+    def _request_hover(self, path, column):
+        """The text when the mouse is on a logo in Up next: who requested the song."""
+        if self.view != QUEUE or column != "stat" or self.drag.active:
+            return ""
+        who, logo = self.plugins.requested(path)
+        return f"Requested by {who}" if logo is not None else ""
 
     def _update_view_header(self):
         view = self.view
@@ -1838,7 +1870,8 @@ class MusicApp:
         elif self.view == MOST:
             stat = self.history.plays(path) or ""
         elif self.view == QUEUE:
-            stat = self.plugins.requested(path)
+            who, logo = self.plugins.requested(path)
+            stat = who if logo is None else ""
         return (m["tracknumber"] or "", m["title"], m["artist"], m["album"], m["year"],
                 fmt_time(m["length"]) if m["length"] else "", stat)
 
@@ -1867,7 +1900,7 @@ class MusicApp:
                 return (m["length"],)
             if column == "stat":
                 if self.view == QUEUE:      # the requests together, before the other songs
-                    asked = self.plugins.requested(path)
+                    asked = self.plugins.requested(path)[0]
                     return (not asked, text(asked))
                 if self.view in (ADDED, NEVER):
                     return (self.added.get(path) or 0,) + album_order

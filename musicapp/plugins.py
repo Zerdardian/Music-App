@@ -86,7 +86,8 @@ class PluginAPI:
         self._events = {e: [] for e in EVENTS}
         self._windows = []
         self._shared = {}         # what other plugins can read: name -> value
-        self._requested = {}      # songs in Up next: path -> where the request came from
+        self._requested = {}      # songs in Up next that were requested: path -> by whom
+        self._logo = None         # shown at those songs (a PIL image)
         self._closed = False
         self.id = info.id
         self.name = info.name
@@ -209,11 +210,12 @@ class PluginAPI:
             app.up_next[:] = [p for p in app.up_next if p not in paths]
             app._queue_changed()
 
-    def mark_requested(self, requests):
-        """Show where songs in Up next were requested, in an extra column: {path: "Twitch · Ann"}.
-        Replaces what this plugin showed before."""
-        if requests != self._requested:
-            self._requested = dict(requests)
+    def mark_requested(self, requests, logo=None):
+        """Show which songs in Up next were requested: {path: by whom}. They get the logo (a square
+        PIL image of where the requests come from), with the name when the mouse is on it; without a
+        logo, the name is in the list. Replaces what this plugin showed before."""
+        if requests != self._requested or logo is not self._logo:
+            self._requested, self._logo = dict(requests), logo
             self._app.requests_changed()
 
     def library(self):
@@ -513,9 +515,9 @@ class PluginManager:
                 self.guard(api._info, callback, *args)
 
     def requested(self, path):
-        """Where a song in Up next was requested ("Twitch · Ann"), or ""."""
-        return next((info.api._requested[path] for info in self.plugins.values()
-                     if info.api is not None and path in info.api._requested), "")
+        """Who requested this song in Up next, and the logo to show (or None): ("Ann", logo), or ("", None)."""
+        return next(((info.api._requested[path], info.api._logo) for info in self.plugins.values()
+                     if info.api is not None and path in info.api._requested), ("", None))
 
     def changed(self):
         if self.on_change is not None:

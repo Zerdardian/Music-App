@@ -5,6 +5,7 @@
     requests.py song requests: the rules, and who asked for what
     points.py   channel points: the rewards, and giving points back
     pictures.py the profile pictures of viewers who request songs
+    logo.py     the Twitch logo, for requested songs in Up next
     search.py   finding the song a viewer means
     window.py   the window: Requests, Connection, Commands and Channel points
 """

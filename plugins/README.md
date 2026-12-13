@@ -63,7 +63,7 @@ def deactivate(api):      # optional
 | `api.song(path)` / `api.next_song()` | One song from the library (a dict, or `None`), or skips to the next song (app 1.2.9 or newer). |
 | `api.cover(path, size)` / `api.cover_color(image)` | A song's cover as a PIL image (or `None`), and a clear colour from it. Use these in `run_in_background` (app 1.2.10 or newer). |
 | `api.up_next()` / `api.add_to_up_next(paths, at=None)` / `api.remove_from_up_next(paths)` | The songs waiting in Up next; adding some (at the end, or at place `at`); taking some out (app 1.2.8 or newer). |
-| `api.mark_requested({path: text})` | Shows where songs in Up next were requested, such as `"Twitch · Ann"`, in an extra column there. Replaces what the plugin showed before (app 1.6.1 or newer). |
+| `api.mark_requested({path: name}, logo=None)` | Shows which songs in Up next were requested, in an extra column: the logo (a square PIL image), with who requested it when the mouse is on it. Without a logo, the name is in the column. Replaces what the plugin showed before (app 1.6.1 or newer). |
 | `api.on(event, callback)` | Events: `"song_started"` (`callback(song)`), `"library_changed"`, `"app_closing"`. |
 | `api.share(name, value)` / `api.shared(plugin_id, name, default=None)` | Lets other plugins read a value, and reads one that another plugin shares (`default` if that plugin is off). The Twitch plugin shares `"request"`: `{"path", "user", "picture"}` (the picture: PNG bytes or `None`) of the requested song that's playing, or `None` (app 1.2.11 or newer). |
 | `api.run_in_background(work, done)` | Runs slow `work()` on its own thread, then `done(result, error)` on the app's thread. |
