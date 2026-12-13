@@ -10,6 +10,10 @@ wasn't kept.
 
 ### Not released yet
 
+### 1.9.0 (2026-12-13)
+- New plugin: Discord status, with the song you're listening to on your Discord profile. Turn it on
+  in Settings › Plugins.
+
 ### 1.8.1 (2026-12-13)
 - Fixed: empty files, for example from a download that broke off, were listed as songs.
 - Fixed: a song that can't be played stopped the music with an error. It's skipped now.
@@ -95,6 +99,13 @@ The first version with a number. It had:
 - Control from a Stream Deck
 
 ## Plugins
+
+### Discord status
+**1.0.0** (2026-12-13)
+- Shows the title, artist and album on your Discord profile, with a bar for how far the song is.
+- Says "Paused" while the music is paused, for 10 minutes at most.
+- Connects by itself when Discord is open, without logging in.
+- Choose what to show, and what's in the list of people after "Listening to".
 
 ### OBS overlay
 **1.0.0** (2026-12-12)
