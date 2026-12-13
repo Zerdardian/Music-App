@@ -13,6 +13,10 @@ NOISE = re.compile(r"(?i)game ?rip|mp3|flac|windows|macos|android|\bios\b|\bwii\
                    r"^\s*(19|20)\d\d\s*$|\d{3} ?k(bps)?|lossless")
 
 
+def from_steam(path):
+    return "steamapps" in path.lower()
+
+
 def group(albums, music_folders=()):
     """What api.albums() gave, as a list of albums without a cover: {"name" (to remember it by), "title",
     "artist", "songs", "folder" (None: they're in more than one), "search"}, and how many songs were left out
@@ -22,7 +26,7 @@ def group(albums, music_folders=()):
     for album in albums:
         if album["cover"]:
             continue
-        songs = [p for p in album["songs"] if "steamapps" not in p.lower()]
+        songs = [p for p in album["songs"] if not from_steam(p)]
         steam += len(album["songs"]) - len(songs)
         if not songs:
             continue

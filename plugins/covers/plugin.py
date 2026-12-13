@@ -6,6 +6,7 @@ one you choose.
     window.py   the window
 """
 
+from .albums import from_steam
 from .window import CoversWindow
 
 
@@ -23,6 +24,18 @@ class Covers:
         else:
             self.window = CoversWindow(self)
 
+    def without_cover(self, paths):
+        """The first of these songs that a cover can be looked for, or None."""
+        return None if self.api.loading else next(
+            (p for p in paths if not from_steam(p) and not self.api.has_cover(p)), None)
+
+    def find_for(self, paths):
+        """From the right-click menu: the window, with the album of these songs."""
+        path = self.without_cover(paths)
+        self.open()
+        if path is not None:
+            self.window.go_to(path)
+
     def set_not_needed(self, name, on):
         """Leave an album out of the list (it's remembered), or put it back."""
         names = [n for n in self.settings["not_needed"] if n != name]
@@ -37,6 +50,8 @@ def activate(api):
     global _plugin
     _plugin = Covers(api)
     api.add_sidebar_item("Missing covers", _plugin.open)
+    api.add_song_menu_item("Find a cover…", _plugin.find_for, albums=True,
+                           when=lambda paths: _plugin.without_cover(paths) is not None)
 
 
 def deactivate(api):

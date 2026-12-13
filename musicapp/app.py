@@ -1463,6 +1463,7 @@ class MusicApp:
         for artist in artists:
             menu.add_command(label=f"Go to artist “{self._artist_name(artist)}”",
                              command=lambda a=artist: self.show_view(a))
+        self._add_plugin_items(menu, tracks, album=True)
         menu.tk_popup(event.x_root, event.y_root)
 
     # ------------------------------------------------------------- artists
@@ -1872,13 +1873,16 @@ class MusicApp:
             menu.add_command(label="Remove from Favourites", command=self.remove_selected)
         else:
             menu.add_command(label="Remove from All music", command=self.remove_selected)
-        plugin_items = self.plugins.song_menu_items()
-        if plugin_items:
-            menu.add_separator()
-            for info, label, callback in plugin_items:
-                menu.add_command(label=label, command=lambda i=info, cb=callback, s=list(songs):
-                                 self.plugins.guard(i, cb, s))
+        self._add_plugin_items(menu, songs)
         menu.tk_popup(event.x_root, event.y_root)
+
+    def _add_plugin_items(self, menu, songs, album=False):
+        items = self.plugins.song_menu_items(songs, album)
+        if items:
+            menu.add_separator()
+        for info, label, callback in items:
+            menu.add_command(label=label, command=lambda i=info, cb=callback, s=list(songs):
+                             self.plugins.guard(i, cb, s))
 
     def _playlist_submenu(self, parent, songs):
         add_menu = tk.Menu(parent, tearoff=False)

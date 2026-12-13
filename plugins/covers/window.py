@@ -154,6 +154,21 @@ class CoversWindow:
         self._show_hidden = not self._show_hidden
         self.refresh()
 
+    def go_to(self, path):
+        """Choose the album this song is in, also when it's one that needs no cover."""
+        if self.saving:
+            return
+        for hidden in (False, True):
+            self._show_hidden = hidden
+            self.refresh()
+            place = next((n for n, album in enumerate(self.albums) if path in album["songs"]), None)
+            if place is not None:
+                self.tree.selection_set(str(place))
+                self.tree.see(str(place))
+                return
+        self._show_hidden = False
+        self.refresh()
+
     def _hide_album(self):
         if self.album is not None and not self.saving:
             place = self.albums.index(self.album)

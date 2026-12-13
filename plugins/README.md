@@ -57,7 +57,7 @@ def deactivate(api):      # optional
 | What | Use |
 |---|---|
 | `api.add_sidebar_item(label, callback)` | Adds an item under **PLUGINS** in the sidebar. `callback()` runs on click. |
-| `api.add_song_menu_item(label, callback)` | Adds an item when you right-click songs. `callback(paths)` gets the selected songs. |
+| `api.add_song_menu_item(label, callback, when=None, albums=False)` | Adds an item when you right-click songs. `callback(paths)` gets the selected songs. `when(paths)` decides if the item is there for these songs, and `albums=True` also puts it in the menu of an album (both app 1.17.0 or newer). |
 | `api.add_block(id, title, build, place="side", height=120)` | A block in the main window itself, see [below](#blocks-in-the-main-window) (app 1.16.0 or newer). |
 | `api.fonts()` | The names of the main window's fonts, for blocks: `normal`, `bold`, `small`, `tiny` and `large` (app 1.16.0 or newer). |
 | `api.open_window(title, size="640x480")` | Opens a window in the app's colours, closed automatically when the plugin is turned off. |
@@ -74,6 +74,7 @@ def deactivate(api):      # optional
 | `api.song(path)` / `api.next_song()` | One song from the library (a dict, or `None`), or skips to the next song (app 1.2.9 or newer). |
 | `api.cover(path, size)` / `api.cover_color(image)` | A song's cover as a PIL image (or `None`), and a clear colour from it. Use these in `run_in_background` (app 1.2.10 or newer). |
 | `api.albums()` / `api.loading` | Every album with its artist, songs and whether it has a cover; and if the player is still reading the library, so the list isn't complete yet (app 1.17.0 or newer). |
+| `api.has_cover(path)` | Whether the album of a song has a cover (app 1.17.0 or newer). |
 | `api.save_cover(paths, picture, progress, done)` | Puts a PIL image in songs that have no cover, a few at a time; `None` takes it out again. After putting a `cover.jpg` in a folder yourself: `api.folder_cover_changed(folder)` (app 1.17.0 or newer). |
 | `api.up_next()` / `api.add_to_up_next(paths, at=None)` / `api.remove_from_up_next(paths)` | The songs waiting in Up next; adding some (at the end, or at place `at`); taking some out (app 1.2.8 or newer). |
 | `api.mark_requested({path: name}, logo=None)` | Shows which songs in Up next were requested, in an extra column: the logo (a square PIL image), with who requested it when the mouse is on it. Without a logo, the name is in the column. Replaces what the plugin showed before (app 1.6.1 or newer). |

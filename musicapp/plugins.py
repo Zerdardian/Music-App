@@ -96,7 +96,7 @@ class PluginAPI:
         self._app = manager.app
         self._info = info
         self._items = []          # sidebar items: (label, callback)
-        self._song_items = []     # song menu items: (label, callback)
+        self._song_items = []     # song menu items: (label, callback, when, also for albums)
         self._blocks = {}         # in the main window: id -> {"title", "build", "place", "height"}
         self._ready = False       # True when activate() is done: then the blocks can be made
         self._events = {e: [] for e in EVENTS}
@@ -117,9 +117,10 @@ class PluginAPI:
         self._items.append((str(label), callback))
         self._manager.changed()
 
-    def add_song_menu_item(self, label, callback):
-        """An item in the menu when you right-click songs; callback(paths)."""
-        self._song_items.append((str(label), callback))
+    def add_song_menu_item(self, label, callback, when=None, albums=False):
+        """An item in the menu when you right-click songs; callback(paths). when(paths): should it be there
+        for these songs? (It has to be quick.) albums: also in the menu of an album, with all its songs."""
+        self._song_items.append((str(label), callback, when, albums))
 
     def add_block(self, block_id, title, build, place="side", height=120):
         """A block for the main window, which the user can add in Settings › Layout › Edit layout.
@@ -214,6 +215,10 @@ class PluginAPI:
                 found.append({"album": first["album"], "artist": first.get("albumartist") or first["artist"],
                               "songs": songs, "cover": app.covers.has_cover(key)})
         return found
+
+    def has_cover(self, path):
+        """Does the album of this song have a cover?"""
+        return self._app.covers.has_cover(self._app.track_album.get(path))
 
     def save_cover(self, paths, picture, progress=None, done=None):
         """Put a picture (a PIL image) in these songs' files as their cover; songs that have one already keep
@@ -657,9 +662,14 @@ class PluginManager:
         if sys.stderr is not None:
             print(text, file=sys.stderr)
 
-    def song_menu_items(self):
-        return [(info, label, cb) for info in self.plugins.values() if info.running
-                for label, cb in info.api._song_items]
+    def song_menu_items(self, songs, album=False):
+        """[(plugin info, label, callback)] for the menu of these songs, or of an album with these songs."""
+        found = []
+        for info in list(self.plugins.values()):
+            for label, callback, when, albums in list(info.api._song_items) if info.running else ():
+                if (albums or not album) and (when is None or self.guard(info, when, list(songs))):
+                    found.append((info, label, callback))
+        return [item for item in found if item[0].running]      # (one can just have been stopped by an error)
 
     def call_soon(self, api, callback, *args):
         """From a background thread: run on the app's thread (see poll)."""
