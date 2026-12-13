@@ -316,12 +316,24 @@ class SeekBar(tk.Canvas):
         self.create_oval(x - 6, mid - 6, x + 6, mid + 6, fill=FG, outline="")
 
 
-def windows_key_down():
+def key_down(*keys):
+    """Is one of these (Windows key codes) held down now, in whatever window?"""
     try:
         import ctypes
-        return any(ctypes.windll.user32.GetAsyncKeyState(key) & 0x8000 for key in (0x5B, 0x5C))
+        return any(ctypes.windll.user32.GetAsyncKeyState(key) & 0x8000 for key in keys)
     except (AttributeError, OSError):
         return False
+
+
+def windows_key_down():
+    return key_down(0x5B, 0x5C)
+
+
+def shift_down():
+    return key_down(0x10)
+
+
+NO_PLUGINS = "--without-plugins"        # starts like with Shift held down
 
 
 def ask_name(parent, title, prompt, initial=""):
@@ -363,7 +375,7 @@ def ask_name(parent, title, prompt, initial=""):
 class MusicApp:
     QUEUE_NAV_INDEX = QUEUE_NAV_INDEX
     FAVOURITES_NAV_INDEX = FAVOURITES_NAV_INDEX
-    def __init__(self, root, with_windows=False):
+    def __init__(self, root, with_windows=False, without_plugins=False):
         self.root = root
         self.with_windows = with_windows    # Windows started it, not the user
         self.player = Player(schedule=root.after)
@@ -538,7 +550,10 @@ class MusicApp:
 
         # Plugins the user turned on (after everything else is ready).
         self.plugins.discover()
+        self.plugins.paused = without_plugins or (not with_windows and shift_down())
         self.plugins.start_enabled()
+        if self.plugins.paused:
+            self.no_plugins_label.pack(side="bottom", fill="x", after=self.status_label)
         if self.plugins.refused:
             names = ", ".join(short(name, 30) for name in self.plugins.refused)
             root.after(1500, lambda: self._flash(f"Not started: {names}. See Settings › Plugins", 15000))
@@ -609,9 +624,10 @@ class MusicApp:
             return
         self.restart()
 
-    def restart(self):
+    def restart(self, without_plugins=False):
         self.on_close()
-        subprocess.Popen([sys.executable, os.path.join(APP_DIR, "Music Player.pyw")], cwd=APP_DIR)
+        subprocess.Popen([sys.executable, os.path.join(APP_DIR, "Music Player.pyw")]
+                         + [NO_PLUGINS] * without_plugins, cwd=APP_DIR)
 
     # ------------------------------------------------------------ updates
     def _look_for_updates(self):
@@ -836,6 +852,10 @@ class MusicApp:
         # Only there when a new version is out.
         self.update_label = ttk.Label(outside, style="Update.TLabel", cursor="hand2", padding=(16, 4, 12, 0))
         self.update_label.bind("<Button-1>", lambda e: self.open_settings("updates"))
+        # Only there when the player was started without plugins.
+        self.no_plugins_label = ttk.Label(outside, text="Started without plugins", style="Update.TLabel",
+                                          cursor="hand2", padding=(16, 4, 12, 0))
+        self.no_plugins_label.bind("<Button-1>", lambda e: self.open_settings("plugins"))
 
         # Everything above that scrolls together.
         self.side_scroll = ScrollingSide(outside, PANEL)
@@ -4268,6 +4288,9 @@ class MusicApp:
             self.show_window()
         elif command == "mini":
             self.show_mini()
+        elif command == "settings":
+            self.show_window()
+            self.open_settings()
         elif command == "quit":
             self.on_close()
         elif command == "play_pause":
@@ -4382,6 +4405,9 @@ def main():
         except (AttributeError, OSError):
             pass
     with_windows = autostart.FLAG in sys.argv
+    # Shift held down: no plugins this time, in case one of them breaks the player. Looked at now and
+    # right before they'd start. (Not when Windows starts the player: someone may just be typing.)
+    without_plugins = NO_PLUGINS in sys.argv or (not with_windows and shift_down())
     autostart.repair()
     if with_windows:
         settings = load_json(os.path.join(DATA_DIR, "settings", "settings.json"), {})
@@ -4394,7 +4420,7 @@ def main():
     except tk.TclError:
         pass
     try:
-        app = MusicApp(root, with_windows)
+        app = MusicApp(root, with_windows, without_plugins)
         app.instance_guard = guard
         if with_windows and not (app.autostart_hidden.get() and app.tray is not None):
             root.deiconify()

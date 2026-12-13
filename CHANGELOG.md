@@ -9,7 +9,10 @@ wasn't kept.
 
 ## Music Player
 
-### 1.15.2 (2026-12-13)
+### 1.15.3 (2026-12-13)
+- If a plugin breaks the player: hold Shift while the player starts, and no plugin runs that time. Or
+  use “Restart without plugins” in Settings › Plugins. Which ones are on is remembered. - 1.15.3
+- The menu of the icon by the clock has Settings. - 1.15.3
 - Plugins you don't need can be hidden in Settings › Plugins, such as the example. Plugins from
   someone else can also be removed: they go to the Recycle Bin. - 1.15.2
 - The player asks before a plugin from someone else runs for the first time, and tells what a plugin

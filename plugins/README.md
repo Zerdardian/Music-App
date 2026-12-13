@@ -8,6 +8,9 @@ plugins start switched off.
 one that doesn't come with it, and asks again when one of its files has changed. The player can't
 check if a plugin is safe: only turn it on if you trust where you got it.
 
+If a plugin breaks the player: close the player, and hold **Shift** while it starts, until its window
+is there. That time no plugin runs, so you can turn it off in Settings › Plugins.
+
 ## What a plugin folder contains
 
 ```

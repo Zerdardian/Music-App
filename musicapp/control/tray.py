@@ -80,6 +80,8 @@ class Tray:
             pystray.Menu.SEPARATOR,
             item("Show Music Player", send("show"), default=True),   # also: clicking the icon
             item("Show the mini player", send("mini")),
+            item("Settings…", send("settings")),
+            pystray.Menu.SEPARATOR,
             item("Quit", send("quit")),
         )
         self._icon = pystray.Icon("MusicPlayer", image, "Music Player", menu)

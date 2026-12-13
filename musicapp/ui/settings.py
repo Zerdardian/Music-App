@@ -437,6 +437,13 @@ class SettingsWindow:
         buttons.pack(anchor="w", pady=(10, 0))
         ttk.Button(buttons, text="Open plugins folder", command=self.app.open_plugins_folder).pack(side="left")
         ttk.Button(buttons, text="Look for new plugins", command=self._rescan_plugins).pack(side="left", padx=8)
+        paused = self.app.plugins.paused
+        ttk.Button(buttons, text="Restart with plugins" if paused else "Restart without plugins",
+                   command=lambda: self.app.restart(without_plugins=not paused)).pack(side="left")
+        hint = "The player was started without plugins. Untick, hide or remove the one that causes trouble: the " \
+               "plugins that are ticked run again the next time." if paused else \
+               "Does a plugin break the player? Close it and hold Shift while it starts: then no plugin runs that time."
+        self._hint(page, hint, indent=False).pack_configure(pady=(8, 0))
         self._section(page, "INSTALLED")
         self.plugin_list = ScrollingSide(page, self.app._palette["BG"], "TFrame")
         self.plugin_list.pack(fill="both", expand=True)
@@ -464,7 +471,8 @@ class SettingsWindow:
         for info in shown + (hidden if self._hidden_shown else []):
             row = ttk.Frame(box)
             row.pack(anchor="w", fill="x", pady=(0, 10), padx=(0, 8))
-            var = tk.BooleanVar(value=info.running)
+            waits = self.app.plugins.paused and info.id in self.app.plugins.enabled
+            var = tk.BooleanVar(value=info.running or waits)
             self._plugin_vars[info.id] = var
             title = short(info.name) + (f"  {short(info.version, 20)}" if info.version else "")
             top = ttk.Frame(row)
@@ -486,7 +494,7 @@ class SettingsWindow:
             line.pack(anchor="w", padx=(22, 0))
             origin = "Comes with the player" if info.standard else \
                 "From someone else, not the one that comes with the player" if info.lookalike else "From someone else"
-            for text, color in (("On" if info.running else "Off", pal["ACCENT"] if info.running else pal["MUTED"]),
+            for text, color in (("On" if info.running else "Starts next time" if waits else "Off", pal["ACCENT"] if info.running else pal["MUTED"]),
                                 (f"  ·  {origin}", pal["MUTED"] if info.standard else pal["FG"])):
                 tk.Label(line, text=text, bg=pal["BG"], fg=color, font=("Segoe UI", 9), padx=0).pack(side="left")
             problem = not info.running and (info.error or info.problem() or

@@ -334,6 +334,7 @@ class PluginManager:
         self.enabled = set()       # ids the user turned on (saved in the settings)
         self.trusted = {}          # id -> fingerprint of the files the user said yes to (saved too)
         self.hidden = set()        # ids that aren't in the list in Settings (saved too); always off
+        self.paused = False        # started without plugins: none runs until the next start
         self.refused = []          # names of plugins that were on, but weren't started without asking
         # Python would run what's saved in a plugin's __pycache__ instead of the code itself, and
         # fingerprints leave that out. So for plugins it's kept elsewhere.
@@ -399,6 +400,9 @@ class PluginManager:
 
     # ---------------------------------------------------------------- on / off
     def start_enabled(self):
+        if self.paused:
+            self.log("the player was started without plugins")
+            return
         for pid in list(self.enabled):
             if pid in self.plugins and not self.start(pid):
                 info = self.plugins[pid]
@@ -415,11 +419,17 @@ class PluginManager:
             pass
 
     def set_enabled(self, pid, on):
-        """The user's choice in Settings: start or stop it, and remember."""
+        """The user's choice in Settings: start or stop it, and remember. (Started without plugins:
+        only remember, it's for the next time.)"""
         if on:
             self.hidden.discard(pid)
             self.enabled.add(pid)
-            ok = self.start(pid)
+            info = self.plugins.get(pid)
+            if self.paused and info is not None:
+                info.error = info.problem()
+                ok = not info.error
+            else:
+                ok = self.start(pid)
             if not ok:
                 self.enabled.discard(pid)
             return ok
