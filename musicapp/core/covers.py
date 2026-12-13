@@ -13,13 +13,14 @@ import base64
 import io
 import json
 import os
+import queue
 import threading
 
 from PIL import Image, ImageDraw, ImageFont, ImageTk
 
 from .player import find_folder_cover, read_embedded_cover
 
-THUMB_SIZE = 24
+THUMB_SIZE = 24         # in the list of songs, with the standard row height
 LARGE_SIZE = 96
 THUMB_CACHE_VERSION = 1
 
@@ -54,6 +55,9 @@ class CoverStore:
         self._thumb_cache = {}     # album key text -> {"source", "mtime", "size", "rgb"}
         self._thumb_cache_path = None
         self._cache_write_lock = threading.Lock()
+        self.thumb_size = THUMB_SIZE
+        self._thumb_round = 0      # how often that changed, so a worker that's too late can tell
+        self._sharper = queue.Queue()   # covers read again for another size: (round, key, picture)
         self.placeholder_thumb = ImageTk.PhotoImage(self._placeholder(THUMB_SIZE))
         self.large_size = LARGE_SIZE
         self.placeholder_large = ImageTk.PhotoImage(self._placeholder(LARGE_SIZE))
@@ -61,7 +65,7 @@ class CoverStore:
     def recolor(self, placeholder_bg, placeholder_fg):
         """A new theme: redraw the ♪ placeholders (in place, so every use updates)."""
         self._colors = (placeholder_bg, placeholder_fg)
-        self.placeholder_thumb.paste(self._placeholder(THUMB_SIZE))
+        self.placeholder_thumb.paste(self._placeholder(self.thumb_size))
         self.placeholder_large.paste(self._placeholder(self.large_size))
 
     # ------------------------------------------------- loader thread
@@ -97,10 +101,10 @@ class CoverStore:
         if source is None:
             return None, art
 
-        image = self._open(source, data, max_side=THUMB_SIZE * 4)
+        image = self._open(source, data, max_side=self.thumb_size * 4)
         if image is None:
             return None, art
-        thumb = _square(image, THUMB_SIZE)
+        thumb = _square(image, self.thumb_size)
         with self._lock:
             if key in self._source or gen != self._gen:  # beaten to it, or cleared
                 return None, art
@@ -115,7 +119,7 @@ class CoverStore:
         try:
             with open(path, encoding="utf-8") as f:
                 data = json.load(f)
-            if data.get("version") == THUMB_CACHE_VERSION and data.get("size") == THUMB_SIZE:
+            if data.get("version") == THUMB_CACHE_VERSION and data.get("size") == self.thumb_size:
                 with self._lock:
                     self._thumb_cache = data.get("albums", {})
         except (OSError, ValueError, AttributeError):
@@ -132,12 +136,16 @@ class CoverStore:
             st = os.stat(entry["source"][1])
             if st.st_mtime != entry["mtime"] or st.st_size != entry["size"]:
                 raise ValueError("changed")
-            thumb = Image.frombytes("RGB", (THUMB_SIZE, THUMB_SIZE), base64.b64decode(entry["rgb"]))
+            thumb = self._unpack(entry, self.thumb_size)
         except (OSError, ValueError, KeyError, TypeError):
             with self._lock:
                 self._thumb_cache.pop(text, None)  # picture changed or gone: look again
             return None, None
         return thumb, tuple(entry["source"])
+
+    @staticmethod
+    def _unpack(entry, size):
+        return Image.frombytes("RGB", (size, size), base64.b64decode(entry["rgb"]))
 
     def _remember_thumb(self, key, source, thumb):
         try:
@@ -167,7 +175,7 @@ class CoverStore:
             path = self._thumb_cache_path
             tmp = path + ".tmp"
             try:
-                text = json.dumps({"version": THUMB_CACHE_VERSION, "size": THUMB_SIZE,
+                text = json.dumps({"version": THUMB_CACHE_VERSION, "size": self.thumb_size,
                                    "albums": albums})
                 with open(tmp, "w", encoding="utf-8") as f:
                     f.write(text)
@@ -219,7 +227,59 @@ class CoverStore:
         """Turn a loader-made thumbnail into a Tk image. True if it's new."""
         if key in self._thumbs:
             return False
+        if pil_image.width != self.thumb_size:      # (made just before the size changed)
+            pil_image = pil_image.resize((self.thumb_size, self.thumb_size), Image.LANCZOS)
         self._thumbs[key] = ImageTk.PhotoImage(pil_image)
+        return True
+
+    def set_thumb_size(self, size):
+        """For another row height. Returns False if it already is this size; otherwise every thumb() is a
+        new picture. They're stretched at first: call sharpen() until it returns False."""
+        if size == self.thumb_size:
+            return False
+        with self._lock:
+            old, self.thumb_size = self.thumb_size, size
+            cache, self._thumb_cache = self._thumb_cache, {}
+            self._thumb_round += 1
+            number, sources = self._thumb_round, dict(self._source)
+        self.placeholder_thumb = ImageTk.PhotoImage(self._placeholder(size))
+        for key in self._thumbs:
+            try:
+                picture = self._unpack(cache[_key_text(key)], old).resize((size, size), Image.LANCZOS)
+            except (KeyError, ValueError, TypeError):
+                picture = self._placeholder(size)
+            self._thumbs[key] = ImageTk.PhotoImage(picture)
+        wanted = [(key, sources[key]) for key in self._thumbs if key in sources]
+        threading.Thread(target=self._read_thumbs, args=(number, size, wanted), daemon=True).start()
+        return True
+
+    def _read_thumbs(self, number, size, wanted):
+        for key, source in wanted:
+            if number != self._thumb_round:
+                return                  # changed again
+            image = self._open(source, max_side=size * 4)
+            if image is not None:
+                thumb = _square(image, size)
+                with self._lock:
+                    current = number == self._thumb_round and self._source.get(key) == source
+                if current:
+                    self._remember_thumb(key, source, thumb)
+                    self._sharper.put((number, key, thumb))
+        self._sharper.put((number, None, None))
+
+    def sharpen(self):
+        """Put in what was read since set_thumb_size(). Returns False once that's everything."""
+        for _ in range(200):
+            try:
+                number, key, picture = self._sharper.get_nowait()
+            except queue.Empty:
+                return True
+            if number != self._thumb_round:
+                continue
+            if key is None:
+                return False
+            if key in self._thumbs:
+                self._thumbs[key].paste(picture)        # in place: wherever it's shown
         return True
 
     def thumb(self, key):

@@ -12,6 +12,7 @@ import tkinter as tk
 import unicodedata
 from collections import defaultdict
 from tkinter import filedialog, messagebox, ttk
+from tkinter import font as tkfont
 
 from PIL import Image, ImageTk
 
@@ -33,7 +34,7 @@ from .core.jsonfile import load_json, write_json
 from .core.loudness import LoudnessStore
 from .core.recycle import to_recycle_bin
 from .core.artists import UNKNOWN as UNKNOWN_ARTIST, artist_keys, display_name, is_artist, split_names
-from .core.covers import THUMB_SIZE, CoverStore, album_key
+from .core.covers import CoverStore, album_key
 from .ui.dragdrop import FilesFromOutside, SongDrag
 from .ui.closing import ASK, CHOICES, CLOSE, MINI, MINIMISE, QUIT, TASKBAR, TRAY, ButtonQuestion
 from .ui.hover import CellHover
@@ -54,6 +55,7 @@ from .ui.settings import SettingsWindow
 from .core.storage import Storage
 from .ui.layout import (NEXT, PAUSE, PLAY, PREVIOUS, REPEAT, REPEAT_ONE, SHUFFLE, SLEEP, SPEAKER, STOP, Arranger,
                         IconButton, ShortLabel, StatusCopy, StatusLabel)
+from .ui import fonts
 from .ui.layouteditor import LayoutEditor
 from .ui.pluginquestion import short
 from .ui.tageditor import TagEditor
@@ -96,6 +98,7 @@ COLUMNS = {
     "length": ("Length", 64, False, "e"),
     "stat": ("Plays", 120, False, "e"),   # only in Recently / Most played
 }
+COVER_MARGIN = 8       # pixels above and below a cover in the list, together
 SLEEP_MINUTES = (15, 30, 45, 60, 90)   # the sleep timer's choices
 MOST_SKIPPED = 100    # songs in a row that can't be played, before the music stops
 SLEEP_FADE = 10       # seconds the music fades out before the sleep timer pauses it
@@ -440,6 +443,9 @@ class MusicApp:
         self.storage = Storage(DATA_DIR, legacy_state=STATE_FILE, legacy_cache=CACHE_FILE)
         self._saved = self.storage.load()
         self.cache = MetaCache(self.storage.cache_file)
+        self.look = fonts.clean(self._saved)        # Settings › Layout: the font, the text size and the row height
+        self.fonts = fonts.Fonts(root)
+        self.covers.set_thumb_size(self.look["row_height"] - COVER_MARGIN)
         self.covers.load_thumb_cache(self.storage.thumbs_file)
         library_dir = os.path.dirname(self.storage.cache_file)
         self.history = PlayHistory(os.path.join(library_dir, "history.json"))
@@ -533,6 +539,7 @@ class MusicApp:
         self._level_todo = None     # iterator over songs still to measure (False: all done)
         self._after_scan = []       # dropped files, to put in a playlist once they're loaded: (kind, name, songs)
         self._stat_width = COLUMNS["stat"][1]
+        self._sharpen_job = None    # while the covers in the list are read again, for another row height
         self._logos = {}            # id of a plugin's logo -> (PhotoImage, the logo)
         self._history_lists = {}    # Recently added / played, Most played: the list as it was when opened
         self._resume = None         # song from last time, waiting for it to load
@@ -696,7 +703,7 @@ class MusicApp:
         style.configure("Side.TFrame", background=PANEL)
         style.configure("TLabel", background=BG, foreground=FG)
         style.configure("Muted.TLabel", background=BG, foreground=MUTED)
-        style.configure("Title.TLabel", background=BG, foreground=FG, font=("Segoe UI", 15, "bold"))
+        style.configure("Title.TLabel", background=BG, foreground=FG, font=fonts.TITLE)
         style.configure("View.TLabel", background=BG, foreground=FG, font=("Segoe UI", 18, "bold"))
         style.configure("SideHead.TLabel", background=PANEL, foreground=MUTED,
                         font=("Segoe UI", 8, "bold"))
@@ -706,6 +713,8 @@ class MusicApp:
         style.configure("Side.TButton", background=PANEL, foreground=MUTED, padding=(8, 4),
                         font=("Segoe UI", 9))
         style.map("Side.TButton", background=[("active", TRACK_BG)], foreground=[("active", FG)])
+        style.configure("Main.TButton", font=fonts.LIST)        # (the main window has its own font)
+        style.configure("Main.Side.TButton", font=fonts.SMALL)
         style.configure("Accent.TButton", background=ACCENT, foreground=ON_ACCENT,
                         font=("Segoe UI", 10, "bold"), padding=(16, 6))
         style.map("Accent.TButton", background=[("active", ACCENT_ACTIVE)])
@@ -752,8 +761,9 @@ class MusicApp:
             ("Vertical.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])
         style.configure("Side.Vertical.TScrollbar", arrowsize=8, width=8)
         style.configure("Treeview", background=PANEL, fieldbackground=PANEL, foreground=FG,
-                        borderwidth=0, rowheight=THUMB_SIZE + 8, font=("Segoe UI", 10),
-                        indent=0)
+                        borderwidth=0, rowheight=32, font=("Segoe UI", 10), indent=0)
+        style.configure("Songs.Treeview", rowheight=self._row_height(), font=fonts.LIST)
+        style.configure("Songs.Treeview.Heading", font=fonts.COLUMN)
         # No foreground rule for selected rows: that would hide the green
         # colour of the playing song while it's selected.
         style.map("Treeview", background=[("selected", TRACK_BG)], foreground=[])
@@ -809,10 +819,11 @@ class MusicApp:
                                    command=self.show_mini)
         parts["menu"] = ttk.Button(head, text="☰", style="Gear.TButton", cursor="hand2", width=2,
                                    command=self.arranger.toggle_sidebar)    # while the sidebar is hidden
-        self.back_btn = ttk.Button(head, text="←  Albums", command=self._go_back)
-        self.view_label = ttk.Label(head, text="All music", style="View.TLabel")
-        self.view_count = ttk.Label(head, text="", style="Muted.TLabel")
-        parts["random"] = ttk.Button(head, text="🔀  Play random", command=lambda: self.play_random(self.view))
+        self.back_btn = ttk.Button(head, text="←  Albums", style="Main.TButton", command=self._go_back)
+        self.view_label = ttk.Label(head, text="All music", style="View.TLabel", font=fonts.VIEW)
+        self.view_count = ttk.Label(head, text="", style="Muted.TLabel", font=fonts.SMALL)
+        parts["random"] = ttk.Button(head, text="🔀  Play random", style="Main.TButton",
+                                     command=lambda: self.play_random(self.view))
         self._build_search(head)
         self.status_copy = StatusCopy(main)
 
@@ -829,19 +840,22 @@ class MusicApp:
 
         # Only there in Up next, when there's something in it
         self.queue_bar = ttk.Frame(main, padding=(16, 8, 16, 0))
-        self.queue_shuffle_btn = ttk.Button(self.queue_bar, text="Shuffle", command=self.shuffle_queue)
+        self.queue_shuffle_btn = ttk.Button(self.queue_bar, text="Shuffle", style="Main.TButton",
+                                            command=self.shuffle_queue)
         self.queue_shuffle_btn.pack(side="left")
-        ttk.Button(self.queue_bar, text="Save as playlist…", command=self.save_queue).pack(side="left", padx=6)
-        ttk.Button(self.queue_bar, text="Clear", command=self.clear_queue).pack(side="left")
+        ttk.Button(self.queue_bar, text="Save as playlist…", style="Main.TButton", command=self.save_queue).pack(
+            side="left", padx=6)
+        ttk.Button(self.queue_bar, text="Clear", style="Main.TButton", command=self.clear_queue).pack(side="left")
 
         # Song table
         list_frame = tk.Frame(main, bg=PANEL)
         list_frame.pack(fill="both", expand=True, padx=16, pady=8)
         self.table_frame = list_frame
         self.tree = ttk.Treeview(list_frame, columns=tuple(COLUMNS), show="tree headings",
-                                 selectmode="extended")
+                                 selectmode="extended", style="Songs.Treeview")
         self.tree.heading("#0", text="")  # cover column
-        self.tree.column("#0", width=THUMB_SIZE + 16, minwidth=THUMB_SIZE + 16, stretch=False)
+        cover = self.covers.thumb_size + 16
+        self.tree.column("#0", width=cover, minwidth=cover, stretch=False)
         for col, (heading, width, stretch, anchor) in COLUMNS.items():
             self.tree.heading(col, text=heading, anchor=anchor,
                               command=lambda c=col: self.sort_by(c))
@@ -861,18 +875,18 @@ class MusicApp:
         box = tk.Frame(parent, bg=PANEL, highlightthickness=1, highlightbackground=TRACK_BG,
                        highlightcolor=ACCENT)
         self.arranger.parts["search"] = box
-        tk.Label(box, text="🔍", bg=PANEL, fg=MUTED, font=("Segoe UI", 9)).pack(side="left", padx=(8, 2))
+        tk.Label(box, text="🔍", bg=PANEL, fg=MUTED, font=fonts.SMALL).pack(side="left", padx=(8, 2))
         self.search_var = tk.StringVar()
         self.search_entry = tk.Entry(box, textvariable=self.search_var, width=26, bg=PANEL, fg=FG,
-                                     insertbackground=FG, relief="flat", font=("Segoe UI", 10))
+                                     insertbackground=FG, relief="flat", font=fonts.LIST)
         self.search_entry.pack(side="left", ipady=5)
         # Grey "Search…" hint, shown while the box is empty.
         self.search_hint = tk.Label(box, text="Search songs, artists, albums", bg=PANEL,
-                                    fg=MUTED, font=("Segoe UI", 10), cursor="xterm")
+                                    fg=MUTED, font=fonts.LIST, cursor="xterm")
         self.search_hint.place(in_=self.search_entry, x=1, rely=0.5, anchor="w")
         self.search_hint.bind("<Button-1>", lambda e: self.search_entry.focus_set())
         self.search_clear = tk.Label(box, text="✕", bg=PANEL, fg=MUTED, cursor="hand2",
-                                     font=("Segoe UI", 9))
+                                     font=fonts.SMALL)
         self.search_clear.bind("<Button-1>", lambda e: self.clear_search())
         self.search_var.trace_add("write", self._on_search_change)
         self.search_entry.bind("<Escape>", lambda e: self.clear_search())
@@ -886,15 +900,16 @@ class MusicApp:
         outside = self.arranger.parts["sidebar"] = side
 
         # Status messages (scanning progress, "Added to …") at the bottom of the sidebar.
-        self.status_label = StatusLabel(outside, text="", style="Status.TLabel", wraplength=180,
+        self.status_label = StatusLabel(outside, text="", style="Status.TLabel", wraplength=180, font=fonts.SMALL,
                                         justify="left", padding=(16, 4, 12, 12))
         self.status_label.pack(side="bottom", fill="x")
         # Only there when a new version is out.
-        self.update_label = ttk.Label(outside, style="Update.TLabel", cursor="hand2", padding=(16, 4, 12, 0))
+        self.update_label = ttk.Label(outside, style="Update.TLabel", cursor="hand2", padding=(16, 4, 12, 0),
+                                      font=fonts.SMALL)
         self.update_label.bind("<Button-1>", lambda e: self.open_settings("updates"))
         # Only there when the player was started without plugins.
         self.no_plugins_label = ttk.Label(outside, text="Started without plugins", style="Update.TLabel",
-                                          cursor="hand2", padding=(16, 4, 12, 0))
+                                          cursor="hand2", padding=(16, 4, 12, 0), font=fonts.SMALL)
         self.no_plugins_label.bind("<Button-1>", lambda e: self.open_settings("plugins"))
 
         # Everything above that scrolls together.
@@ -904,9 +919,9 @@ class MusicApp:
 
         box_opts = dict(bg=PANEL, fg=FG, selectbackground=TRACK_BG, selectforeground=ACCENT,
                         activestyle="none", borderwidth=0, highlightthickness=0,
-                        font=("Segoe UI", 10), exportselection=False)
+                        font=fonts.LIST, exportselection=False)
 
-        ttk.Label(side, text="LIBRARY", style="SideHead.TLabel",
+        ttk.Label(side, text="LIBRARY", style="SideHead.TLabel", font=fonts.SIDE_HEAD,
                   padding=(16, 16, 16, 4)).pack(anchor="w")
         self.nav_lib = tk.Listbox(side, height=len(NAV_VIEWS), **box_opts)
         for label in ("  ♫   All music", "  ▦   Albums", "  ◉   Artists", "  ♥   Favourites", "  ☰   Up next",
@@ -916,7 +931,8 @@ class MusicApp:
         self.nav_lib.bind("<<ListboxSelect>>", self._on_library_nav)
         self.nav_lib.bind("<Button-3>", self._on_library_right_click)
 
-        smart_head = ttk.Label(side, text="SMART LISTS", style="SideHead.TLabel", padding=(16, 18, 16, 4))
+        smart_head = ttk.Label(side, text="SMART LISTS", style="SideHead.TLabel", font=fonts.SIDE_HEAD,
+                               padding=(16, 18, 16, 4))
         smart_head.pack(anchor="w")
         self.nav_smart = tk.Listbox(side, height=len(SMART_VIEWS), **box_opts)
         for label in ("  ✚   Recently added", "  ◷   Recently played", "  ★   Most played",
@@ -929,8 +945,8 @@ class MusicApp:
         head = ttk.Frame(side, style="Side.TFrame", padding=(16, 18, 8, 4))
         head.pack(fill="x")
         self.arranger.parts.update(smart_head=smart_head, smart=self.nav_smart, playlists_head=head)
-        ttk.Label(head, text="PLAYLISTS", style="SideHead.TLabel").pack(side="left")
-        self.new_pl_btn = ttk.Button(head, text="＋ New", style="Side.TButton",
+        ttk.Label(head, text="PLAYLISTS", style="SideHead.TLabel", font=fonts.SIDE_HEAD).pack(side="left")
+        self.new_pl_btn = ttk.Button(head, text="＋ New", style="Main.Side.TButton",
                                      command=self.new_playlist)
         self.new_pl_btn.pack(side="right")
 
@@ -941,10 +957,10 @@ class MusicApp:
         self.nav_pl.bind("<Button-3>", self._on_playlist_right_click)
         self.nav_hint = ttk.Label(side, text="No playlists yet.\nDrag songs here, or\n"
                                   "right-click a song\n→ Add to playlist", style="SideHead.TLabel",
-                                  padding=(16, 0, 16, 12), font=("Segoe UI", 9), justify="left")
+                                  padding=(16, 0, 16, 12), font=fonts.SMALL, justify="left")
 
         # PLUGINS: items added by plugins (only shown when there are any).
-        self.plugin_head = ttk.Label(side, text="PLUGINS", style="SideHead.TLabel",
+        self.plugin_head = ttk.Label(side, text="PLUGINS", style="SideHead.TLabel", font=fonts.SIDE_HEAD,
                                      padding=(16, 18, 16, 4))
         self.nav_plugins = tk.Listbox(side, height=1, **box_opts)
         self.nav_plugins.bind("<<ListboxSelect>>", self._on_plugin_nav)
@@ -964,9 +980,10 @@ class MusicApp:
                               font=("Segoe UI Symbol", 16))
         self.heart.bind("<Button-1>", lambda e: self.toggle_favourite(
             [self.player.current] if self.player.current else []))
-        self.sub_label = ShortLabel(text, text="Add music in Settings (⚙) to get started", style="Muted.TLabel")
+        self.sub_label = ShortLabel(text, text="Add music in Settings (⚙) to get started", style="Muted.TLabel",
+                                    font=fonts.SMALL)
         self.sub_label.pack(anchor="w")
-        self.from_label = ttk.Label(text, text="", style="Muted.TLabel")
+        self.from_label = ttk.Label(text, text="", style="Muted.TLabel", font=fonts.SMALL)
         self.from_label.pack(anchor="w")
 
         # Seek bar + times
@@ -975,9 +992,9 @@ class MusicApp:
         self.seekbar.pack(fill="x")
         times = ttk.Frame(seek)
         times.pack(fill="x")
-        self.pos_label = ttk.Label(times, text="0:00", style="Muted.TLabel")
+        self.pos_label = ttk.Label(times, text="0:00", style="Muted.TLabel", font=fonts.SMALL)
         self.pos_label.pack(side="left")
-        self.len_label = ttk.Label(times, text="0:00", style="Muted.TLabel")
+        self.len_label = ttk.Label(times, text="0:00", style="Muted.TLabel", font=fonts.SMALL)
         self.len_label.pack(side="right")
 
         # Controls
@@ -2259,9 +2276,13 @@ class MusicApp:
             return   # another view was opened in the meantime
         self.root.update_idletasks()
         room = self.tree.winfo_width() - self.tree.column("#0", "width")
+        # (the narrow columns get wider with a larger or wider font; the others share what's left)
+        standard = tkfont.Font(self.root, family=fonts.STANDARD, size=fonts.SIZE)
+        wider = max(1.0, self.fonts.by_name[fonts.LIST].measure("Length 0:00") / standard.measure("Length 0:00"))
         widths = {c: COLUMNS[c][1] for c in shown}
         if "stat" in shown:
             widths["stat"] = self._stat_width
+        widths = {c: width if COLUMNS[c][2] else round(width * wider) for c, width in widths.items()}
         fixed = sum(widths[c] for c in shown if not COLUMNS[c][2])
         stretchy = [c for c in shown if COLUMNS[c][2]]
         normal = sum(COLUMNS[c][1] for c in stretchy)
@@ -3625,6 +3646,38 @@ class MusicApp:
         for child in widget.winfo_children():
             self._recolor(child, mapping, skip_canvases)
 
+    # ------------------------------------------------------------ the font and the rows
+    def _row_height(self):
+        """Of the songs: at least as high as the text in it."""
+        return max(self.look["row_height"], self.fonts.height(fonts.LIST) + 4)
+
+    def set_look(self, **changes):
+        """font, text_size and row_height, from Settings › Layout."""
+        self.look = fonts.clean({**self.look, **changes})
+        self.apply_look()
+        self._save_state()
+
+    def apply_look(self):
+        self.fonts.use(self.look["font"], self.look["text_size"])
+        ttk.Style().configure("Songs.Treeview", rowheight=self._row_height())
+        if self.covers.set_thumb_size(self.look["row_height"] - COVER_MARGIN):
+            cover = self.covers.thumb_size + 16
+            self.tree.column("#0", width=cover, minwidth=cover)
+            self._refresh_cover_images()
+            if self._sharpen_job is None:
+                self._sharpen_covers()
+        self.arranger.apply()           # the player's texts may need to be cut off somewhere else
+        self.root.after_idle(self._fit_columns, tuple(self.tree.cget("displaycolumns")))
+        for grid in (self.album_grid, self.artist_grid):
+            if grid.winfo_ismapped():
+                grid._layout()
+        if self.view == STATS:
+            self._refresh_stats()
+
+    def _sharpen_covers(self):
+        more = self.covers.sharpen()
+        self._sharpen_job = self.root.after(50, self._sharpen_covers) if more else None
+
     # ------------------------------------------------------------ layouts
     def set_cover_size(self, size):
         if self.covers.set_large_size(size):
@@ -3913,6 +3966,7 @@ class MusicApp:
             "theme_accent": self._accent_before if self._theme_before else self.theme_accent.get(),
             "accent": self.accent_var.get(),
             "layout": self.layout_id,
+            **self.look,
             "cover_accent": self.cover_accent.get(),
             "watch_folders": self.watch_var.get(),
             "best_format": self.best_var.get(),
@@ -3962,6 +4016,8 @@ class MusicApp:
         self.layout_problems = layouts.load(self.layouts_dir)
         layout = data.get("layout")
         self.layout_id = layout if isinstance(layout, str) and layout in layouts.LAYOUTS else layouts.DEFAULT
+        self.fonts.use(self.look["font"], self.look["text_size"])
+        ttk.Style().configure("Songs.Treeview", rowheight=self._row_height())
         self.arranger.use(layouts.LAYOUTS[self.layout_id])
         theme, accent = data.get("theme"), data.get("accent")
         self.theme_problems = mythemes.load(self.themes_dir)

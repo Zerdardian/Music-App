@@ -11,9 +11,9 @@ import tkinter.font as tkfont
 from tkinter import ttk
 
 from ..core.listens import PERIODS, fmt_duration, summarize
+from . import fonts
 
 TOP_ROWS = 8
-ROW_H = 42
 
 
 def _plural(n, word):
@@ -33,10 +33,9 @@ class StatsPanel(tk.Frame):
         self.app = app
         self.bg, self.panel, self.fg, self.muted, self.accent, self.track_bg = colors
         self.hover = "#5ee08f"          # a lighter accent for the bar under the mouse
-        self.font = tkfont.Font(family="Segoe UI", size=10)
-        self.font_bold = tkfont.Font(family="Segoe UI", size=10, weight="bold")
-        self.font_small = tkfont.Font(family="Segoe UI", size=9)
-        self.font_tiny = tkfont.Font(family="Segoe UI", size=8)
+        self.font, self.font_bold, self.font_small, self.font_tiny = (
+            tkfont.nametofont(name, self) for name in (fonts.LIST, fonts.LIST_BOLD, fonts.SMALL, fonts.TINY))
+        self._row_h = 42                # of the top lists: depends on the font and the covers
         self.data = None
 
         # Scrollable page.
@@ -75,7 +74,7 @@ class StatsPanel(tk.Frame):
             tiles.columnconfigure(i, weight=2 if i == 0 else 1, uniform="tiles" if i else None)
             tk.Label(tile, text=title, bg=panel, fg=muted, font=self.font_small).pack(anchor="w")
             value = tk.Label(tile, text="–", bg=panel, fg=fg,
-                             font=("Segoe UI", 20 if i == 0 else 16, "bold"))
+                             font=fonts.LARGE_NUMBER if i == 0 else fonts.NUMBER)
             value.pack(anchor="w")
             self.tiles[key] = value
 
@@ -102,7 +101,7 @@ class StatsPanel(tk.Frame):
             card.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 8, 0))
             tops.columnconfigure(i, weight=1, uniform="tops")
             tk.Label(card, text=title, bg=panel, fg=muted, font=self.font_small).pack(anchor="w", padx=4)
-            c = tk.Canvas(card, bg=panel, height=TOP_ROWS * ROW_H, highlightthickness=0, borderwidth=0)
+            c = tk.Canvas(card, bg=panel, height=TOP_ROWS * self._row_h, highlightthickness=0, borderwidth=0)
             c.pack(fill="x", pady=(6, 0))
             c.bind("<Configure>", lambda e, k=key: self._draw_list(k))
             c.bind("<Motion>", lambda e, k=key: self._on_list_motion(k, e))
@@ -161,7 +160,8 @@ class StatsPanel(tk.Frame):
         w, h = max(c.winfo_width(), 200), int(c.cget("height"))
         buckets = self.data["buckets"]
         top = max((b[2] for b in buckets), default=0)
-        left, right, base, roof = 44, 6, h - 22, 22
+        # (fmt_duration() is at most this wide, on the left)
+        left, right, base, roof = max(44, self.font_tiny.measure("00 min") + 12), 6, h - 22, 22
         if not top:
             c.create_line(left, base, w - right, base, fill=self.track_bg)
             c.create_text((left + w) / 2, (roof + base) / 2, text="Nothing played in this period yet",
@@ -195,7 +195,8 @@ class StatsPanel(tk.Frame):
                                   self.hover if i == self._hover_index else self.accent)
             # Labels: every few bars, and always today/this month.
             if (n - 1 - i) % label_every == 0:
-                c.create_text(cx, base + 12, text=short, fill=self.muted, font=self.font_tiny)
+                edge = w - self.font_tiny.measure(short) / 2 - 2
+                c.create_text(min(cx, edge), base + 12, text=short, fill=self.muted, font=self.font_tiny)
         # The peak gets its value written on it (the rest: hover).
         if self._hover_index is None:
             secs = buckets[peak][2]
@@ -221,13 +222,15 @@ class StatsPanel(tk.Frame):
         short, long, secs, plays = buckets[i]
         lines = (long, _sub(secs, plays) if secs else "Nothing played")
         width = max(self.font_bold.measure(lines[0]), self.font_small.measure(lines[1])) + 20
+        first, second = self.font_bold.metrics("linespace"), self.font_small.metrics("linespace")
+        height = first + second + 8
         cx = left + slot * (i + 0.5)
         x0 = min(max(cx - width / 2, 2), c.winfo_width() - width - 2)
-        y1 = max(46, base - secs * scale - 8)
-        y0 = y1 - 40
+        y1 = max(height + 6, base - secs * scale - 8)
+        y0 = y1 - height
         c.create_rectangle(x0, y0, x0 + width, y1, fill=self.bg, outline=self.track_bg)
-        c.create_text(x0 + 10, y0 + 12, text=lines[0], anchor="w", fill=self.fg, font=self.font_bold)
-        c.create_text(x0 + 10, y0 + 28, text=lines[1], anchor="w", fill=self.muted, font=self.font_small)
+        c.create_text(x0 + 10, y0 + 4 + first / 2, text=lines[0], anchor="w", fill=self.fg, font=self.font_bold)
+        c.create_text(x0 + 10, y0 + 4 + first + second / 2, text=lines[1], anchor="w", fill=self.muted, font=self.font_small)
 
     def _on_chart_motion(self, event):
         hit = next((i for x0, x1, i in self._bar_slots if x0 <= event.x < x1), None)
@@ -264,13 +267,6 @@ class StatsPanel(tk.Frame):
             cover = app.track_album.get(item)
         return app.covers.thumb(cover) if cover is not None else app.covers.placeholder_thumb
 
-    def _fit(self, text, font, width):
-        if font.measure(text) <= width:
-            return text
-        while text and font.measure(text + "…") > width:
-            text = text[:-1]
-        return text.rstrip() + "…"
-
     def _draw_list(self, key):
         entry = self.lists[key]
         c = entry["canvas"]
@@ -278,35 +274,42 @@ class StatsPanel(tk.Frame):
         entry["images"] = []
         rows = self._rows(key)
         w = max(c.winfo_width(), 150)
+        first, second = self.font.metrics("linespace"), self.font_small.metrics("linespace")
+        cover = self.app.covers.thumb_size
+        row_h = self._row_h = max(first + second + 10, cover + 12)
+        if int(c.cget("height")) != TOP_ROWS * row_h:
+            c.configure(height=TOP_ROWS * row_h)
+        text_y = max(2, (row_h - 6 - first - second) // 2)
         if not rows:
             c.create_text(8, 16, text="Nothing yet", anchor="w", fill=self.muted, font=self.font_small)
             return
         best = rows[0][1] or 1
         for i, (item, secs, plays) in enumerate(rows):
-            y = i * ROW_H
+            y = i * row_h
             if entry["hover"] == i:
-                c.create_rectangle(0, y, w, y + ROW_H - 2, fill=self.track_bg, outline="")
-            c.create_text(14, y + ROW_H / 2 - 1, text=str(i + 1), fill=self.muted, font=self.font_small)
+                c.create_rectangle(0, y, w, y + row_h - 2, fill=self.track_bg, outline="")
+            c.create_text(14, y + row_h / 2 - 1, text=str(i + 1), fill=self.muted, font=self.font_small)
             image = self._row_image(key, item)
             entry["images"].append(image)
-            c.create_image(28, y + ROW_H / 2 - 1, image=image, anchor="w")
-            x = 28 + 24 + 10
+            c.create_image(28, y + row_h / 2 - 1, image=image, anchor="w")
+            x = 28 + cover + 10
             name, by = self._row_text(key, item)
             room = w - x - 8
-            c.create_text(x, y + 11, text=self._fit(name, self.font, room), anchor="w",
+            c.create_text(x, y + text_y + first / 2, text=fonts.short(name, self.font, room), anchor="w",
                           fill=self.fg, font=self.font)
             sub = _sub(secs, plays) if by is None else f"{by} · {fmt_duration(secs)}"
-            c.create_text(x, y + 27, text=self._fit(sub, self.font_small, room), anchor="w",
+            c.create_text(x, y + text_y + first + second / 2, anchor="w",
+                          text=fonts.short(sub, self.font_small, room),
                           fill=self.muted, font=self.font_small)
             # A thin bar: how this compares with the first.
-            c.create_rectangle(x, y + ROW_H - 4, x + max(2, room * secs / best), y + ROW_H - 2,
+            c.create_rectangle(x, y + row_h - 4, x + max(2, room * secs / best), y + row_h - 2,
                                fill=self.accent, outline="")
         c.configure(cursor="hand2")
 
     def _row_at(self, key, event):
         if event is None:
             return None
-        i = int(event.y // ROW_H)
+        i = int(event.y // self._row_h)
         return i if 0 <= i < len(self._rows(key)) else None
 
     def _on_list_motion(self, key, event):

@@ -5,6 +5,7 @@ from tkinter import font as tkfont
 from tkinter import ttk
 
 from ..core.layouts import STANDARD, cover_size, large_cover
+from .fonts import SMALL, SMALL_TITLE, short
 
 # Pictures from Windows' own icon font, "Segoe MDL2 Assets"
 SHUFFLE, REPEAT, REPEAT_ONE, SLEEP = "\ue8b1", "\ue8ee", "\ue8ed", "\ue708"
@@ -23,20 +24,16 @@ class ShortLabel(ttk.Label):
             options["text"] = self._fit(self.whole, options.get("font"))
         return super().configure(cnf, **options)
 
-    def make_room(self, room, font=""):
+    def make_room(self, room, font=None):
         self.room = room
-        self.configure(font=font, text=self.cget("text") if self.whole is None else self.whole)
+        self.configure(font=str(self.cget("font")) if font is None else font, text=self.cget("text") if self.whole is None else self.whole)
 
     def _fit(self, text, font=None):
         if self.room is None:
             return text
         font = tkfont.Font(font=font or str(self.cget("font")) or
                            ttk.Style().lookup(self.cget("style"), "font") or "TkDefaultFont")
-        if font.measure(text) <= self.room:
-            return text
-        while text and font.measure(text + "…") > self.room:
-            text = text[:-1]
-        return text.rstrip() + "…"
+        return short(text, font, self.room)
 
 
 class IconButton(ttk.Button):
@@ -96,7 +93,7 @@ class StatusCopy(ttk.Label):
     """Under the list of songs; only there while there's something to tell."""
 
     def __init__(self, parent):
-        super().__init__(parent, style="Muted.TLabel", padding=(18, 0, 16, 8))
+        super().__init__(parent, style="Muted.TLabel", font=SMALL, padding=(18, 0, 16, 8))
         self.on, self._text = False, ""
 
     def show(self, text=None, on=None):
@@ -208,7 +205,8 @@ class Arranger:
         else:
             wide = 610 if self.hidden("sidebar") else 610 + width
             high = 560 + max(0, size - (150 if layout["beside"] else STANDARD["cover_size"]))
-        root.minsize(max(700, wide), max(560, high))
+        larger = max(0, self.app.fonts.size - 10)       # (of the text: see Settings › Layout)
+        root.minsize(max(700, wide) + 25 * larger, max(560, high) + 8 * larger)
 
     def _place_top(self):
         """The row above the songs: from the right, then from the left. (What's packed last gives way first.)"""
@@ -274,7 +272,7 @@ class Arranger:
         room = None
         if under:
             room = layout["sidebar_width"] - 2 * edge - 6 - (size + gap if shown and not above else 0)
-        app.title_label.make_room(room and room - 30, ("Segoe UI Semibold", 11) if under else "")
+        app.title_label.make_room(room and room - 30, SMALL_TITLE if under else "")
         app.heart.configure(font=("Segoe UI Symbol", 12 if under else 16))
         app.sub_label.make_room(room)
         app.from_label.pack_forget()

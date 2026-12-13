@@ -11,20 +11,18 @@ Each item is a dict: key (passed to the callbacks), title, and either a
 
 import tkinter as tk
 from collections import OrderedDict
+from tkinter import font as tkfont
 from tkinter import ttk
 from concurrent.futures import ThreadPoolExecutor
 
 from PIL import Image, ImageDraw
 
+from .fonts import LIST, LIST_BOLD, SMALL, short
+
 COVER = 150            # cover size in pixels
-CELL_W = COVER + 28    # cell size including spacing and the text under the cover
-CELL_H = COVER + 62
+CELL_W = COVER + 28    # cell width including spacing (the height depends on the font)
 PAD = 16
 CACHE_SIZE = 300       # covers kept in memory (~27 MB)
-
-
-def _short(text, limit):
-    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
 
 
 class AlbumGrid(tk.Frame):
@@ -45,6 +43,7 @@ class AlbumGrid(tk.Frame):
 
         self.albums = []                 # list of dicts: key, title, artist, year, count
         self._cols = 1
+        self._cell_h = COVER + 62
         self._image_items = {}           # album index -> canvas image item
         self._photos = OrderedDict()     # album key -> PhotoImage (LRU cache)
         self._no_cover = set()           # album keys known to have no cover
@@ -131,25 +130,28 @@ class AlbumGrid(tk.Frame):
         self._image_items.clear()
         self._hover = None
         width = max(c.winfo_width(), CELL_W + PAD)
+        title_font, sub_font = (tkfont.nametofont(name, self) for name in (LIST_BOLD, SMALL))
+        title_h = title_font.metrics("linespace")
+        self._cell_h = COVER + 8 + title_h + 2 + sub_font.metrics("linespace") + 20
         self._cols = max(1, (width - PAD) // CELL_W)
         if not self.albums:
             c.create_text(width // 2, 80, text=self.empty_text, fill=self._muted,
-                          font=("Segoe UI", 11))
+                          font=LIST)
             c.configure(scrollregion=(0, 0, width, 160))
             return
         for i, album in enumerate(self.albums):
             x, y = self._cell_xy(i)
             photo = self._photos.get(self._cover_key(album), self._placeholder)
             self._image_items[i] = c.create_image(x, y, image=photo, anchor="nw")
-            c.create_text(x, y + COVER + 8, anchor="nw", text=_short(album["title"], 22),
-                          fill=self._fg, font=("Segoe UI", 10, "bold"))
+            c.create_text(x, y + COVER + 8, anchor="nw", text=short(album["title"], title_font, COVER + 10),
+                          fill=self._fg, font=LIST_BOLD)
             sub = album.get("subtitle")
             if sub is None:
                 sub = album["artist"] + (f" · {album['year']}" if album["year"] else "")
-            c.create_text(x, y + COVER + 28, anchor="nw", text=_short(sub, 26),
-                          fill=self._muted, font=("Segoe UI", 9))
+            c.create_text(x, y + COVER + 10 + title_h, anchor="nw",
+                          text=short(sub, sub_font, COVER + 10), fill=self._muted, font=SMALL)
         rows = (len(self.albums) + self._cols - 1) // self._cols
-        c.configure(scrollregion=(0, 0, width, PAD + rows * CELL_H))
+        c.configure(scrollregion=(0, 0, width, PAD + rows * self._cell_h))
         # Hover overlay: a green play button, moved onto whichever cover the mouse is over.
         r = 22
         c.create_oval(0, 0, 2 * r, 2 * r, fill=self._accent, outline="", tags=("hover",), state="hidden")
@@ -159,18 +161,18 @@ class AlbumGrid(tk.Frame):
 
     def _cell_xy(self, i):
         row, col = divmod(i, self._cols)
-        return PAD + col * CELL_W, PAD + row * CELL_H
+        return PAD + col * CELL_W, PAD + row * self._cell_h
 
     def _index_at(self, x, y):
         cx, cy = self.canvas.canvasx(x), self.canvas.canvasy(y)
-        col, row = int((cx - PAD) // CELL_W), int((cy - PAD) // CELL_H)
+        col, row = int((cx - PAD) // CELL_W), int((cy - PAD) // self._cell_h)
         if cx < PAD or cy < PAD or col >= self._cols:
             return None, False
         i = row * self._cols + col
         if i >= len(self.albums):
             return None, False
         x0, y0 = self._cell_xy(i)
-        if not (x0 <= cx <= x0 + COVER and y0 <= cy <= y0 + COVER + 46):
+        if not (x0 <= cx <= x0 + COVER and y0 <= cy <= y0 + self._cell_h - 16):
             return None, False  # in the gap between albums
         # Is the pointer on the play button (bottom-right corner of the cover)?
         on_play = (x0 + COVER - 56 <= cx <= x0 + COVER - 8 and y0 + COVER - 56 <= cy <= y0 + COVER - 8)
@@ -180,8 +182,8 @@ class AlbumGrid(tk.Frame):
     def _visible_range(self):
         top = self.canvas.canvasy(0)
         bottom = top + self.canvas.winfo_height()
-        first_row = max(0, int((top - PAD) // CELL_H))
-        last_row = int((bottom - PAD) // CELL_H) + 1   # plus one row of look-ahead
+        first_row = max(0, int((top - PAD) // self._cell_h))
+        last_row = int((bottom - PAD) // self._cell_h) + 1   # plus one row of look-ahead
         return first_row * self._cols, min(len(self.albums), (last_row + 1) * self._cols)
 
     def _load_visible(self):

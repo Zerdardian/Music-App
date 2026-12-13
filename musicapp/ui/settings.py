@@ -18,6 +18,7 @@ from ..core.themes import ACCENTS, THEMES, palette
 from ..control import autostart, streamdeck
 from ..control.remote import DEFAULT_PORT
 from ..core.logs import errors_today
+from . import fonts
 from .closing import CHOICES, CLOSE, MINIMISE
 from .pluginquestion import PluginQuestion, short
 from .sidebar import ScrollingSide
@@ -358,9 +359,47 @@ class SettingsWindow:
         self.delete_layout_btn.pack(side="left")
         ttk.Button(row, text="Open layouts folder", command=app.open_layouts_folder).pack(side="right")
         self.layout_hint = self._hint(bottom, indent=False)
-        self.layout_hint.pack_configure(pady=(8, 6))
+        self.layout_hint.pack_configure(pady=(8, 0))
+
+        self._section(bottom, "TEXT AND ROWS")
+        row = ttk.Frame(bottom)
+        row.pack(fill="x")
+        self.look_combos = {}
+        for key, text, width, values in (
+                ("font", "Font", 21, app.fonts.families()), ("text_size", "Size", 4, list(fonts.SIZES)),
+                ("row_height", "Rows", 10, list(fonts.ROWS))):
+            ttk.Label(row, text=text).pack(side="left", padx=(0, 6))
+            combo = self.look_combos[key] = ttk.Combobox(row, state="readonly", width=width, values=values)
+            combo.pack(side="left", padx=(0, 14))
+            combo.bind("<<ComboboxSelected>>", lambda e, k=key: self._on_look(k))
+        self.look_btn = ttk.Button(row, text="Standard", command=self._standard_look)
+        self._hint(bottom, "For the player's window, in every layout. The covers in the list are as high as the rows.",
+                   indent=False).pack_configure(pady=(8, 6))
+        self._show_look()
         self.layout_list.pack(fill="both", expand=True)
         self.win.bind("<FocusIn>", self._look_for_layouts, add="+")
+
+    def _show_look(self):
+        look, standard = self.app.look, fonts.clean({})
+        names = {height: name for name, height in fonts.ROWS.items()}
+        self.look_combos["font"].set(look["font"])
+        self.look_combos["text_size"].set(look["text_size"])
+        self.look_combos["row_height"].set(names.get(look["row_height"], f"{look['row_height']} pixels"))
+        if look == standard:
+            self.look_btn.pack_forget()
+        else:
+            self.look_btn.pack(side="right")
+
+    def _on_look(self, key):
+        value = self.look_combos[key].get()
+        self.look_combos[key].selection_clear()
+        self.app.set_look(**{key: int(value) if key == "text_size" else fonts.ROWS[value] if key == "row_height"
+                             else value})
+        self._show_look()
+
+    def _standard_look(self):
+        self.app.set_look(**fonts.clean({}))
+        self._show_look()
 
     def _look_for_layouts(self, event=None):
         if self.page == "layout" and (event is None or event.widget is self.win):
