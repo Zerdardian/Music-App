@@ -1,8 +1,14 @@
 """Drag songs from the song table:
 - onto the sidebar: a playlist (add them), Up next (queue them) or "＋ New" / empty space
   (new playlist);
-- up or down inside a playlist or Up next, to change the order (a line shows where they go)."""
+- up or down inside a playlist or Up next, to change the order (a line shows where they go).
 
+Files and folders dragged from Explorer (FilesFromOutside) use the same label and places. Anywhere
+else in the window, they're added to the playlist that's open, or to All music."""
+
+import os
+import queue
+import threading
 import tkinter as tk
 
 DRAG_DISTANCE = 6   # pixels the mouse must move before a click becomes a drag
@@ -253,8 +259,31 @@ class SongDrag:
         elif kind == "new":
             self.app.new_playlist(songs)
 
+    # ------------------------------------------------------------ files from outside the player
+    def files_over(self, what, x_root, y_root):
+        """Files are dragged over the window: show where they'd go. `what` describes them."""
+        if self._ghost is None:
+            self._make_ghost(what)
+        target = self._target_at(x_root, y_root)
+        if target is None or target[0] == "reorder":
+            view = self.app.view
+            kind = {("queue",): "queue", ("favourites",): "favourite"}.get(view) if isinstance(view, tuple) else \
+                "playlist" if view in self.app.playlists else None
+            target = (kind or "library", view if kind == "playlist" else None, None, None)
+        self._set_target(target)
+        self._action.configure(fg=self.accent, text={
+            "playlist": f"Add to “{target[1]}”", "queue": "Add to Up next", "favourite": "Add to Favourites",
+            "new": "New playlist", "library": "Add to All music"}[target[0]])
+        self._ghost.geometry(f"+{x_root + 16}+{y_root + 14}")
+
+    def files_gone(self):
+        """They left the window, or were dropped. Returns the place they were over: (kind, playlist)."""
+        target = self._target
+        self.cancel()
+        return target and target[:2]
+
     # ------------------------------------------------------------ the label
-    def _make_ghost(self):
+    def _make_ghost(self, what=None):
         app = self.app
         ghost = self._ghost = tk.Toplevel(app.root, bg=self.hover)
         ghost.overrideredirect(True)
@@ -265,11 +294,71 @@ class SongDrag:
             pass
         box = tk.Frame(ghost, bg=self.panel)
         box.pack(padx=1, pady=1)
-        n = len(self._songs)
-        what = app.meta[self._songs[0]]["title"] if n == 1 else f"{n} songs"
+        if what is None:
+            n = len(self._songs)
+            what = app.meta[self._songs[0]]["title"] if n == 1 else f"{n} songs"
         if len(what) > 40:
             what = what[:39] + "…"
         tk.Label(box, text=f"♪  {what}", bg=self.panel, fg=self.fg,
                  font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=10, pady=(6, 0))
         self._action = tk.Label(box, text="", bg=self.panel, fg=self.muted, font=("Segoe UI", 9))
         self._action.pack(anchor="w", padx=10, pady=(0, 6))
+
+
+class FilesFromOutside:
+    """Looks at what Windows tells about files dragged onto the window (see control/filedrop.py)."""
+
+    def __init__(self, app, drop):
+        self.app = app
+        self.drop = drop
+        self._what = None              # what's dragged over the window now
+        self._found = queue.Queue()    # (kind, playlist, songs): folders that were looked through
+        self._look()
+
+    def _look(self):
+        try:
+            self._handle_events()
+        finally:
+            if not self.app._closed:
+                self.app.root.after(30 if self._what else 100, self._look)
+
+    def _handle_events(self):
+        app, over = self.app, None
+        while not self.drop.events.empty():
+            event = self.drop.events.get()
+            if event[0] == "enter":
+                self._what = self._describe(event[1])
+            elif event[0] == "over":
+                over = event[1:]       # (only the last one matters)
+            else:
+                if event[0] == "drop" and self._what and not app.root.grab_current():
+                    app.drag.files_over(self._what, *event[2:])
+                    self._dropped(event[1], *app.drag.files_gone())
+                elif app.drag.active and not app.drag.dragging:
+                    app.drag.files_gone()
+                self._what = over = None
+        if over and self._what and not app.root.grab_current():    # (not while a dialog is open)
+            app.drag.files_over(self._what, *over)
+        while not self._found.empty():
+            app.take_files(*self._found.get())
+
+    @staticmethod
+    def _describe(paths):
+        return os.path.basename(paths[0]) or paths[0] if len(paths) == 1 else f"{len(paths):,} items"
+
+    def _dropped(self, paths, kind, name):
+        app = self.app
+        folders = [p for p in paths if os.path.isdir(p)]
+        if kind == "library":
+            app.add_dropped(folders, [p for p in paths if p not in folders])
+            return
+        if kind == "new":
+            # Asked for first, so the name doesn't have to wait for a large folder.
+            kind, name = "playlist", app.new_playlist(
+                suggested=os.path.basename(folders[0]) if len(paths) == len(folders) == 1 else None)
+            if name is None:
+                return
+
+        def look_through():
+            self._found.put((kind, name, app.songs_in(paths)))
+        threading.Thread(target=look_through, daemon=True, name="dropped-files").start()

@@ -10,6 +10,10 @@ wasn't kept.
 
 ### Not released yet
 
+### 1.7.0 (2026-12-13)
+- Drag music files and folders from Explorer onto the player: onto a playlist, Favourites, Up next or
+  "+ New", or anywhere else to add them to All music (or to the playlist that's open).
+
 ### 1.6.1 (2026-12-13)
 - Up next shows a logo at songs that were requested, when a plugin takes requests. Point at it to
   see who requested the song.

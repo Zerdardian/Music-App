@@ -32,7 +32,7 @@ from .core.loudness import LoudnessStore
 from .core.recycle import to_recycle_bin
 from .core.artists import UNKNOWN as UNKNOWN_ARTIST, artist_keys, display_name, is_artist, split_names
 from .core.covers import THUMB_SIZE, CoverStore, album_key
-from .ui.dragdrop import SongDrag
+from .ui.dragdrop import FilesFromOutside, SongDrag
 from .ui.hover import CellHover
 from .core.logs import DayLog, ErrorStream
 from .core.library import Loader, MetaCache
@@ -42,6 +42,7 @@ from .core.player import (CROSSFADE_CHOICES, SOFT_CHOICES, SUPPORTED_EXTENSIONS,
 from .control.remote import RemoteServer, png_bytes
 from .control.instance import InstanceGuard
 from .control.tray import Tray
+from .control.filedrop import FileDrop
 from .control import streamdeck
 from .ui.duplicates import DuplicatesWindow
 from .ui.settings import SettingsWindow
@@ -454,6 +455,7 @@ class MusicApp:
         self._level_urgent = set()  # songs about to play, being measured
         self._level_pending = set()  # background measurements in progress
         self._level_todo = None     # iterator over songs still to measure (False: all done)
+        self._after_scan = []       # dropped files, to put in a playlist once they're loaded: (kind, name, songs)
         self._stat_width = COLUMNS["stat"][1]
         self._logos = {}            # id of a plugin's logo -> (PhotoImage, the logo)
         self._history_lists = {}    # Recently added / played, Most played: the list as it was when opened
@@ -484,6 +486,12 @@ class MusicApp:
         self._bind_keys()
         self.drag = SongDrag(self, (BG, PANEL, FG, MUTED, ACCENT, TRACK_BG))  # songs -> sidebar
         self._load_state()
+        self.file_drop = None
+        try:
+            self.file_drop = FileDrop(root.winfo_id(), self._can_drop)
+            FilesFromOutside(self, self.file_drop)
+        except OSError as exc:
+            print(f"Dragging from Explorer is off: {exc}", file=sys.stderr)
 
         # Plugins the user turned on (after everything else is ready).
         self.plugins.discover()
@@ -1474,10 +1482,10 @@ class MusicApp:
             self.show_view(list(self.playlists)[sel[0]])
 
     # ----------------------------------------------------------- playlists
-    def new_playlist(self, songs=None):
+    def new_playlist(self, songs=None, suggested=None):
         """Ask for a name and create a playlist (optionally with some songs)."""
         name = self._ask_unique_name("New playlist", "Name of the new playlist:",
-                                     f"Playlist {len(self.playlists) + 1}")
+                                     suggested or f"Playlist {len(self.playlists) + 1}")
         if name is None:
             return None
         self.playlists[name] = []
@@ -1745,10 +1753,63 @@ class MusicApp:
         )
         if paths:
             paths = [os.path.normpath(p) for p in paths]
-            if self.excluded & set(paths):      # added by hand: no longer "removed"
-                self.excluded.difference_update(paths)
-                self._save_excluded()
+            self._bring_back(paths)
             self.scan(iter(paths))
+
+    # Files and folders dropped on the window -------------------------------
+    @staticmethod
+    def _can_drop(path):
+        """(Called in the middle of Tk's work: don't touch the window here.)"""
+        return os.path.splitext(path)[1].lower() in SUPPORTED_EXTENSIONS or os.path.isdir(path)
+
+    @staticmethod
+    def songs_in(paths):
+        """The music files among dropped files and folders, in order. Reads folders: use a thread."""
+        songs = []
+        for path in paths:
+            songs += iter_audio_files(path) if os.path.isdir(path) else [path]
+        return [p for p in dict.fromkeys(map(os.path.normpath, songs)) if not is_mac_leftover(p)]
+
+    def add_dropped(self, folders, files):
+        """Dropped on All music: folders become music folders, like with Settings › Library › Add."""
+        for folder in folders:
+            if not any(is_inside(folder, f) for f in self.folders):
+                self.folders.append(folder)
+            self.scan(self._folder_songs(folder))
+        if files:
+            self._bring_back(files)
+            self.scan(iter(files))
+        self._save_state()
+        self._refresh_settings()
+
+    def take_files(self, kind, name, songs):
+        """Dropped on a playlist, Up next or Favourites: add them there, once they're in the library."""
+        self._bring_back(songs)
+        new = [p for p in songs if p not in self._known]
+        if not songs:
+            self._flash("There's no music in there")
+        elif new:
+            self._after_scan.append((kind, name, songs))
+            self.scan(iter(new))
+        else:
+            self._place_songs(kind, name, songs)
+
+    def _bring_back(self, paths):
+        """Songs added by hand are no longer "removed from the library"."""
+        if self.excluded & set(paths):
+            self.excluded.difference_update(paths)
+            self._save_excluded()
+
+    def _place_songs(self, kind, name, songs):
+        songs = [p for p in songs if p in self.meta]      # (files that can't be read stay out)
+        if not songs:
+            self._flash("These files can't be played")
+        elif kind == "queue":
+            self.add_to_queue(songs)
+        elif kind == "favourite":
+            self.add_favourites(songs)
+        elif name in self.playlists:
+            self.add_to_playlist(name, songs)
 
     def add_folder(self, parent=None):
         folder = filedialog.askdirectory(title="Add a music folder", parent=parent or self.root)
@@ -2152,6 +2213,9 @@ class MusicApp:
             self._refresh_grid()
         if self.player.current is None:
             self._update_now_playing()
+        waiting, self._after_scan = self._after_scan, []
+        for dropped in waiting:
+            self._place_songs(*dropped)
 
     def _try_resume(self):
         """Get last time's song ready at the same spot, once it has loaded."""
@@ -2401,6 +2465,7 @@ class MusicApp:
         self._artist_infos.clear()
         self.covers.clear()
         self.loader.cancel()
+        self._after_scan = []
         self._unloaded_saved = []
         self._resume = None
         self._rebuild_rows()
@@ -3821,6 +3886,8 @@ class MusicApp:
     def on_close(self):
         """Quit: save everything and close."""
         self.plugins.stop_all()
+        if self.file_drop is not None:
+            self.file_drop.close()
         self._closed = True
         self._save_state()
         if self.tray is not None:
