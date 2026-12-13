@@ -568,6 +568,7 @@ class MusicApp:
         self.plugins = PluginManager(self, PLUGINS_DIR, os.path.join(DATA_DIR, "plugins"),
                                      DayLog(os.path.join(DATA_DIR, "logs", "plugins")))
         self.plugins.on_change = self._refresh_plugin_nav
+        root.report_callback_exception = self.plugins.callback_failed
         self._build_styles()
         self._build_ui()
         self.status_label.copy = self.status_copy
@@ -813,6 +814,8 @@ class MusicApp:
 
         head = ttk.Frame(main, padding=(16, 16, 10, 0))
         head.pack(fill="x")
+        parts["head"] = head
+        self.arranger.blocks.build(main, self.side_scroll.page, self.side_scroll)
         parts["settings"] = ttk.Button(head, text="⚙", style="Gear.TButton", cursor="hand2", width=2,
                                        command=self.open_settings)
         parts["mini"] = ttk.Button(head, text="◲", style="Gear.TButton", cursor="hand2", width=2,
@@ -1039,7 +1042,7 @@ class MusicApp:
         def key(action):
             # Ignore player shortcuts while typing (search box, playlist names),
             # so Space types a space and the arrow keys move the cursor.
-            return lambda e: None if isinstance(e.widget, tk.Entry) else action()
+            return lambda e: None if isinstance(e.widget, (tk.Entry, tk.Text, tk.Spinbox)) else action()
 
         r.bind("<space>", key(self.play_pause))
         r.bind("<Right>", key(lambda: self.seek_relative(5)))
@@ -3548,6 +3551,9 @@ class MusicApp:
         else:
             self.plugin_head.pack_forget()
             box.pack_forget()
+        self.arranger.plugins_changed()
+        if self.layout_editor is not None:
+            self.layout_editor.plugins_changed()
         if self.settings_window is not None:
             self.settings_window.plugins_changed()
 

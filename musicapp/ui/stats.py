@@ -62,6 +62,8 @@ class StatsPanel(tk.Frame):
             self.period_labels[key] = label
         self.since_label = tk.Label(bar, text="", bg=bg, fg=muted, font=self.font_small)
         self.since_label.pack(side="right")
+        self._since = ""
+        bar.bind("<Configure>", lambda e: self._show_since())
 
         # Totals.
         tiles = tk.Frame(self.page, bg=bg)
@@ -120,6 +122,14 @@ class StatsPanel(tk.Frame):
         StatsPanel.period = period
         self.refresh()
 
+    def _show_since(self):
+        """As much of it as there's room for at the right of the periods."""
+        room = self.since_label.master.winfo_width() - sum(
+            label.winfo_reqwidth() + 6 for label in self.period_labels.values()) - 8
+        texts = (f"Counting since {self._since}", f"Since {self._since}") if self._since else ()
+        measure = tkfont.Font(font=self.font_small).measure
+        self.since_label.configure(text=next((text for text in texts if measure(text) <= room), ""))
+
     def refresh(self):
         app = self.app
         entries = app.listens_now()
@@ -131,9 +141,10 @@ class StatsPanel(tk.Frame):
             label.configure(bg=self.track_bg if on else self.panel, fg=self.accent if on else self.muted)
         if entries:
             first = datetime.datetime.fromtimestamp(entries[0][0])
-            self.since_label.configure(text=f"Counting since {first.day} {first.strftime('%b %Y')}")
+            self._since = f"{first.day} {first.strftime('%b %Y')}"
         else:
-            self.since_label.configure(text="")
+            self._since = ""
+        self._show_since()
         self.tiles["time"].configure(text=fmt_duration(d["seconds"]) if d["seconds"] else "0 min")
         self.tiles["plays"].configure(text=f"{d['plays']:,}")
         self.tiles["songs"].configure(text=f"{len(d['songs']):,}")

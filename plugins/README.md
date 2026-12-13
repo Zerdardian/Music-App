@@ -58,6 +58,8 @@ def deactivate(api):      # optional
 |---|---|
 | `api.add_sidebar_item(label, callback)` | Adds an item under **PLUGINS** in the sidebar. `callback()` runs on click. |
 | `api.add_song_menu_item(label, callback)` | Adds an item when you right-click songs. `callback(paths)` gets the selected songs. |
+| `api.add_block(id, title, build, place="side", height=120)` | A block in the main window itself, see [below](#blocks-in-the-main-window) (app 1.16.0 or newer). |
+| `api.fonts()` | The names of the main window's fonts, for blocks: `normal`, `bold`, `small`, `tiny` and `large` (app 1.16.0 or newer). |
 | `api.open_window(title, size="640x480")` | Opens a window in the app's colours, closed automatically when the plugin is turned off. |
 | `api.colors()` | The current theme's colours: `BG`, `PANEL`, `FG`, `MUTED`, `TRACK_BG`, `ACCENT`, … |
 | `api.flash(text)` / `api.notify(title, text)` | Shows a short message in the sidebar, or a Windows notification. |
@@ -81,12 +83,49 @@ def deactivate(api):      # optional
 | `api.data_dir` / `api.plugin_dir` | Where the plugin can keep files, and where its code is. |
 | `api.log(text)` | Writes a line to today's file in `data/logs/plugins/`. |
 
-Rules:
+## Blocks in the main window
+
+A block shows something all the time: song requests, downloads, a clock. The user decides if it's
+there and where, in **Settings › Layout › Edit layout**: below the playlists in the sidebar, below the
+list of songs, or in a column next to it. So adding a block doesn't show anything yet.
+
+```python
+import tkinter as tk
+
+def activate(api):
+    api.add_block("now", "Now playing", lambda block: build(api, block), place="below", height=80)
+
+def build(api, block):
+    text = tk.Label(block.frame, bg=block.bg, fg=api.colors()["FG"], font=api.fonts()["normal"], anchor="w")
+    text.pack(fill="x")
+    show = lambda song: text.configure(text=f"{song['artist']} – {song['title']}" if song else "Nothing")
+    show(api.current_song())
+    block.on("song_started", show)
+```
+
+- `id`: like a plugin's id, and different for each of your blocks. Layouts remember it, so don't change it.
+- `place` (`"sidebar"`, `"below"` or `"side"`) and `height` (60 to 400 pixels) are only how it starts.
+  The user can move it and change its size. Blocks in the column share the height.
+- `build(block)` runs each time the block appears: also when the user moves it, so make everything there.
+
+| In a block | Use |
+|---|---|
+| `block.frame` | Put your widgets in here. The title above it is made by the player. |
+| `block.place` | Where it is now, for example to show less in the sidebar. |
+| `block.bg` | The colour behind your widgets. |
+| `block.info(text)` | A short text at the right of the title, such as `"6 waiting"`. |
+| `block.on(event, callback)` / `block.after(ms, callback)` | Like `api.on` and `api.after`, but they stop when the block is gone. |
+| `block.open` | `False` when the block is gone: check it in `done` of `api.run_in_background`. |
+
+With ordinary `tk` widgets in colours from `api.colors()`, a block follows the theme by itself.
+
+## Rules
+
 - Only touch the window, `api.flash` and so on from the app's thread. In `work()`, just do
   the work, and update the window in `done`.
 - If a plugin raises an error, it's stopped and the error goes to today's file in `data/logs/plugins/`.
   The app keeps running.
-- When a plugin is turned off, its sidebar items, menu items, events and windows are removed
+- When a plugin is turned off, its sidebar items, menu items, blocks, events and windows are removed
   automatically.
 
 `example/` is a small working plugin that uses most of this, and a good place to start.

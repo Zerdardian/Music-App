@@ -33,8 +33,10 @@ from collections import Counter
 from . import __version__
 from .core import trust
 from .core.artists import split_names
+from .core.layouts import BLOCK_PLACES, BLOCK_SIZE
 from .core.recycle import to_recycle_bin
 from .core.themes import DEFAULT_THEME, accent_from_cover
+from .ui import fonts
 
 EVENTS = ("song_started", "library_changed", "app_closing")
 _ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
@@ -93,6 +95,8 @@ class PluginAPI:
         self._info = info
         self._items = []          # sidebar items: (label, callback)
         self._song_items = []     # song menu items: (label, callback)
+        self._blocks = {}         # in the main window: id -> {"title", "build", "place", "height"}
+        self._ready = False       # True when activate() is done: then the blocks can be made
         self._events = {e: [] for e in EVENTS}
         self._windows = []
         self._shared = {}         # what other plugins can read: name -> value
@@ -114,6 +118,25 @@ class PluginAPI:
     def add_song_menu_item(self, label, callback):
         """An item in the menu when you right-click songs; callback(paths)."""
         self._song_items.append((str(label), callback))
+
+    def add_block(self, block_id, title, build, place="side", height=120):
+        """A block for the main window, which the user can add in Settings › Layout › Edit layout.
+        build(block) puts the contents in block.frame (see ui/blocks.py). It's called each time the block
+        appears: place is only where it goes at first ("sidebar", "below" or "side"), the user can move it.
+        height isn't used at the side, where the blocks share the height."""
+        if not _ID.match(str(block_id)):
+            raise ValueError(f"not a good id for a block: {block_id!r}")
+        if place not in BLOCK_PLACES:
+            raise ValueError(f"place must be one of {', '.join(BLOCK_PLACES)}")
+        self._blocks[str(block_id)] = {"title": " ".join(str(title).split()), "build": build, "place": place,
+                                       "height": int(max(BLOCK_SIZE[0], min(BLOCK_SIZE[1], height)))}
+        if self._ready:
+            self._manager.changed()
+
+    def fonts(self):
+        """The fonts of the main window, for blocks: they follow what the user chose in Settings › Layout."""
+        return {"normal": fonts.LIST, "bold": fonts.LIST_BOLD, "small": fonts.SMALL, "tiny": fonts.TINY,
+                "large": fonts.LARGE_NUMBER}
 
     def open_window(self, title, size="640x480"):
         """A window in the app's colours. Closed when the plugin is turned off."""
@@ -492,6 +515,7 @@ class PluginManager:
             info.api = None
             self._cleanup(api)
             return False
+        api._ready = True
         self.log(f"[{pid}] started (version {info.version})")
         self.changed()
         return True
@@ -524,6 +548,7 @@ class PluginManager:
         api._windows.clear()
         api._items.clear()
         api._song_items.clear()
+        api._blocks.clear()
         api.mark_requested({})
         for callbacks in api._events.values():
             callbacks.clear()
@@ -576,6 +601,24 @@ class PluginManager:
         """[(plugin info, label, callback)] of the running plugins."""
         return [(info, label, cb) for info in self.plugins.values() if info.running
                 for label, cb in info.api._items]
+
+    def blocks(self):
+        """{"plugin/block": (plugin info, the block's details)} of the running plugins."""
+        return {f"{info.id}/{name}": (info, spec) for info in self.plugins.values()
+                if info.running and info.api._ready for name, spec in info.api._blocks.items()}
+
+    def callback_failed(self, kind, exc, trace):
+        """An error in something that was clicked, for example. The player goes on; if it's in a plugin, it
+        goes to that plugin's log."""
+        text = "".join(traceback.format_exception(kind, exc, trace))
+        files = [os.path.normcase(os.path.abspath(f.filename)) for f in traceback.extract_tb(trace)]
+        for info in self.plugins.values():
+            folder = os.path.normcase(os.path.abspath(info.folder)) + os.sep
+            if any(file.startswith(folder) for file in files):
+                self.log(f"[{info.id}] error:\n" + text)
+                return
+        if sys.stderr is not None:
+            print(text, file=sys.stderr)
 
     def song_menu_items(self):
         return [(info, label, cb) for info in self.plugins.values() if info.running

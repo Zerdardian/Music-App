@@ -66,22 +66,22 @@ class ScrollingSide(ttk.Frame):
         else:
             self.canvas.yview(what, amount, *([unit] if unit else []))
 
+    def wheel(self, event):
+        self.scroll(-event.delta / 120 * ROW * 3)
+        return "break"                  # (or the list under the mouse would also react)
+
+    def touchpad(self, event):          # sideways in the upper 16 bits, up and down in the lower
+        down = event.delta & 0xFFFF
+        self.scroll(-(down if down < 0x8000 else down - 0x10000))
+        return "break"
+
     def bind_wheel(self):
         """Call this when everything is in the page."""
-        def wheel(event):
-            self.scroll(-event.delta / 120 * ROW * 3)
-            return "break"              # (or the list under the mouse would also react)
-
-        def touchpad(event):            # sideways in the upper 16 bits, up and down in the lower
-            down = event.delta & 0xFFFF
-            self.scroll(-(down if down < 0x8000 else down - 0x10000))
-            return "break"
-
         widgets = [self.canvas, self.bar, self.page]
         for widget in widgets:
-            widget.bind("<MouseWheel>", wheel)
+            widget.bind("<MouseWheel>", self.wheel)
             try:
-                widget.bind("<TouchpadScroll>", touchpad)
+                widget.bind("<TouchpadScroll>", self.touchpad)
             except tk.TclError:
                 pass                    # Tk 8 doesn't have it
             if widget not in (self.canvas, self.bar):

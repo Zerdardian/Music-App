@@ -502,7 +502,26 @@ class SettingsWindow:
                     block(side_x + 4, body[0] + 6 + line * 8, side_x + wide - 5, body[0] + 8 + line * 8, "MUTED")
         taken = wide if sidebar or under else 0
         songs = (3 + taken, 129) if left else (3, 129 - taken)
-        for top in range(body[0] + 9, body[1] - 4, 9):
+        # The blocks from plugins: in the sidebar, in a column next to the songs, and below them
+        blocks = {place: [b for b in layout["blocks"] if b["place"] == place] for place in layouts.BLOCK_PLACES}
+        if sidebar and blocks["sidebar"] and side_end - body[0] > 40:
+            block(side_x + 3, side_end - 13, side_x + wide - 4, side_end - 3, "TRACK_BG")
+        songs_end = body[1]
+        if blocks["side"]:
+            column = max(20, layout["side_width"] * 31 // 240)
+            start = songs[1] - column if left else songs[0]
+            songs = (songs[0], start) if left else (start + column, songs[1])
+            share = (body[1] - body[0] - 10) // len(blocks["side"])
+            for number in range(len(blocks["side"])):
+                top = body[0] + 9 + number * share
+                block(start + 1, top, start + column - 3, top + share - 2, "TRACK_BG")
+        for item in reversed(blocks["below"]):
+            high = max(7, item["size"] * 10 // 100)
+            if songs_end - high < body[0] + 18:
+                break
+            songs_end -= high
+            block(songs[0] + 5, songs_end, songs[1] - 5, songs_end + high - 2, "TRACK_BG")
+        for top in range(body[0] + 9, songs_end - 4, 9):
             block(songs[0] + 5, top, songs[1] - 5, top + 5, "PANEL")
         right = layout["cover"] == "right" and not large
         if size:

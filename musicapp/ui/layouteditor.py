@@ -13,6 +13,20 @@ NAMES = {"sidebar": "Sidebar", "player": "Player", "cover": "Cover", "controls":
 LINE = 2                        # pixels around a block
 # (the same parts as in layouts.HIDEABLE -> the widget to put the ✕ on)
 CROSS = {"skip": "previous"}
+# Where a block from a plugin can go
+SPOTS = {"sidebar": "In the sidebar", "below": "Below the song list", "side": "Next to the song list"}
+
+
+class BlockMarks:
+    """What edit mode draws around a block from a plugin."""
+
+    def __init__(self, editor, key):
+        root, pal = editor.app.root, editor.app._palette
+        self.lines = [tk.Frame(root, bg=pal["ACCENT"]) for _ in range(4)]
+        self.cross = editor.make_cross(lambda: editor.remove_block(key))
+        self.grip = tk.Frame(root, bg=pal["ACCENT"], cursor="sb_v_double_arrow")      # its height
+        editor.make_grip(self.grip, ("size", key))
+        self.all = [*self.lines, self.cross, self.grip]
 
 
 class LayoutEditor:
@@ -21,6 +35,8 @@ class LayoutEditor:
         self.arranger = app.arranger
         self.before = dict(layouts.LAYOUTS[layout_id])
         self.layout = {**self.before, "hidden": list(self.before["hidden"])}
+        self.blocks = self.arranger.blocks
+        self.marks = {}             # "plugin/block" -> BlockMarks
         self._pressed = None        # (block, x, y) or (grip, start value, x, y)
         self._zone = None           # where a dragged block would go
         self._drawn = None
@@ -34,28 +50,29 @@ class LayoutEditor:
         text = ttk.Frame(bar, style="Side.TFrame")
         text.pack(side="left", fill="x", expand=True)
         ttk.Label(text, text="Edit layout", background=pal["PANEL"], font=("Segoe UI Semibold", 11)).pack(anchor="w")
-        ttk.Label(text, text="Drag a block to another place, drag the edge of the sidebar or the corner of the "
-                  "cover, or hide something with ✕.", style="Status.TLabel", wraplength=330,
+        ttk.Label(text, text="Drag a block to another place, drag the thick green edges and corners to change sizes, "
+                  "or hide something with ✕.", style="Status.TLabel", wraplength=330,
                   justify="left").pack(anchor="w")
-        self.chips = tk.Text(text, height=1, wrap="word", bg=pal["PANEL"], bd=0, highlightthickness=0,
+        self.chips = tk.Text(bar, width=1, height=1, wrap="word", bg=pal["PANEL"], bd=0, highlightthickness=0,
                              cursor="arrow", state="disabled", takefocus=0)
 
         self.frames = {block: [tk.Frame(root, bg=pal["ACCENT"]) for _ in range(4)] for block in NAMES}
         self.crosses = {}
         for part in layouts.HIDEABLE:
-            cross = self.crosses[part] = tk.Label(root, text="✕", bg=pal["ACCENT"], fg=pal["ON_ACCENT"], padx=3,
-                                                  pady=0, font=("Segoe UI", 7, "bold"), cursor="hand2")
-            cross.bind("<Button-1>", lambda e, p=part: self.hide(p))
+            self.crosses[part] = self.make_cross(lambda p=part: self.hide(p))
         self.grips = {"sidebar_width": tk.Frame(root, bg=pal["ACCENT"], cursor="sb_h_double_arrow"),
-                      "cover_size": tk.Frame(root, bg=pal["ACCENT"], cursor="sizing")}
+                      "cover_size": tk.Frame(root, bg=pal["ACCENT"], cursor="sizing"),
+                      "side_width": tk.Frame(root, bg=pal["ACCENT"], cursor="sb_h_double_arrow")}
         for key, grip in self.grips.items():
-            grip.bind("<Button-1>", lambda e, k=key: self._grab(k, e))
-            grip.bind("<B1-Motion>", self._resize)
-            grip.bind("<ButtonRelease-1>", lambda e: setattr(self, "_pressed", None))
+            self.make_grip(grip, key)
+        self.spots = {place: tk.Label(root, text=text, font=("Segoe UI", 10), wraplength=150, bg=pal["BG"],
+                                      fg=pal["ACCENT"], highlightthickness=2, highlightbackground=pal["ACCENT"])
+                      for place, text in SPOTS.items()}
         self.zone_mark = tk.Frame(root, bg=pal["ACCENT"])
         self.ghost = tk.Label(root, bg=pal["ACCENT"], fg=pal["ON_ACCENT"], font=("Segoe UI Semibold", 10), padx=10,
                               pady=5)
         self._mine = [bar, self.zone_mark, self.ghost, *self.crosses.values(), *self.grips.values(),
+                      *self.spots.values(),
                       *(f for four in self.frames.values() for f in four)]
 
         for event in ("<Button>", "<ButtonRelease>", "<Motion>", "<MouseWheel>", "<Button-3>", "<Enter>", "<Leave>"):
@@ -70,13 +87,26 @@ class LayoutEditor:
         self.show()
         self._follow()
 
+    def make_cross(self, command):
+        pal = self.app._palette
+        cross = tk.Label(self.app.root, text="✕", bg=pal["ACCENT"], fg=pal["ON_ACCENT"], padx=3, pady=0,
+                         font=("Segoe UI", 7, "bold"), cursor="hand2")
+        cross.bind("<Button-1>", lambda e: command())
+        return cross
+
+    def make_grip(self, grip, key):
+        grip.bind("<Button-1>", lambda e: self._grab(key, e))
+        grip.bind("<B1-Motion>", self._resize)
+        grip.bind("<ButtonRelease-1>", lambda e: setattr(self, "_pressed", None))
+
     def _tag(self, widget, on=True):
         """The window's own events off (or on again), except for what belongs to the edit mode."""
         for child in widget.winfo_children():
             if isinstance(child, tk.Toplevel) or child in self._mine:
                 continue
-            tags = [t for t in child.bindtags() if t != TAG]
-            child.bindtags([TAG, *tags] if on else tags)
+            tags = child.bindtags()
+            if (tags[0] == TAG) != on:
+                child.bindtags((TAG, *tags) if on else tags[1:])
             self._tag(child, on)
 
     # ------------------------------------------------------------ showing
@@ -84,6 +114,7 @@ class LayoutEditor:
         """The window as it is now."""
         self.arranger.use(self.layout)
         self._drawn = None
+        self._mark_blocks()
         self.beside_btn.pack_forget()
         if self.layout["player"] != "side":     # (there it depends on the size of the cover)
             self.beside_btn.configure(text="Buttons below the cover" if self.layout["beside"] else
@@ -98,14 +129,48 @@ class LayoutEditor:
             chip = ttk.Button(self.chips, text="＋ " + layouts.HIDEABLE[part], style="Side.TButton", takefocus=False,
                               command=lambda p=part: self.unhide(p))
             self.chips.window_create("end", window=chip, padx=2, pady=2)
+        there = self.blocks.available()
+        used = {block["block"] for block in self.layout["blocks"]}
+        more = [key for key in there if key not in used] if len(used) < layouts.MOST_BLOCKS else []
+        if more:
+            if hidden:
+                self.chips.insert("end", "\n")
+            self.chips.window_create("end", window=ttk.Label(self.chips, text="Blocks from plugins",
+                                                             style="Status.TLabel"), padx=2)
+        for key in more:
+            chip = ttk.Button(self.chips, text="＋ " + self.blocks.name(key), style="Side.TButton", takefocus=False,
+                              command=lambda k=key: self.bar.after_idle(self.add_block, k))
+            self.chips.window_create("end", window=chip, padx=2, pady=2)
         self.chips.configure(state="disabled")
-        if hidden:
-            self.chips.pack(anchor="w", fill="x", pady=(6, 0))
+        if hidden or more:
+            self.chips.pack(side="bottom", fill="x", pady=(6, 0), before=self.bar.pack_slaves()[0])
             self.chips.update_idletasks()
             self.chips.configure(height=1)
             self.chips.after_idle(self._fit_chips)
         else:
             self.chips.pack_forget()
+
+    def plugins_changed(self):
+        """One started or stopped meanwhile. (Not right away: that can be while it makes its block.)"""
+        self.bar.after_idle(lambda: self.bar.winfo_exists() and self.show())
+
+    def _mark_blocks(self):
+        """Lines, a cross and a grip for every block from a plugin that's shown."""
+        for key in [k for k in self.marks if k not in self.blocks.shown]:
+            for widget in self.marks.pop(key).all:
+                self._mine.remove(widget)
+                widget.destroy()
+        for key in self.blocks.shown:
+            if key not in self.marks:
+                self.marks[key] = BlockMarks(self, key)
+                self._mine += self.marks[key].all
+            self._tag_block(key)
+
+    def _tag_block(self, key):
+        holder = self.blocks.widget(key)
+        if holder.bindtags()[0] != TAG:
+            holder.bindtags((TAG, *holder.bindtags()))
+        self._tag(holder)
 
     def _fit_chips(self):
         """As high as the rows of buttons need."""
@@ -132,27 +197,64 @@ class LayoutEditor:
         view = self._box(self.app.side_scroll.canvas)
         if boxes["smart"] and view and not view[1] <= boxes["smart"][1] <= view[3] - 14:
             boxes["smart"] = None       # scrolled out of view
+        for key in self.marks:
+            if key not in self.blocks.shown:
+                continue                # (its plugin just stopped)
+            self._tag_block(key)        # the plugin may have put something new in it
+            box = self._box(self.blocks.widget(key))
+            if box and self.blocks.shown[key][0].place == "sidebar" and view:
+                box = (box[0], max(box[1], view[1]), box[2], min(box[3], view[3]))
+                box = box if box[3] - box[1] > 14 else None
+            boxes[key] = box
+        boxes["side"] = self._box(self.blocks.places["side"])
         if boxes != self._drawn:
             self._drawn = boxes
             self._draw(boxes)
         self.bar.after(60, self._follow)
 
+    @staticmethod
+    def _put(widget, x, y, width=None, height=None, **options):
+        widget.place(x=x, y=y, **({"width": width} if width else {}), **({"height": height} if height else {}),
+                     **options)
+        widget.lift()
+
+    def _put_lines(self, lines, box):
+        x0, y0, x1, y1 = box
+        self._put(lines[0], x0, y0, x1 - x0, LINE)
+        self._put(lines[1], x0, y1 - LINE, x1 - x0, LINE)
+        self._put(lines[2], x0, y0, LINE, y1 - y0)
+        self._put(lines[3], x1 - LINE, y0, LINE, y1 - y0)
+
+    def _draw_block(self, key, marks, box):
+        if box is None:
+            for widget in marks.all:
+                widget.place_forget()
+            return
+        self._put_lines(marks.lines, box)
+        self._put(marks.cross, box[2], box[1], anchor="ne")
+        place = next((b["place"] for b in self.layout["blocks"] if b["block"] == key), None)
+        if place in ("below", "sidebar"):       # (at the side they share the height)
+            self._put(marks.grip, (box[0] + box[2]) // 2 - 30, box[1] if place == "below" else box[3] - 5, 60, 5)
+        else:
+            marks.grip.place_forget()
+
     def _draw(self, boxes):
-        def put(widget, x, y, width=None, height=None, **options):
-            widget.place(x=x, y=y, **({"width": width} if width else {}), **({"height": height} if height else {}),
-                         **options)
-            widget.lift()
+        for key, marks in self.marks.items():
+            self._draw_block(key, marks, boxes.get(key))
+        column = boxes["side"]
+        if column is None:
+            self.grips["side_width"].place_forget()
+        else:
+            x = column[0] - 5 if self.layout["sidebar"] == "left" else column[2]
+            self._put(self.grips["side_width"], x, (column[1] + column[3]) // 2 - 30, 5, 60)
+        put = self._put
         for block, lines in self.frames.items():
             box = boxes[block]
             if box is None:
                 for line in lines:
                     line.place_forget()
                 continue
-            x0, y0, x1, y1 = box
-            put(lines[0], x0, y0, x1 - x0, LINE)
-            put(lines[1], x0, y1 - LINE, x1 - x0, LINE)
-            put(lines[2], x0, y0, LINE, y1 - y0)
-            put(lines[3], x1 - LINE, y0, LINE, y1 - y0)
+            self._put_lines(lines, box)
         for part, cross in self.crosses.items():
             box = boxes[CROSS.get(part, part)]
             if box is None:
@@ -193,9 +295,86 @@ class LayoutEditor:
         self.layout["hidden"] = [p for p in self.layout["hidden"] if p != part]
         self.bar.after_idle(self.show)
 
+    # ------------------------------------------------------------ blocks from plugins
+    def _put_block(self, key, place, index=None, size=None):
+        """In this place, as number index of the blocks there (None: the last one)."""
+        old = next((b for b in self.layout["blocks"] if b["block"] == key), None)
+        rest = [b for b in self.layout["blocks"] if b["block"] != key]
+        there = [b for b in rest if b["place"] == place and b["block"] in self.blocks.shown]
+        at = len(rest) if index is None or index >= len(there) else rest.index(there[index])
+        rest.insert(at, {"block": key, "place": place, "size": old["size"] if old else size})
+        if rest != self.layout["blocks"]:
+            self.layout["blocks"] = rest
+            self.show()
+            if place == "sidebar":
+                self.bar.after_idle(self._show_block, key)
+
+    def _show_block(self, key):
+        """Scroll the sidebar to it."""
+        if self.bar.winfo_exists() and key in self.blocks.shown:
+            side = self.app.side_scroll
+            side.update_idletasks()
+            box, view = self.blocks.widget(key), side.canvas
+            side.scroll(max(0, box.winfo_rooty() + box.winfo_height() + 12 - view.winfo_rooty() - view.winfo_height()))
+
+    def add_block(self, key):
+        there = self.blocks.available()
+        if self.bar.winfo_exists() and key in there:
+            place = there[key][1]["place"]
+            if place == "sidebar" and "sidebar" in self.layout["hidden"]:
+                place = "side"
+            self._put_block(key, place, size=there[key][1]["height"])
+
+    def remove_block(self, key):
+        self.layout["blocks"] = [b for b in self.layout["blocks"] if b["block"] != key]
+        self.bar.after_idle(self.show)
+
+    def _block_spots(self, key):
+        """{place: (the area to drop on, where to show its name, the boxes of the other blocks there)}."""
+        x0, _top, x1, y1 = self._box(self.arranger.parts["main"])
+        y0 = self._box(self.arranger.parts["head"])[3] + 8
+        x0, x1, y1 = x0 + 16, x1 - 16, y1 - 8
+        wide = min(self.layout["side_width"], (x1 - x0) // 3)
+        other = {place: [] for place in SPOTS}
+        for block in self.layout["blocks"]:
+            if block["block"] != key and block["block"] in self.blocks.shown:
+                other[block["place"]].append(self._box(self.blocks.widget(block["block"])))
+        left = self.layout["sidebar"] == "right"        # (the column is on the other side)
+        side = (x0, y0, x0 + wide, y1) if left else (x1 - wide, y0, x1, y1)
+        below = (side[2] + 8, y0, x1, y1) if left else (x0, y0, side[0] - 8, y1)
+        middle = min([(y0 + y1) // 2, *(box[1] - 10 for box in other["below"] if box)])
+        spots = {"side": ((side[0] - 16, 0, side[2] + 16, y1 + 8), side),
+                 "below": ((below[0], middle, below[2], y1 + 8), (below[0], max(middle, y1 - 110), below[2], y1))}
+        view = self._box(self.app.side_scroll.canvas)
+        if view is not None:
+            spots["sidebar"] = (view, (view[0] + 8, max(view[1], view[3] - 78), view[2] - 8, view[3] - 8))
+        return {place: (area, spot, other[place]) for place, (area, spot) in spots.items()}
+
+    def _drag_block(self, key, x, y):
+        pal = self.app._palette
+        self._zone = None
+        self.zone_mark.place_forget()
+        for place, ((x0, y0, x1, y1), spot, others) in self._block_spots(key).items():
+            here = x0 <= x < x1 and y0 <= y < y1
+            if not others:
+                self.spots[place].configure(bg=pal["ACCENT"] if here else pal["BG"],
+                                            fg=pal["ON_ACCENT"] if here else pal["ACCENT"])
+                self._put(self.spots[place], spot[0], spot[1], spot[2] - spot[0], spot[3] - spot[1])
+            if here:
+                index = sum(1 for box in others if box and y > (box[1] + box[3]) / 2)
+                self._zone = (place, index)
+                if others:              # a line between them
+                    box = others[min(index, len(others) - 1)]
+                    if box:
+                        self._put(self.zone_mark, box[0], box[1] - 6 if index < len(others) else box[3] - 2,
+                                  box[2] - box[0], 6)
+
     # ------------------------------------------------------------ sizes
     def _grab(self, key, event):
-        value = layouts.cover_size(self.layout) if key == "cover_size" else self.layout[key]
+        if isinstance(key, tuple):
+            value = next(b["size"] for b in self.layout["blocks"] if b["block"] == key[1])
+        else:
+            value = layouts.cover_size(self.layout) if key == "cover_size" else self.layout[key]
         self._pressed = (key, value, event.x_root, event.y_root)
 
     def _resize(self, event):
@@ -203,7 +382,12 @@ class LayoutEditor:
             return
         key, start, x, y = self._pressed
         more = event.x_root - x
-        if key == "sidebar_width":
+        if isinstance(key, tuple):              # the height of a block from a plugin
+            self._resize_block(key[1], start, event.y_root - y)
+            return
+        if key == "side_width":
+            change, limits = -more if self.layout["sidebar"] == "left" else more, layouts.SIDE_WIDTH
+        elif key == "sidebar_width":
             change, limits = more if self.layout["sidebar"] == "left" else -more, layouts.SIDEBAR_WIDTH
         else:
             more = more if self.layout["cover"] == "left" else -more
@@ -215,10 +399,25 @@ class LayoutEditor:
             self.layout[key] = value
             self.arranger.use(self.layout)
 
+    def _resize_block(self, key, start, down):
+        blocks = [dict(b) for b in self.layout["blocks"]]
+        block = next((b for b in blocks if b["block"] == key), None)
+        if block is None:
+            return
+        least, most = layouts.BLOCK_SIZE
+        size = max(least, min(most, start + (down if block["place"] == "sidebar" else -down)))
+        if size != block["size"]:
+            block["size"] = size
+            self.layout["blocks"] = blocks
+            self.arranger.use(self.layout)
+
     # ------------------------------------------------------------ dragging
     def _block_of(self, widget):
         parts = self.arranger.parts
+        ours = {self.blocks.widget(key): key for key in self.blocks.shown}
         while widget is not None and widget is not self.app.root:
+            if widget in ours:
+                return ours[widget]
             for block in ("cover", "controls", "sidebar", "player"):
                 if widget is parts[block]:
                     return block
@@ -266,9 +465,15 @@ class LayoutEditor:
             return "break"
         root = self.app.root
         x, y = event.x_root - root.winfo_rootx(), event.y_root - root.winfo_rooty()
-        self.ghost.configure(text=NAMES[block])
+        if block not in NAMES and block not in self.blocks.shown:       # its plugin just stopped
+            return self._drop()
+        self.ghost.configure(text=NAMES[block] if block in NAMES else self.blocks.name(block))
         self.ghost.place(x=max(0, min(x + 12, root.winfo_width() - self.ghost.winfo_reqwidth())),
                          y=max(0, min(y + 12, root.winfo_height() - self.ghost.winfo_reqheight())))
+        if block not in NAMES:
+            self._drag_block(block, x, y)
+            self.ghost.lift()
+            return "break"
         self._zone = None
         for place, ((x0, y0, x1, y1), mark) in self._places(block).items():
             if x0 <= x < x1 and y0 <= y < y1:
@@ -286,7 +491,12 @@ class LayoutEditor:
         self._pressed = self._zone = None
         self.ghost.place_forget()
         self.zone_mark.place_forget()
-        if pressed and zone and self.layout[pressed[0]] != zone:
+        for spot in self.spots.values():
+            spot.place_forget()
+        if pressed and pressed[0] not in NAMES:
+            if zone and pressed[0] in self.blocks.shown:
+                self._put_block(pressed[0], *zone)
+        elif pressed and zone and self.layout[pressed[0]] != zone:
             before = self.layout[pressed[0]]
             self.layout[pressed[0]] = zone
             if pressed[0] == "player" and "side" in (zone, before):
@@ -296,7 +506,7 @@ class LayoutEditor:
 
     # ------------------------------------------------------------ done
     def standard(self):
-        self.layout = {**layouts.STANDARD, "hidden": [], "name": self.before["name"]}
+        self.layout = {**layouts.STANDARD, "hidden": [], "blocks": [], "name": self.before["name"]}
         if "file" in self.before:
             self.layout["file"] = self.before["file"]
         self.show()

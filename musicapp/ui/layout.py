@@ -5,6 +5,7 @@ from tkinter import font as tkfont
 from tkinter import ttk
 
 from ..core.layouts import STANDARD, cover_size, large_cover
+from .blocks import BlockHost
 from .fonts import SMALL, SMALL_TITLE, short
 
 # Pictures from Windows' own icon font, "Segoe MDL2 Assets"
@@ -114,6 +115,7 @@ class Arranger:
         self.app = app
         self.parts = {}
         self.layout = dict(STANDARD)
+        self.blocks = BlockHost(app)        # from plugins
         self.peeking = set()        # hidden parts that are shown for now
         self._jobs = {}
 
@@ -198,6 +200,7 @@ class Arranger:
             p["smart"].pack(fill="x", padx=8, before=p["playlists_head"])
         self._place_top()
         self._place_player()
+        more_wide, more_high = self.blocks.apply(layout, p["head"])
 
         size = 0 if self.hidden("cover") else cover_size(layout)
         if under:
@@ -206,7 +209,14 @@ class Arranger:
             wide = 610 if self.hidden("sidebar") else 610 + width
             high = 560 + max(0, size - (150 if layout["beside"] else STANDARD["cover_size"]))
         larger = max(0, self.app.fonts.size - 10)       # (of the text: see Settings › Layout)
-        root.minsize(max(700, wide) + 25 * larger, max(560, high) + 8 * larger)
+        wide, high = max(700, wide) + 25 * larger, max(560, high) + 8 * larger
+        # (with many blocks: not larger than the screen)
+        root.minsize(max(wide, min(wide + more_wide, root.winfo_screenwidth() - 40)),
+                     max(high, min(high + more_high, root.winfo_screenheight() - 120)))
+
+    def plugins_changed(self):
+        if self.blocks.differs(self.layout):
+            self.apply()
 
     def _place_top(self):
         """The row above the songs: from the right, then from the left. (What's packed last gives way first.)"""
