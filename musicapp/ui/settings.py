@@ -17,6 +17,7 @@ from ..core.themes import ACCENTS, THEMES
 from ..control import streamdeck
 from ..control.remote import DEFAULT_PORT
 from ..core.logs import errors_today
+from .closing import CHOICES, CLOSE, MINIMISE
 from ..core.history import HEARD_SECONDS, PLAY_SECONDS
 from ..core.player import CROSSFADE_CHOICES, SOFT_CHOICES, output_devices
 
@@ -236,8 +237,19 @@ class SettingsWindow:
 
     def _build_window(self, page, panel, fg, track_bg):
         app = self.app
-        self._section(page, "SYSTEM TRAY", first=True)
-        ttk.Checkbutton(page, text="Keep playing in the system tray when you close the window",
+        self._section(page, "CLOSING AND MINIMISING", first=True)
+        self.button_combos = {}
+        for button, label in ((CLOSE, "When I press ✕"), (MINIMISE, "When I minimise")):
+            row = ttk.Frame(page)
+            row.pack(fill="x", pady=(0, 6))
+            ttk.Label(row, text=label).pack(side="left")
+            combo = self.button_combos[button] = ttk.Combobox(row, state="readonly", width=30)
+            combo.pack(side="right")
+            combo.bind("<<ComboboxSelected>>", lambda e, b=button: self._on_button_choice(b))
+        self.buttons_hint = self._hint(page, indent=False)
+
+        self._section(page, "SYSTEM TRAY")
+        ttk.Checkbutton(page, text="Show the ♫ icon by the clock",
                         variable=app.tray_var, command=self._toggle_tray).pack(anchor="w")
         self.tray_hint = self._hint(page)
 
@@ -377,6 +389,11 @@ class SettingsWindow:
     def theme_changed(self):
         """Called by the app after it recoloured everything."""
         self._draw_appearance()
+
+    def _on_button_choice(self, button):
+        combo = self.button_combos[button]
+        self.app.set_button_choice(button, self.app.button_choices(button)[combo.current()])
+        combo.selection_clear()
 
     def _toggle_tray(self):
         self.app._toggle_tray()
@@ -746,11 +763,17 @@ class SettingsWindow:
             hint = "Off: the Stream Deck keys show “App closed”."
         self.remote_hint.configure(text=hint)
         if app.tray is not None:
-            tray = ("The ♫ icon by the clock shows what's playing. Click it to bring the window back; "
-                    "right-click it to play, pause, skip or quit.")
+            tray = ("It shows what's playing. Click it to bring the window back; right-click it to play, pause, "
+                    "skip or quit.")
+            hint = "Hidden in the tray? Click the ♫ icon by the clock, or just start the player again."
         else:
-            tray = "Off: closing the window stops the music."
+            tray = "Off: there are no notifications either."
+            hint = "Hiding in the tray is only possible with the icon below turned on."
         self.tray_hint.configure(text=tray)
+        self.buttons_hint.configure(text=hint)
+        for button, combo in self.button_combos.items():
+            combo.configure(values=[CHOICES[button][c] for c in app.button_choices(button)])
+            combo.set(CHOICES[button][app.button_choice(button)])
         self.notify_check.state(["!disabled"] if app.tray is not None else ["disabled"])
         self.crossfade_choice.set(self._fade_text(app.crossfade.get()))
         self.soft_choice.set(self._fade_text(app.player.soft))

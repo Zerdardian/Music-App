@@ -10,6 +10,12 @@ wasn't kept.
 
 ### Not released yet
 
+### 1.10.0 (2026-12-13)
+- Choose what the ✕ and minimise buttons do, in Settings › Window: hide in the tray, go to the
+  taskbar, quit, or ask each time. They ask until you choose "Don't ask again".
+- The icon by the clock has its own switch, separate from what ✕ does.
+- A maximised window is still maximised when it comes back from the tray.
+
 ### 1.9.2 (2026-12-13)
 - The plugins are below the playlists in the sidebar.
 

@@ -24,7 +24,7 @@ VERSION = 1
 
 SETTINGS_KEYS = ("volume", "shuffle", "repeat", "output_device", "autoplay",
                  "media_keys", "remote_control", "crossfade", "crossfade_albums", "soft_start_stop", "volume_levelling",
-                 "tray", "notifications", "theme", "accent", "cover_accent", "plugins",
+                 "tray", "close_button", "minimise_button", "notifications", "theme", "accent", "cover_accent", "plugins",
                  "watch_folders", "best_format", "check_updates", "backup")
 SESSION_KEYS = ("now_playing", "up_next", "view")
 

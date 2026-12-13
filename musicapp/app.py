@@ -34,6 +34,7 @@ from .core.recycle import to_recycle_bin
 from .core.artists import UNKNOWN as UNKNOWN_ARTIST, artist_keys, display_name, is_artist, split_names
 from .core.covers import THUMB_SIZE, CoverStore, album_key
 from .ui.dragdrop import FilesFromOutside, SongDrag
+from .ui.closing import ASK, CHOICES, CLOSE, MINIMISE, QUIT, TASKBAR, TRAY, ButtonQuestion
 from .ui.hover import CellHover
 from .ui.sidebar import ScrollingSide
 from .core.logs import DayLog, ErrorStream
@@ -311,6 +312,14 @@ class SeekBar(tk.Canvas):
         self.create_oval(x - 6, mid - 6, x + 6, mid + 6, fill=FG, outline="")
 
 
+def windows_key_down():
+    try:
+        import ctypes
+        return any(ctypes.windll.user32.GetAsyncKeyState(key) & 0x8000 for key in (0x5B, 0x5C))
+    except (AttributeError, OSError):
+        return False
+
+
 def ask_name(parent, title, prompt, initial=""):
     """Small dark dialog asking for a name. Returns the text, or None if cancelled."""
     win = tk.Toplevel(parent, bg=BG)
@@ -432,7 +441,12 @@ class MusicApp:
         self.crossfade = tk.IntVar(value=6)         # Settings: crossfade seconds (0 = off)
         self.crossfade_albums = tk.BooleanVar(value=False)  # also between songs of one album
         self.levelling = tk.BooleanVar(value=True)  # Settings: volume levelling
-        self.tray_var = tk.BooleanVar(value=True)   # Settings: closing the window keeps playing in the tray
+        self.tray_var = tk.BooleanVar(value=True)   # Settings: the icon by the clock
+        self.window_buttons = {CLOSE: ASK, MINIMISE: ASK}       # Settings: what ✕ and minimise do
+        self._question = None       # the open question about that
+        self._just_minimise = False     # the player minimises itself: no question
+        self._place = (0, 0, 1060, 740)     # of the window, when it was last visible
+        self._zoomed = False        # it was maximised then
         self.notify_var = tk.BooleanVar(value=True)  # Settings: notification when a song starts
         self.theme_var = tk.StringVar(value=DEFAULT_THEME)     # Settings › Appearance
         self.accent_var = tk.StringVar(value=DEFAULT_ACCENT)
@@ -508,6 +522,9 @@ class MusicApp:
         self.plugins.discover()
         self.plugins.start_enabled()
         root.protocol("WM_DELETE_WINDOW", self.close_window)
+        root.bind("<Configure>", self._window_moved, add="+")
+        root.bind("<Map>", self._window_back, add="+")
+        root.bind("<Unmap>", self._window_gone, add="+")
         # New windows (Settings, dialogs) get a title bar that matches the theme.
         root.bind_class("Toplevel", "<Map>", self._on_window_map, add="+")
         self._tick()
@@ -3635,6 +3652,7 @@ class MusicApp:
             "soft_start_stop": self.player.soft,
             "volume_levelling": self.levelling.get(),
             "tray": self.tray_var.get(),
+            **self.window_buttons,
             "notifications": self.notify_var.get(),
             "theme": self.theme_var.get(),
             "accent": self.accent_var.get(),
@@ -3672,6 +3690,11 @@ class MusicApp:
         self.player.soft = soft if soft in SOFT_CHOICES else 0.3
         self.levelling.set(bool(data.get("volume_levelling", True)))
         self.tray_var.set(bool(data.get("tray", True)))
+        # (Before version 1.10.0, ✕ stopped the player if the tray icon was turned off.)
+        old = {CLOSE: ASK if self.tray_var.get() else QUIT, MINIMISE: ASK}
+        for button, choices in CHOICES.items():
+            choice = data.get(button)
+            self.window_buttons[button] = choice if choice in choices else old[button]
         self.notify_var.set(bool(data.get("notifications", True)))
         theme, accent = data.get("theme"), data.get("accent")
         self.theme_var.set(theme if theme in THEMES else DEFAULT_THEME)
@@ -3981,27 +4004,89 @@ class MusicApp:
 
     # ------------------------------------------------------------ window & tray
     def close_window(self):
-        """The window's ✕: hide in the tray and keep playing (if that's on), else quit."""
-        if self.tray is not None and self.tray_var.get():
+        """The window's ✕."""
+        self._window_button(CLOSE)
+
+    def button_choices(self, button):
+        """What the ✕ or minimise button can do now: hiding in the tray needs the icon there."""
+        return [c for c in CHOICES[button] if c != TRAY or self.tray is not None]
+
+    def button_choice(self, button):
+        """What it does now."""
+        choice = self.window_buttons[button]
+        if self.tray is None and button == MINIMISE:
+            return TASKBAR              # the only possibility: nothing to ask
+        return choice if choice in self.button_choices(button) else ASK
+
+    def set_button_choice(self, button, choice):
+        self.window_buttons[button] = choice
+        self._save_state()
+        if self.settings_window is not None:
+            self.settings_window.refresh()
+
+    def _window_button(self, button):
+        choice = self.button_choice(button)
+        if choice != ASK:
+            self._do_window_button(choice)
+            return
+        if self._question is not None and self._question.open:
+            if self._question.button == button:
+                self._question.lift()
+                return
+            self._question.close()
+
+        def done(choice, remember):
+            if remember:
+                self.set_button_choice(button, choice)
+            self._told_about_tray = True        # the question already did
+            self._do_window_button(choice)
+        choices = [c for c in self.button_choices(button) if c != ASK]
+        self._question = ButtonQuestion(self, button, choices, self._place, done)
+
+    def _do_window_button(self, choice):
+        if choice == QUIT:
+            self.on_close()
+        elif choice == TASKBAR:
+            if self.root.state() != "iconic":
+                self._just_minimise = True
+                self.root.iconify()
+        else:
             self._save_state()
             self.root.withdraw()
-            if not self._told_about_tray:
+            if not self._told_about_tray and self.tray is not None:
                 self._told_about_tray = True
-                self.tray.notify("Still playing", "Music Player is in the system tray. "
-                                 "Right-click its icon to quit.")
-        else:
-            self.on_close()
+                self.tray.notify("Still playing" if self.player.is_playing else "Music Player is still open",
+                                 "It's in the system tray. Right-click its icon to quit.")
+
+    def _window_moved(self, event):
+        if event.widget is self.root and self.root.state() in ("normal", "zoomed"):
+            self._zoomed = self.root.state() == "zoomed"
+            self._place = (self.root.winfo_rootx(), self.root.winfo_rooty(), event.width, event.height)
+
+    def _window_back(self, event):
+        if event.widget is self.root and self._question is not None and self._question.open and \
+                self._question.button == MINIMISE:
+            self._question.close()
+
+    def _window_gone(self, event):
+        """Minimised, or hidden by the player itself."""
+        if event.widget is not self.root or self._closed or self.root.state() != "iconic":
+            return
+        if self._just_minimise:
+            self._just_minimise = False
+        elif not windows_key_down():    # (Win+D and Win+M minimise everything: just for a moment)
+            self.root.after_idle(self._window_button, MINIMISE)
 
     def show_window(self):
         self.root.deiconify()
-        self.root.state("normal")
+        self.root.state("zoomed" if self._zoomed else "normal")
         self.root.lift()
         self.root.attributes("-topmost", True)     # come to the front, then behave normally
         self.root.after(200, lambda: self.root.attributes("-topmost", False))
         self.root.focus_force()
 
     def _toggle_tray(self, save=True):
-        """Settings: tray icon on or off (it's on whenever 'keep playing in the tray' is)."""
+        """Settings: tray icon on or off."""
         if self.tray_var.get() and self.tray is None:
             tray = Tray(os.path.join(ASSETS_DIR, "icon.png"))
             if tray.start():
