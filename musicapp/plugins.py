@@ -13,6 +13,10 @@ A plugin only does things through `api` (a PluginAPI): sidebar items, song menu
 items, events, adding songs, a settings file, background work and so on. See
 plugins/README.md. Everything a plugin does is wrapped: an error in a plugin is
 shown in Settings and logged, and never takes the player down.
+
+That's not protection against bad plugins: a plugin is ordinary Python code that can do anything.
+So one that doesn't come with the player only runs after the user said yes to it, and to exactly
+the files it has now (see core/trust.py).
 """
 
 import importlib.util
@@ -27,6 +31,7 @@ import types
 from collections import Counter
 
 from . import __version__
+from .core import trust
 from .core.artists import split_names
 from .core.themes import DEFAULT_THEME, accent_from_cover
 
@@ -53,6 +58,10 @@ class PluginInfo:
         self.module = None
         self.api = None
         self.error = None         # why it isn't running (text), or None
+        self.fingerprint = None   # of its files, as they were when last looked at
+        self.standard = False     # it comes with the player, and nothing in it was changed
+        self.lookalike = False    # it has the id of one that does, but other files
+        self.changed = False      # its files aren't the ones the user said yes to anymore
 
     @property
     def running(self):
@@ -322,6 +331,11 @@ class PluginManager:
         self.day_log = day_log     # see core/logs.py
         self.plugins = {}          # id -> PluginInfo, in name order
         self.enabled = set()       # ids the user turned on (saved in the settings)
+        self.trusted = {}          # id -> fingerprint of the files the user said yes to (saved too)
+        self.refused = []          # names of plugins that were on, but weren't started without asking
+        # Python would run what's saved in a plugin's __pycache__ instead of the code itself, and
+        # fingerprints leave that out. So for plugins it's kept elsewhere.
+        sys.pycache_prefix = os.path.join(os.path.dirname(data_dir), "pycache")
         self._pending = []         # (api, callback, args) from background threads
         self._lock = threading.Lock()
         self.on_change = None      # called when sidebar items change
@@ -362,12 +376,32 @@ class PluginManager:
             if pid not in found and info.running:
                 self.stop(pid)
         self.plugins = dict(sorted(found.items(), key=lambda kv: kv[1].name.casefold()))
+        for info in self.plugins.values():
+            self.may_run(info)
         return list(self.plugins.values())
+
+    # ---------------------------------------------------------------- trust
+    def may_run(self, info):
+        """Look at its files: does it come with the player, or did the user say yes to it?"""
+        info.fingerprint = now = trust.fingerprint(info.folder)
+        standard, trusted = trust.standard().get(info.id), self.trusted.get(info.id)
+        info.standard = now is not None and now == standard
+        info.lookalike = standard is not None and not info.standard
+        info.changed = trusted is not None and now != trusted and not info.standard
+        return info.standard or (now is not None and now == trusted)
+
+    def trust(self, info):
+        """The user said yes to the files as they were when may_run() looked."""
+        if info.fingerprint is not None:
+            self.trusted[info.id] = info.fingerprint
 
     # ---------------------------------------------------------------- on / off
     def start_enabled(self):
         for pid in list(self.enabled):
             if pid in self.plugins and not self.start(pid):
+                info = self.plugins[pid]
+                if not (info.standard or info.fingerprint == self.trusted.get(pid)):
+                    self.refused.append(info.name)
                 self._turned_off(pid)
 
     def _turned_off(self, pid):
@@ -397,6 +431,11 @@ class PluginManager:
         if info.running:
             return True
         info.error = info.problem()
+        if not info.error and not self.may_run(info):
+            info.error = "Its files can't be read." if info.fingerprint is None else \
+                "Its files have changed. Turn it on again if you trust that." if info.changed else \
+                "Turned off, because it isn't from the player. Turn it on again if you trust it."
+            self.log(f"[{pid}] not started: the user didn't say yes to these files")
         if info.error:
             return False
         api = PluginAPI(self, info)

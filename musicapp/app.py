@@ -52,6 +52,7 @@ from .control import autostart, streamdeck
 from .ui.duplicates import DuplicatesWindow
 from .ui.settings import SettingsWindow
 from .core.storage import Storage
+from .ui.pluginquestion import short
 from .ui.tageditor import TagEditor
 from .ui.themeeditor import ThemeEditor
 from .core.tags import TagError, write_tags
@@ -538,6 +539,9 @@ class MusicApp:
         # Plugins the user turned on (after everything else is ready).
         self.plugins.discover()
         self.plugins.start_enabled()
+        if self.plugins.refused:
+            names = ", ".join(short(name, 30) for name in self.plugins.refused)
+            root.after(1500, lambda: self._flash(f"Not started: {names}. See Settings › Plugins", 15000))
         root.protocol("WM_DELETE_WINDOW", self.close_window)
         root.bind("<Configure>", self._window_moved, add="+")
         root.bind("<Map>", self._window_back, add="+")
@@ -3773,6 +3777,7 @@ class MusicApp:
             "check_updates": self.updates_var.get(),
             "backup": self.backups.settings(),
             "plugins": sorted(self.plugins.enabled),
+            "trusted_plugins": self.plugins.trusted,
             "now_playing": self._now_playing_state(),
         }
         self.storage.save(data)  # writes only the files that changed
@@ -3825,6 +3830,9 @@ class MusicApp:
         self.backup_var.set(self.backups.auto)
         enabled = data.get("plugins")
         self.plugins.enabled = {p for p in enabled if isinstance(p, str)} if isinstance(enabled, list) else set()
+        trusted = data.get("trusted_plugins")
+        self.plugins.trusted = {p: f for p, f in trusted.items() if isinstance(f, str)} \
+            if isinstance(trusted, dict) else {}
         self.apply_theme(save=False)
         self._toggle_tray(save=False)
         resume = data.get("now_playing")

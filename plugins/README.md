@@ -4,6 +4,10 @@ A plugin adds a feature to Music Player without changing the app itself. Each pl
 folder in this `plugins` folder. Turn plugins on and off in **Settings › Plugins**. New
 plugins start switched off.
 
+**A plugin can do anything you can do on your PC.** So the player asks you first when you turn on
+one that doesn't come with it, and asks again when one of its files has changed. The player can't
+check if a plugin is safe: only turn it on if you trust where you got it.
+
 ## What a plugin folder contains
 
 ```
@@ -32,6 +36,8 @@ plugins/
 - `min_app_version` and `requires` are optional. `requires` lists Python modules by their import
   name. If one is missing, Settings shows the `pip install` command for it, and the plugin
   can't be turned on until it's installed.
+- Don't save anything in the plugin's own folder: the player then sees it as changed, and asks the
+  user again at the next start. Use `api.load_settings` and `api.save_settings`.
 
 `plugin.py`:
 

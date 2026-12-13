@@ -10,10 +10,10 @@ BAR = "Side.Vertical.TScrollbar"
 
 
 class ScrollingSide(ttk.Frame):
-    """Put the contents in .page."""
+    """Put the contents in .page. (Settings uses it too, for the plugins.)"""
 
-    def __init__(self, parent, background):
-        super().__init__(parent, style="Side.TFrame")
+    def __init__(self, parent, background, style="Side.TFrame"):
+        super().__init__(parent, style=style)
         self.canvas = tk.Canvas(self, bg=background, highlightthickness=0, borderwidth=0, width=10, height=10,
                                 yscrollincrement=1)
         self.bar = ttk.Scrollbar(self, orient="vertical", style=BAR, command=self._bar_used)
@@ -21,12 +21,12 @@ class ScrollingSide(ttk.Frame):
         self.canvas.pack(side="left", fill="both", expand=True)
         # As high as its contents, but at least as high as what's visible: the (invisible) strip next
         # to the contents has that height.
-        holder = ttk.Frame(self.canvas, style="Side.TFrame")
+        holder = ttk.Frame(self.canvas, style=style)
         holder.columnconfigure(0, weight=1)
         holder.rowconfigure(0, weight=1)
-        self.page = ttk.Frame(holder, style="Side.TFrame")
+        self.page = ttk.Frame(holder, style=style)
         self.page.grid(row=0, column=0, sticky="nsew")
-        self._strip = ttk.Frame(holder, style="Side.TFrame", width=1)
+        self._strip = ttk.Frame(holder, style=style, width=1)
         self._strip.grid(row=0, column=1)
         self._item = self.canvas.create_window(0, 0, window=holder, anchor="nw")
         self._wanted = None             # (listbox, index) to bring into view

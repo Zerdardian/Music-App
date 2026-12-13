@@ -9,7 +9,12 @@ wasn't kept.
 
 ## Music Player
 
-### 1.15.0 (2026-12-13)
+### 1.15.1 (2026-12-13)
+- The player asks before a plugin from someone else runs for the first time, and tells what a plugin
+  can do. It asks again when the plugin's files have changed. - 1.15.1
+- Settings › Plugins shows if a plugin comes with the player or from someone else. It looks at the
+  files, so a plugin can't pretend with its name. - 1.15.1
+- The list in Settings › Plugins scrolls, so the last plugins can be reached too. - 1.15.1
 - Simple themes: make your own themes with your own colours in Settings › Appearance. A new theme
   starts as a copy of the one that's chosen, the whole player shows the colours while you pick them,
   and you're told when something becomes hard to read. A theme can have its own accent colour. - 1.15.0

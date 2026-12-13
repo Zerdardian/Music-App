@@ -18,6 +18,8 @@ from ..control import autostart, streamdeck
 from ..control.remote import DEFAULT_PORT
 from ..core.logs import errors_today
 from .closing import CHOICES, CLOSE, MINIMISE
+from .pluginquestion import PluginQuestion, short
+from .sidebar import ScrollingSide
 from ..core.history import HEARD_SECONDS, PLAY_SECONDS
 from ..core.player import CROSSFADE_CHOICES, SOFT_CHOICES, output_devices
 
@@ -430,14 +432,15 @@ class SettingsWindow:
     def _build_plugins(self, page, panel, fg, track_bg):
         self._hint(page, "Plugins add extra features. Put a plugin's folder in the plugins folder, "
                          "then turn it on here. Only turn on plugins you trust: they can do anything "
-                         "the app can.", indent=False)
+                         "you can do on this PC.", indent=False)
         buttons = ttk.Frame(page)
         buttons.pack(anchor="w", pady=(10, 0))
         ttk.Button(buttons, text="Open plugins folder", command=self.app.open_plugins_folder).pack(side="left")
         ttk.Button(buttons, text="Look for new plugins", command=self._rescan_plugins).pack(side="left", padx=8)
         self._section(page, "INSTALLED")
-        self.plugin_rows = ttk.Frame(page)
-        self.plugin_rows.pack(anchor="w", fill="x")
+        self.plugin_list = ScrollingSide(page, self.app._palette["BG"], "TFrame")
+        self.plugin_list.pack(fill="both", expand=True)
+        self.plugin_rows = self.plugin_list.page
         self._plugin_vars = {}
         self._fill_plugins()
 
@@ -460,23 +463,45 @@ class SettingsWindow:
             row.pack(anchor="w", fill="x", pady=(0, 10))
             var = tk.BooleanVar(value=info.running)
             self._plugin_vars[info.id] = var
-            title = info.name + (f"  {info.version}" if info.version else "")
+            title = short(info.name) + (f"  {short(info.version, 20)}" if info.version else "")
             ttk.Checkbutton(row, text=title, variable=var,
                             command=lambda i=info, v=var: self._toggle_plugin(i, v)).pack(anchor="w")
-            text = info.description + (f"  ·  by {info.author}" if info.author else "")
+            text = info.description
+            if info.author:
+                text += f"  ·  by {short(info.author)}" + ("" if info.standard else " (not checked)")
             if text.strip():
-                self._hint(row, text)
-            if info.running:
-                status, color = "On", pal["ACCENT"]
-            else:
-                problem = info.error or info.problem()
-                status, color = (problem, "#e5484d") if problem else ("Off", pal["MUTED"])
-            tk.Label(row, text=status, bg=pal["BG"], fg=color, font=("Segoe UI", 9), wraplength=480,
-                     justify="left").pack(anchor="w", padx=(22, 0))
+                self._hint(row, text).configure(wraplength=TEXT_WIDTH - 30)     # (the scroll bar)
+            line = ttk.Frame(row)
+            line.pack(anchor="w", padx=(22, 0))
+            origin = "Comes with the player" if info.standard else \
+                "From someone else, not the one that comes with the player" if info.lookalike else "From someone else"
+            for text, color in (("On" if info.running else "Off", pal["ACCENT"] if info.running else pal["MUTED"]),
+                                (f"  ·  {origin}", pal["MUTED"] if info.standard else pal["FG"])):
+                tk.Label(line, text=text, bg=pal["BG"], fg=color, font=("Segoe UI", 9), padx=0).pack(side="left")
+            problem = not info.running and (info.error or info.problem() or
+                                            (info.changed and "Its files have changed."))
+            if problem:
+                tk.Label(row, text=problem, bg=pal["BG"], fg="#e5484d", font=("Segoe UI", 9), wraplength=470,
+                         justify="left", padx=0).pack(anchor="w", padx=(22, 0))
+        self.plugin_list.bind_wheel()
 
     def _toggle_plugin(self, info, var):
+        app, on = self.app, var.get()
+        if on and not info.problem() and not app.plugins.may_run(info) and info.fingerprint is not None:
+            var.set(False)
+            files = info.fingerprint
+
+            def yes():
+                info.fingerprint = files        # what the question was about; start() looks again
+                app.plugins.trust(info)
+                self._switch_plugin(info, True)
+            self.plugin_question = PluginQuestion(app, self.win, info, yes)
+            return
+        self._switch_plugin(info, on)
+
+    def _switch_plugin(self, info, on):
         app = self.app
-        app.plugins.set_enabled(info.id, var.get())
+        app.plugins.set_enabled(info.id, on)
         app._save_state()
         self.win.after_idle(self._fill_plugins)    # not while its own tick box is still busy
 
