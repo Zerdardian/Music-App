@@ -10,11 +10,14 @@ import os
 from .jsonfile import write_json
 
 SIDEBAR_WIDTH = (170, 360)      # least and most
-COVER_SIZE = (56, 200)
+COVER_SIZE = (40, 320)
+LARGE = 100                     # under the sidebar: a cover larger than this is above the title, not next to it
 
 STANDARD = {"name": "Standard", "sidebar": "left", "sidebar_width": 210, "player": "bottom",
-            "cover": "left", "cover_size": 96, "controls": "center", "hidden": []}
-PLACES = {"sidebar": ("left", "right"), "player": ("bottom", "top"), "cover": ("left", "right"),
+            "beside": False, "cover": "left", "cover_size": 96, "controls": "center", "hidden": []}
+# player: "side" is under the sidebar, so the songs have the full height. beside: the line with the time
+# and the buttons are next to the cover, not below it (only when the player is at the top or bottom).
+PLACES = {"sidebar": ("left", "right"), "player": ("bottom", "top", "side"), "cover": ("left", "right"),
           "controls": ("left", "center", "right")}
 # What can be hidden. Not the list of songs, or there'd be no way to choose one. Not the player, its
 # title, the line with the time and the play button either: then it's no player anymore.
@@ -26,7 +29,28 @@ DEFAULT = "standard"
 PREFIX = "my:"
 LAYOUTS = {DEFAULT: STANDARD,
            "right": {**STANDARD, "name": "Sidebar right", "sidebar": "right"},
-           "top": {**STANDARD, "name": "Player on top", "player": "top"}}
+           "top": {**STANDARD, "name": "Player on top", "player": "top"},
+           "long": {**STANDARD, "name": "Long list", "player": "side", "sidebar_width": 220, "cover_size": 56},
+           "cover": {**STANDARD, "name": "Big cover", "beside": True, "cover_size": 164, "controls": "left"},
+           "both": {**STANDARD, "name": "List and cover", "player": "side", "sidebar_width": 240,
+                    "cover_size": 216}}
+
+
+def cover_limits(layout):
+    """The least and most the cover can be here."""
+    if layout["player"] == "side":
+        return COVER_SIZE[0], min(COVER_SIZE[1], layout["sidebar_width"] - 24)
+    return (110, 260) if layout["beside"] else (56, 200)
+
+
+def cover_size(layout):
+    least, most = cover_limits(layout)
+    return max(least, min(most, layout["cover_size"]))
+
+
+def large_cover(layout):
+    """Is the cover above the title?"""
+    return layout["player"] == "side" and cover_size(layout) > LARGE
 
 
 def clean(content):
@@ -39,6 +63,7 @@ def clean(content):
         value = content.get(key)
         if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value:
             layout[key] = int(max(least, min(most, value)))
+    layout["beside"] = content.get("beside") is True
     hidden = content.get("hidden")
     layout["hidden"] = [part for part in HIDEABLE if part in hidden] if isinstance(hidden, list) else []
     name = content.get("name")

@@ -248,7 +248,7 @@ class CoverStore:
             source = self._source.get(key)
         image = self._open(source) if source else None
         photo = ImageTk.PhotoImage(_square(image, self.large_size)) if image else self.placeholder_large
-        self._large_picture = _square(image, 200) if image else None
+        self._large_picture = _square(image, 320) if image else None
         self._large = (key, photo)
         return photo
 

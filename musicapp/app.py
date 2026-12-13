@@ -52,7 +52,8 @@ from .control import autostart, streamdeck
 from .ui.duplicates import DuplicatesWindow
 from .ui.settings import SettingsWindow
 from .core.storage import Storage
-from .ui.layout import Arranger, StatusCopy, StatusLabel
+from .ui.layout import (REPEAT, SHUFFLE, SLEEP, Arranger, IconButton, ShortLabel, StatusCopy, StatusLabel,
+                        TextButton)
 from .ui.layouteditor import LayoutEditor
 from .ui.pluginquestion import short
 from .ui.tageditor import TagEditor
@@ -709,9 +710,16 @@ class MusicApp:
         self.root.option_add("*TCombobox*Listbox.selectBackground", TRACK_BG)
         self.root.option_add("*TCombobox*Listbox.selectForeground", ACCENT)
         self.root.option_add("*TCombobox*Listbox.font", ("Segoe UI", 10))
+        for name, color in (("Icon", MUTED), ("IconOn", ACCENT)):       # shuffle, repeat, sleep in a small player
+            style.configure(f"{name}.TButton", background=BG, foreground=color, padding=(4, 4),
+                            font=("Segoe MDL2 Assets", 11))
+            style.map(f"{name}.TButton", background=[("active", PANEL)],
+                      foreground=[("active", FG if name == "Icon" else ACCENT)])
         style.configure("Play.TButton", background=ACCENT, foreground=ON_ACCENT,
                         font=("Segoe UI", 14, "bold"), padding=(16, 6))
         style.map("Play.TButton", background=[("active", ACCENT_ACTIVE)])
+        style.configure("Small.TButton", padding=(4, 6))                # in the player under the sidebar
+        style.configure("Small.Play.TButton", font=("Segoe UI", 12, "bold"), padding=(8, 5))
         style.configure("TCheckbutton", background=BG, foreground=FG)
         style.map("TCheckbutton", background=[("active", BG)])
         style.configure("Horizontal.TScale", background=MUTED, troughcolor=TRACK_BG,
@@ -770,7 +778,9 @@ class MusicApp:
 
         main = ttk.Frame(body)
         main.pack(side="left", fill="both", expand=True)
-        parts.update(player=bottom_area, body=body, main=main)
+        column = ttk.Frame(body)        # for the player under the sidebar
+        column.pack_propagate(False)
+        parts.update(player=bottom_area, body=body, main=main, column=column)
 
         head = ttk.Frame(main, padding=(16, 16, 10, 0))
         head.pack(fill="x")
@@ -924,29 +934,25 @@ class MusicApp:
 
     def _build_player_area(self, parent):
         # Now playing
-        info = ttk.Frame(parent, padding=(16, 6, 16, 0))
-        info.pack(fill="x")
-        self.cover_label = tk.Label(info, image=self.covers.placeholder_large, bg=BG, bd=0)
-        text = ttk.Frame(info)
-        self.arranger.parts.update(info=info, cover=self.cover_label, text=text)
+        self.cover_label = tk.Label(parent, image=self.covers.placeholder_large, bg=BG, bd=0)
+        text = ttk.Frame(parent)
         title_row = ttk.Frame(text)
         title_row.pack(anchor="w", fill="x")
-        self.title_label = ttk.Label(title_row, text="Nothing playing", style="Title.TLabel")
+        self.title_label = ShortLabel(title_row, text="Nothing playing", style="Title.TLabel")
         self.title_label.pack(side="left")
         # ♡ / ♥: the playing song in or out of Favourites (shown while a song is loaded).
         self.heart = tk.Label(title_row, text="♡", bg=BG, fg=MUTED, cursor="hand2",
                               font=("Segoe UI Symbol", 16))
         self.heart.bind("<Button-1>", lambda e: self.toggle_favourite(
             [self.player.current] if self.player.current else []))
-        self.sub_label = ttk.Label(text, text="Add music in Settings (⚙) to get started", style="Muted.TLabel")
+        self.sub_label = ShortLabel(text, text="Add music in Settings (⚙) to get started", style="Muted.TLabel")
         self.sub_label.pack(anchor="w")
         self.from_label = ttk.Label(text, text="", style="Muted.TLabel")
         self.from_label.pack(anchor="w")
 
         # Seek bar + times
         seek = ttk.Frame(parent, padding=(16, 8, 16, 0))
-        seek.pack(fill="x")
-        self.seekbar = SeekBar(seek, on_seek=self.seek_fraction)
+        self.seekbar = SeekBar(seek, on_seek=self.seek_fraction, width=100)
         self.seekbar.pack(fill="x")
         times = ttk.Frame(seek)
         times.pack(fill="x")
@@ -957,7 +963,6 @@ class MusicApp:
 
         # Controls
         controls = ttk.Frame(parent, padding=(16, 6, 16, 16))
-        controls.pack(fill="x")
         center = ttk.Frame(controls)
         previous = ttk.Button(center, text="⏮", width=3, command=self.previous)
         self.play_btn = ttk.Button(center, text="▶", width=3, style="Play.TButton",
@@ -968,17 +973,31 @@ class MusicApp:
 
         bottom = ttk.Frame(controls)
         shuffle = ttk.Checkbutton(bottom, text="Shuffle", variable=self.shuffle)
-        self.repeat_btn = ttk.Button(bottom, text="Repeat: off", command=self.cycle_repeat)
-        self.sleep_btn = ttk.Button(bottom, text="Sleep: off", command=self._sleep_menu)
+        self.repeat_btn = TextButton(bottom, text="Repeat: off", command=self.cycle_repeat)
+        self.sleep_btn = TextButton(bottom, text="Sleep: off", command=self._sleep_menu)
+        # The same as pictures, for layouts with a small player
+        shuffle_icon = IconButton(bottom, SHUFFLE, lambda: self.shuffle.set(not self.shuffle.get()))
+
+        def tell_shuffle(*_):
+            shuffle_icon.tell(f"Shuffle: {'on' if self.shuffle.get() else 'off'}", self.shuffle.get())
+        self.shuffle.trace_add("write", tell_shuffle)
+        tell_shuffle()
+        self.repeat_btn.icon = IconButton(bottom, REPEAT, self.cycle_repeat)
+        self.sleep_btn.icon = IconButton(bottom, SLEEP, self._sleep_menu)
+        self.repeat_btn.tell_icon()
+        self.sleep_btn.tell_icon()
 
         self.volume_var = tk.DoubleVar(value=self.player.volume * 100)
         volume = ttk.Frame(bottom)
-        ttk.Scale(volume, from_=0, to=100, variable=self.volume_var, length=140,
-                  command=lambda v: setattr(self.player, "volume", float(v) / 100)).pack(side="right")
+        scale = ttk.Scale(volume, from_=0, to=100, variable=self.volume_var, length=140,
+                          command=lambda v: setattr(self.player, "volume", float(v) / 100))
+        scale.pack(side="right")
         ttk.Label(volume, text="🔊", style="Muted.TLabel").pack(side="right", padx=(0, 6))
         self.arranger.parts.update(
             controls_row=controls, controls=center, previous=previous, play=self.play_btn, next=next_btn, stop=stop,
-            options=bottom, shuffle=shuffle, repeat=self.repeat_btn, sleep=self.sleep_btn, volume=volume)
+            options=bottom, shuffle_text=shuffle, shuffle_icon=shuffle_icon, repeat_text=self.repeat_btn,
+            repeat_icon=self.repeat_btn.icon, sleep_text=self.sleep_btn, sleep_icon=self.sleep_btn.icon,
+            volume=volume, volume_scale=scale, cover=self.cover_label, text=text, seek=seek)
 
     def _bind_keys(self):
         r = self.root
@@ -3297,7 +3316,7 @@ class MusicApp:
                          state=loaded, command=lambda: self.set_sleep("song"))
         menu.add_command(label=("✓  " if mode == "album" else "     ") + "End of this album",
                          state=loaded, command=lambda: self.set_sleep("album"))
-        btn = self.sleep_btn
+        btn = self.arranger.parts["sleep"]      # (the button itself, or its picture)
         menu.tk_popup(btn.winfo_rootx(), btn.winfo_rooty() + btn.winfo_height())
 
     def _sleep_step(self):

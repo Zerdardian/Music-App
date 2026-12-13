@@ -424,31 +424,52 @@ class SettingsWindow:
         def block(x0, y0, x1, y1, color):
             box.create_rectangle(x + x0, y + y0, x + x1, y + y1, fill=pal[color], outline="")
         block(1, 1, 131, 71, "BG")
-        top = layout["player"] == "top"
-        body, player = (24, 69) if top else (3, 48), (3, 22) if top else (50, 69)
-        wide = 0 if "sidebar" in hidden else max(18, layout["sidebar_width"] * 31 // 210)
+        under, beside = layout["player"] == "side", layout["beside"]
+        real = 0 if "cover" in hidden else layouts.cover_size(layout)
+        wide = max(18, layout["sidebar_width"] * 31 // 210)
         left = layout["sidebar"] == "left"
-        if wide:
-            x0 = 3 if left else 129 - wide
-            block(x0, body[0], x0 + wide, body[1], "PANEL")
+        large = layouts.large_cover(layout) and real > 0
+        # The player: where it is, and how large the cover in it
+        if under:
+            size = min(wide - 4, real * 31 // 210)
+            x0, x1 = (3, 3 + wide) if left else (129 - wide, 129)
+            body, player = (3, 69), (69 - (size + 18 if large else 24), 69)
+            side_end = player[0] - 1
+        else:
+            size = min(22, real * 13 // 96)
+            x0, x1 = 3, 129
+            high = size + 3 if beside and size else 21
+            body, player = ((5 + high, 69), (3, 3 + high)) if layout["player"] == "top" else \
+                ((3, 67 - high), (69 - high, 69))
+            side_end = body[1]
+        side_x = 3 if left else 129 - wide
+        sidebar = "sidebar" not in hidden
+        if sidebar:
+            block(side_x, body[0], side_x + wide, side_end, "PANEL")
             for line in range(3):
-                block(x0 + 4, body[0] + 6 + line * 8, x0 + wide - 5, body[0] + 8 + line * 8, "MUTED")
-        x0, x1 = (3 + wide, 129) if left else (3, 129 - wide)
-        for line in range(4):
-            block(x0 + 5, body[0] + 9 + line * 9, x1 - 5, body[0] + 14 + line * 9, "PANEL")
-        size = 0 if "cover" in hidden else max(7, min(17, layout["cover_size"] * 11 // 96))
-        x0 = 5 if layout["cover"] == "left" else 127 - size
+                if body[0] + 8 + line * 8 < side_end:
+                    block(side_x + 4, body[0] + 6 + line * 8, side_x + wide - 5, body[0] + 8 + line * 8, "MUTED")
+        taken = wide if sidebar or under else 0
+        songs = (3 + taken, 129) if left else (3, 129 - taken)
+        for top in range(body[0] + 9, body[1] - 4, 9):
+            block(songs[0] + 5, top, songs[1] - 5, top + 5, "PANEL")
+        right = layout["cover"] == "right" and not large
         if size:
-            block(x0, player[0] + 1, x0 + size, player[0] + 1 + size, "TRACK_BG")
-        x0 = 9 + size if layout["cover"] == "left" else 5
-        block(x0, player[0] + 3, x0 + 34, player[0] + 6, "FG")
-        middle = {"left": 22, "center": 66, "right": 110}[layout["controls"]]
-        if layout["controls"] != "center" and size and layout["controls"] == layout["cover"]:
-            middle += size if middle < 66 else -size
-        block(middle - 5, player[0] + 10, middle + 5, player[0] + 17, "ACCENT")
+            cover_x = x1 - 2 - size if right else x0 + 2
+            block(cover_x, player[0] + 1, cover_x + size, player[0] + 1 + size, "TRACK_BG")
+        near = 0 if large or not size else size + 3
+        text_x = x0 + 2 + (0 if right else near)
+        text_y = player[0] + (size + 3 if large else 3)
+        block(text_x, text_y, min(text_x + 34, x1 - 3 - (near if right else 0)), text_y + 2, "FG")
+        start, end = (text_x, x1 - 2 - (near if right else 0)) if beside and not under else (x0 + 2, x1 - 2)
+        middle = {"left": start + 12, "center": (x0 + x1) // 2, "right": end - 12}[layout["controls"]]
+        if beside and not under and layout["controls"] == "center":
+            middle = start + 12
+        low = player[1] - 9
+        block(middle - 5, low, middle + 5, low + 7, "ACCENT")
         if "skip" not in hidden:
-            block(middle - 12, player[0] + 11, middle - 7, player[0] + 16, "MUTED")
-            block(middle + 7, player[0] + 11, middle + 12, player[0] + 16, "MUTED")
+            block(middle - 12, low + 1, middle - 7, low + 6, "MUTED")
+            block(middle + 7, low + 1, middle + 12, low + 6, "MUTED")
 
     def _look_for_themes(self, event=None):
         if self.page == "appearance" and (event is None or event.widget is self.win):

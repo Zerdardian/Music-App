@@ -6,6 +6,7 @@ from tkinter import messagebox, ttk
 
 from ..core import layouts
 from ..core.mythemes import new_file
+from .layout import IconButton
 
 TAG = "EditLayout"              # goes before every widget's own events, and stops those
 NAMES = {"sidebar": "Sidebar", "player": "Player", "cover": "Cover", "controls": "Play buttons"}
@@ -29,11 +30,12 @@ class LayoutEditor:
         ttk.Button(bar, text="Done", style="Accent.TButton", command=self.done).pack(side="right")
         ttk.Button(bar, text="Cancel", command=self.cancel).pack(side="right", padx=8)
         ttk.Button(bar, text="Back to standard", command=self.standard).pack(side="right")
+        self.beside_btn = ttk.Button(bar, command=self._switch_beside)
         text = ttk.Frame(bar, style="Side.TFrame")
         text.pack(side="left", fill="x", expand=True)
         ttk.Label(text, text="Edit layout", background=pal["PANEL"], font=("Segoe UI Semibold", 11)).pack(anchor="w")
         ttk.Label(text, text="Drag a block to another place, drag the edge of the sidebar or the corner of the "
-                  "cover, or hide something with ✕.", style="Status.TLabel", wraplength=430,
+                  "cover, or hide something with ✕.", style="Status.TLabel", wraplength=330,
                   justify="left").pack(anchor="w")
         self.chips = tk.Text(text, height=1, wrap="word", bg=pal["PANEL"], bd=0, highlightthickness=0,
                              cursor="arrow", state="disabled", takefocus=0)
@@ -82,6 +84,11 @@ class LayoutEditor:
         """The window as it is now."""
         self.arranger.use(self.layout)
         self._drawn = None
+        self.beside_btn.pack_forget()
+        if self.layout["player"] != "side":     # (there it depends on the size of the cover)
+            self.beside_btn.configure(text="Buttons below the cover" if self.layout["beside"] else
+                                      "Buttons next to the cover")
+            self.beside_btn.pack(side="right", padx=8)
         hidden = self.layout["hidden"]
         self.chips.configure(state="normal")
         self.chips.delete("1.0", "end")
@@ -151,7 +158,9 @@ class LayoutEditor:
             if box is None:
                 cross.place_forget()
             else:
-                put(cross, box[2], max(0, box[1]), anchor="ne")
+                # (on a small picture it would hide the picture: above it, there)
+                up = 9 if isinstance(self.arranger.parts.get(CROSS.get(part, part)), IconButton) else 0
+                put(cross, box[2], max(0, box[1] - up), anchor="ne")
         side, cover = boxes["sidebar"], boxes["cover"]
         if side is None:
             self.grips["sidebar_width"].place_forget()
@@ -163,6 +172,16 @@ class LayoutEditor:
         else:
             x = cover[2] - 12 if self.layout["cover"] == "left" else cover[0]
             put(self.grips["cover_size"], x, cover[3] - 12, 12, 12)
+
+    def _usual_cover(self):
+        """A size that suits where the player is now."""
+        kind = "long" if self.layout["player"] == "side" else "cover" if self.layout["beside"] else layouts.DEFAULT
+        self.layout["cover_size"] = layouts.LAYOUTS[kind]["cover_size"]
+
+    def _switch_beside(self):
+        self.layout["beside"] = not self.layout["beside"]
+        self._usual_cover()
+        self.show()
 
     # ------------------------------------------------------------ hiding
     def hide(self, part):
@@ -176,7 +195,8 @@ class LayoutEditor:
 
     # ------------------------------------------------------------ sizes
     def _grab(self, key, event):
-        self._pressed = (key, self.layout[key], event.x_root, event.y_root)
+        value = layouts.cover_size(self.layout) if key == "cover_size" else self.layout[key]
+        self._pressed = (key, value, event.x_root, event.y_root)
 
     def _resize(self, event):
         if self._pressed is None:
@@ -189,7 +209,7 @@ class LayoutEditor:
             more = more if self.layout["cover"] == "left" else -more
             # The bottom of the cover is in its place when the player is at the bottom, so also up = larger.
             down = event.y_root - y
-            change, limits = more if abs(more) >= abs(down) else down, layouts.COVER_SIZE
+            change, limits = more if abs(more) >= abs(down) else down, layouts.cover_limits(self.layout)
         value = max(limits[0], min(limits[1], start + change))
         if value != self.layout[key]:
             self.layout[key] = value
@@ -213,13 +233,19 @@ class LayoutEditor:
     def _places(self, block):
         """{place: (the area to drop on, the mark to show)}, as boxes in the window."""
         parts = self.arranger.parts
+        if block == "cover" and layouts.large_cover(self.layout):
+            return {}                   # it's above the title: there's no left or right
         if block == "player":
             top = self._box(self.bar)[3]
+            body, wide = self._box(parts["body"]), self.layout["sidebar_width"]
+            x0 = body[0] if self.layout["sidebar"] == "left" else body[2] - wide
             x1, y1 = self.app.root.winfo_width(), self.app.root.winfo_height()
             middle = (top + y1) // 2
-            return {"top": ((0, 0, x1, middle), (0, top, x1, top + 8)),
+            # (the corner under the sidebar comes first: it's also in the lower half)
+            return {"side": ((x0, middle, x0 + wide, y1), (x0, y1 - 180, x0 + wide, y1)),
+                    "top": ((0, 0, x1, middle), (0, top, x1, top + 8)),
                     "bottom": ((0, middle, x1, y1), (0, y1 - 8, x1, y1))}
-        area = {"sidebar": "body", "cover": "info", "controls": "controls_row"}[block]
+        area = {"sidebar": "body", "cover": "player", "controls": "controls_row"}[block]
         x0, y0, x1, y1 = self._box(parts[area])
         high = self.app.root.winfo_height()
         names = layouts.PLACES[block]
@@ -249,6 +275,7 @@ class LayoutEditor:
                 self._zone = place
                 self.zone_mark.place(x=mark[0], y=mark[1], width=mark[2] - mark[0], height=mark[3] - mark[1])
                 self.zone_mark.lift()
+                break
         if self._zone is None:
             self.zone_mark.place_forget()
         self.ghost.lift()
@@ -260,7 +287,10 @@ class LayoutEditor:
         self.ghost.place_forget()
         self.zone_mark.place_forget()
         if pressed and zone and self.layout[pressed[0]] != zone:
+            before = self.layout[pressed[0]]
             self.layout[pressed[0]] = zone
+            if pressed[0] == "player" and "side" in (zone, before):
+                self._usual_cover()
             self.show()
         return "break"
 
