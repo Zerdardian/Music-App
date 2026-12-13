@@ -135,6 +135,8 @@ class SettingsWindow:
                          "the app starts.", indent=False)
         ttk.Checkbutton(page, text="Add new songs right away while the app is running",
                         variable=self.app.watch_var, command=self.app._save_state).pack(anchor="w", pady=(6, 0))
+        self.best_check = ttk.Checkbutton(page, variable=self.app.best_var, command=self.app.toggle_best)
+        self.best_check.pack(anchor="w", pady=(2, 0))
         frame = tk.Frame(page, bg=panel)
         frame.pack(fill="both", expand=True, pady=(8, 8))
         self.folder_box = tk.Listbox(frame, bg=panel, fg=fg, selectbackground=track_bg,
@@ -726,6 +728,9 @@ class SettingsWindow:
             self.folder_box.selection_set(selected[0])
         count = len(app.library)
         self.count_label.configure(text=f"{count:,} song{'s' if count != 1 else ''} in your library")
+        hidden = len(app.doubles)
+        self.best_check.configure(text="Show a song only once if you have it in two formats, in the best quality"
+                                       + (f" ({hidden:,} hidden)" if hidden else ""))
         removed = len(app.excluded)
         if removed:
             self.removed_label.configure(text=f"{removed:,} song{'s' if removed != 1 else ''} you removed "

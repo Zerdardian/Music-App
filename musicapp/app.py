@@ -18,6 +18,7 @@ from PIL import Image, ImageTk
 from .ui.albums import AlbumGrid
 from .core.added import AddedDates
 from .core.favourites import Favourites
+from .core.formats import Doubles, find_pairs
 from .core.analysis import MAX_LEVEL_SECONDS, MAX_TAIL_SECONDS, Analyzer
 from .core.listens import ListenLog
 from .core.watcher import FolderWatcher, is_there
@@ -407,7 +408,12 @@ class MusicApp:
         self._not_dupes_file = os.path.join(library_dir, "not_duplicates.json")
         self.not_duplicates = [set(g) for g in load_json(self._not_dupes_file, {}).get("groups", [])]
         self.duplicates_window = None
-        self.loader = Loader(self.covers, self.cache)  # reads files in the background
+        # The same song in two formats: only the best one is shown (see core/formats.py)
+        self.doubles = Doubles(os.path.join(library_dir, "hidden.json"))
+        self.best_var = tk.BooleanVar(value=True)    # Settings › Library
+        self._doubles_due = False   # look for them at the next _tick
+        self._doubles_later = False # …once the playing song is over: its copy can't be hidden now
+        self.loader = Loader(self.covers, self.cache, self.doubles)  # reads files in the background
         self._polling = False
         self._scan_added = 0
         self._unloaded_saved = []   # saved library entries not loaded yet
@@ -429,7 +435,7 @@ class MusicApp:
         self.theme_var = tk.StringVar(value=DEFAULT_THEME)     # Settings › Appearance
         self.accent_var = tk.StringVar(value=DEFAULT_ACCENT)
         self.watch_var = tk.BooleanVar(value=True)   # Settings › Library: add new songs right away
-        self.watcher = FolderWatcher(SUPPORTED_EXTENSIONS, iter_audio_files, lambda: set(self._known))
+        self.watcher = FolderWatcher(SUPPORTED_EXTENSIONS, iter_audio_files, lambda: self._known | set(self.doubles.songs))
         self.updater = Updater(APP_DIR, DATA_DIR, __version__)
         self.updates_var = tk.BooleanVar(value=True)   # Settings › Updates: look for new versions
         self._told_about_update = None      # the version there was a message about
@@ -1784,6 +1790,7 @@ class MusicApp:
 
     def take_files(self, kind, name, songs):
         """Dropped on a playlist, Up next or Favourites: add them there, once they're in the library."""
+        songs = list(dict.fromkeys(map(self.doubles.best, songs)))
         self._bring_back(songs)
         new = [p for p in songs if p not in self._known]
         if not songs:
@@ -1801,7 +1808,7 @@ class MusicApp:
             self._save_excluded()
 
     def _place_songs(self, kind, name, songs):
-        songs = [p for p in songs if p in self.meta]      # (files that can't be read stay out)
+        songs = [p for p in dict.fromkeys(map(self.doubles.best, songs)) if p in self.meta]      # (files that can't be read stay out)
         if not songs:
             self._flash("These files can't be played")
         elif kind == "queue":
@@ -2018,15 +2025,28 @@ class MusicApp:
             self.player.restore(resume)
 
         # Read the files back, so what's shown is exactly what's in them.
-        touched_keys = set()
+        details = {}
         for path in done:
             try:
                 stat = os.stat(path)
             except OSError:
                 continue
-            meta = read_metadata(path)
-            self.cache.put(path, stat, meta)
-            self.meta[path] = meta
+            details[path] = read_metadata(path)
+            self.cache.put(path, stat, details[path])
+        self._show_details(details, new_cover=cover is not None)
+        self._update_now_playing()
+        if done:
+            self.cache.save(self.library + self._unloaded_saved)
+            self.covers.save_thumb_cache(self.album_rows)
+            self._flash(f"Saved info of {plural(len(done))}" if len(done) != 1
+                        else f"Saved “{self.meta[done[0]]['title']}”")
+        return failed
+
+    def _show_details(self, details, new_cover=False):
+        """Songs got other details ({path: what's in the file}): update everything that shows them."""
+        touched_keys = set()
+        for path, meta in details.items():
+            meta = self.meta[path] = self.doubles.fill(path, meta)
             self._search_text.pop(path, None)
             self._drop_artist(path)
             self._add_artist(path, meta)
@@ -2040,7 +2060,7 @@ class MusicApp:
                 self.track_album[path] = new_key
                 self.album_rows[new_key].add(path)
                 touched_keys.update((old_key, new_key))
-            elif cover is not None:
+            elif new_cover:
                 touched_keys.add(new_key)
             if self.tree.exists(path):
                 self.tree.item(path, values=self._row_values(path))
@@ -2049,7 +2069,9 @@ class MusicApp:
         for key in touched_keys:
             self.album_grid.forget_cover(key)
             if key in self.album_rows:
-                self.covers.reload(key, sorted(self.album_rows[key]))
+                songs = sorted(self.album_rows[key])
+                self.covers.reload(key, songs) or self.covers.reload(
+                    key, [p for p in map(self.doubles.copy_of, songs[:3]) if p])
         if touched_keys and self.rows:
             self._refresh_cover_images()  # new cover images have new names: only changed rows update
         if is_album(self.view) and self.view not in self.album_rows:
@@ -2060,13 +2082,6 @@ class MusicApp:
             self._rebuild_rows()
         elif self.view in GRIDS:
             self._refresh_grid()
-        self._update_now_playing()
-        if done:
-            self.cache.save(self.library + self._unloaded_saved)
-            self.covers.save_thumb_cache(self.album_rows)
-            self._flash(f"Saved info of {plural(len(done))}" if len(done) != 1
-                        else f"Saved “{self.meta[done[0]]['title']}”")
-        return failed
 
     # Reordering by dragging ----------------------------------------------
     def reorder_blocked(self):
@@ -2139,7 +2154,8 @@ class MusicApp:
         """Load an iterator of paths in the background; rows appear as they're ready."""
         if not self.scanning:
             self._scan_added = 0
-        self.loader.submit(p for p in paths_iter if not is_mac_leftover(p))
+        self.loader.submit(p for p in paths_iter if not is_mac_leftover(p)
+                           and os.path.normpath(p) not in self.doubles)
         if not self._polling:
             self._polling = True
             self.root.after(POLL_MS, self._poll)
@@ -2190,7 +2206,9 @@ class MusicApp:
             if new:
                 text += f" · {new} new"
             self._startup_known = None
+            self._doubles_due = bool(new) or not self.doubles.checked
         else:
+            self._doubles_due = self._doubles_due or bool(self._scan_added)
             text = f"Added {plural(self._scan_added)}" if self._scan_added else "No new songs found"
         if self._notice:  # e.g. saved output device missing: show it after loading
             text, self._notice = self._notice, None
@@ -2213,6 +2231,7 @@ class MusicApp:
             self._refresh_grid()
         if self.player.current is None:
             self._update_now_playing()
+        self._show_lost_copies()
         waiting, self._after_scan = self._after_scan, []
         for dropped in waiting:
             self._place_songs(*dropped)
@@ -2289,6 +2308,7 @@ class MusicApp:
             if doomed:
                 self._rebuild_in_place(lambda: self._remove_from_library(doomed, remember=False))
                 self._lists_changed(ADDED, NEVER)
+                self._show_lost_copies()
                 self._flash(f"{plural(len(doomed))} removed: the file{'s are' if len(doomed) > 1 else ' is'} gone")
                 self._refresh_settings()
         new = [p for p in new if p not in self._known and p not in self.excluded
@@ -2367,7 +2387,17 @@ class MusicApp:
             failed = [p for p in keep_for if p not in done and os.path.exists(p)]
             for p in failed:
                 del keep_for[p]
-        # Everything that pointed at a dropped copy now points at the kept one.
+        self._use_instead(keep_for)
+        self.doubles.replace(keep_for)
+        self._remove_from_library(list(keep_for), remember=not recycle)
+        self._refresh_playlist_nav()
+        self._update_queue_nav()
+        self._save_state()
+        self._refresh_settings()
+        return len(keep_for), failed
+
+    def _use_instead(self, keep_for):
+        """{copy: the one to use}: playlists, Up next, favourites and the listening history switch over."""
         for name, tracks in self.playlists.items():
             seen, merged = set(), []
             for p in tracks:
@@ -2389,12 +2419,79 @@ class MusicApp:
             self.favourites.replace(drop, keep)
         self.favourites.save()
         self._history_lists.clear()
-        self._remove_from_library(list(keep_for), remember=not recycle)
-        self._refresh_playlist_nav()
+
+    # --------------------------------------------------- the same song in two formats
+    def _hide_doubles(self):
+        """Show a song only once if it's there in two formats: the best one."""
+        self._doubles_due = False
+        pairs = find_pairs(self.meta, self.library)
+        for group in self.not_duplicates if pairs else ():      # the user wants both of these
+            for path in group:
+                if pairs.get(path) in group:
+                    del pairs[path]
+        if self.player.current in pairs:
+            del pairs[self.player.current]
+            self._doubles_later = True
+        self.doubles.checked = not self._doubles_later
+        if not pairs:
+            self.doubles.save()
+            return
+        self.doubles.hide(pairs, self.meta)
+        self._use_instead(pairs)
+
+        def update():
+            self._remove_from_library(list(pairs), remember=False)
+            best = set(pairs.values())
+            self._show_details({p: self.meta[p] for p in best if self.doubles.fill(p, self.meta[p]) != self.meta[p]})
+            for key in {self.track_album[p] for p in best}:
+                if not self.covers.has_cover(key):
+                    songs = [p for p in self.album_rows[key] if p in best]
+                    if self.covers.reload(key, [self.doubles.copy_of(p) for p in songs[:3]]):
+                        self._apply_album_cover(key)
+        self._rebuild_in_place(update)
+        self._lists_changed(ADDED, NEVER)
         self._update_queue_nav()
+        self._flash(f"{plural(len(pairs))} hidden: you have {'it' if len(pairs) == 1 else 'them'} in better quality", 8000)
+        self.plugins.emit("library_changed")
+        self.covers.save_thumb_cache(self.album_rows)
         self._save_state()
         self._refresh_settings()
-        return len(keep_for), failed
+
+    def _show_copies(self, paths):
+        """Hidden copies go back in the library."""
+        self.doubles.release(paths)
+        if paths:
+            self.scan(iter(paths))
+
+    def _show_lost_copies(self):
+        """The better one is gone (not just on a drive that's unplugged): its copy takes over again."""
+        if self.scanning:
+            return          # (called again when every song is loaded)
+        lost = {p: entry["best"] for p, entry in self.doubles.songs.items()
+                if entry["best"] not in self.meta and entry["best"] not in self.excluded and is_there(p)
+                and not is_there(entry["best"])}
+        if lost:
+            self._use_instead({best: p for p, best in lost.items()})
+            self._show_copies(list(lost))
+
+    def toggle_best(self):
+        """Settings › Library: show a song once, or in every format."""
+        if self.best_var.get():
+            self._doubles_due = True
+        else:
+            borrowed = {entry["best"] for entry in self.doubles.songs.values() if entry["lends"]}
+            self._show_copies(list(self.doubles.songs))
+            details = {}
+            for path in borrowed & self._known:
+                try:
+                    entry = self.cache.get(path, os.stat(path))
+                except OSError:
+                    continue
+                details[path] = entry["meta"] if entry else read_metadata(path)
+            if details:
+                self._show_details(details)
+        self._save_state()
+        self._refresh_settings()
 
     def _remove_from_playlist(self, name, paths):
         doomed = set(paths)
@@ -2454,6 +2551,7 @@ class MusicApp:
         self.folders.clear()
         self.excluded.clear()
         self._save_excluded()
+        self.doubles.release(list(self.doubles.songs))
         self.library.clear()
         self._known.clear()
         self.meta.clear()
@@ -2626,6 +2724,8 @@ class MusicApp:
         levelling of this song and the next one ready."""
         self._log_listen()
         self._listen = [path, 0.0, False, False, time.time()]
+        if self._doubles_later:
+            self._doubles_later, self._doubles_due = False, True
         if self.plugins.enabled:
             m = self.meta.get(path, {})
             self.plugins.emit("song_started", {"path": path, "title": m.get("title", ""),
@@ -3202,6 +3302,8 @@ class MusicApp:
 
         if self._ticks % 5 == 0:
             self._check_folders()
+        if self._doubles_due and self.best_var.get() and not self.scanning and not self.drag.active:
+            self._hide_doubles()
             self._check_added_dates()
             if self.view == STATS and time.monotonic() - self._stats_refreshed > 30:
                 self._refresh_stats()      # the song playing now keeps adding up
@@ -3469,6 +3571,7 @@ class MusicApp:
             "accent": self.accent_var.get(),
             "cover_accent": self.cover_accent.get(),
             "watch_folders": self.watch_var.get(),
+            "best_format": self.best_var.get(),
             "check_updates": self.updates_var.get(),
             "backup": self.backups.settings(),
             "plugins": sorted(self.plugins.enabled),
@@ -3506,6 +3609,7 @@ class MusicApp:
         self.accent_var.set(accent if accent in ACCENTS else DEFAULT_ACCENT)
         self.cover_accent.set(bool(data.get("cover_accent", False)))
         self.watch_var.set(bool(data.get("watch_folders", True)))
+        self.best_var.set(bool(data.get("best_format", True)))
         self.updates_var.set(bool(data.get("check_updates", True)))
         self.backups.load_settings(data.get("backup"))
         self.backup_var.set(self.backups.auto)

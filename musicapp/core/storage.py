@@ -25,7 +25,7 @@ VERSION = 1
 SETTINGS_KEYS = ("volume", "shuffle", "repeat", "output_device", "autoplay",
                  "media_keys", "remote_control", "crossfade", "crossfade_albums", "soft_start_stop", "volume_levelling",
                  "tray", "notifications", "theme", "accent", "cover_accent", "plugins",
-                 "watch_folders", "check_updates", "backup")
+                 "watch_folders", "best_format", "check_updates", "backup")
 SESSION_KEYS = ("now_playing", "up_next", "view")
 
 _RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)),

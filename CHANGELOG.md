@@ -10,6 +10,11 @@ wasn't kept.
 
 ### Not released yet
 
+### 1.8.0 (2026-12-13)
+- A song that you have in two formats, such as a Steam soundtrack with both MP3 and FLAC, is shown
+  only once: in the best quality. The other one is hidden, not deleted, and lends its title, artist
+  and cover if the better one doesn't have them. Turn it off in Settings › Library.
+
 ### 1.7.0 (2026-12-13)
 - Drag music files and folders from Explorer onto the player: onto a playlist, Favourites, Up next or
   "+ New", or anywhere else to add them to All music (or to the playlist that's open).

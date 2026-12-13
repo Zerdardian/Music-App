@@ -79,9 +79,11 @@ class MetaCache:
 class Loader:
     """Worker thread: turns paths into (path, meta, album key, cover thumbnail) rows."""
 
-    def __init__(self, covers, cache):
+    def __init__(self, covers, cache, doubles):
         self.covers = covers
         self.cache = cache
+        self.doubles = doubles         # hidden copies can lend a song details and a cover (see formats.py)
+        self._borrowed = set()         # albums a cover was looked for in a hidden copy
         self.results = queue.Queue()   # ("row", gen, path, meta, key, thumb) | ("done", gen)
         self._jobs = queue.Queue()
         self._gen = 0                  # bumped by cancel(); stale jobs are dropped
@@ -149,8 +151,14 @@ class Loader:
             meta, art = read_metadata(path), None
             self.cache.put(path, stat, meta)
 
+        meta = self.doubles.fill(path, meta)
         key = album_key(path, meta)
         thumb, art_now = self.covers.find_thumb(key, path, art)
         if art_now is not None and art_now != art:
             self.cache.set_art(path, art_now)
+        if thumb is None and key not in self._borrowed:
+            copy = self.doubles.copy_of(path)
+            if copy is not None:
+                self._borrowed.add(key)
+                thumb, _ = self.covers.find_thumb(key, copy)
         return path, meta, key, thumb
