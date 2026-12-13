@@ -447,7 +447,7 @@ class MusicApp:
         self.popup_var = tk.BooleanVar(value=True)  # Settings: a small player when pointing at that icon
         self.tray_popup = None      # (made when it's needed)
         self.mini = None            # the mini player, the same
-        self.mini_place = {}        # where it is ("x", "y"), and if it's always on top ("top")
+        self.mini_place = {}        # where it is ("x", "y"), and if it stays there ("pinned") and on top ("top")
         self.window_buttons = {CLOSE: ASK, MINIMISE: ASK}       # Settings: what ✕ and minimise do
         self.autostart_hidden = tk.BooleanVar(value=False)  # Settings: in the tray when Windows started it
         self.autostart_wait = tk.BooleanVar(value=False)    # Settings: and no music until the user presses play
@@ -4119,6 +4119,13 @@ class MusicApp:
         self._save_state()
         self.root.withdraw()
         self.mini.show()
+
+    def set_mini_on_top(self, on):
+        """Settings: the mini player stays on top of other windows."""
+        self.mini_place["top"] = bool(on)
+        self._save_state()
+        if self.mini is not None:
+            self.mini.update_on_top()
 
     def show_window(self):
         if self.mini is not None:

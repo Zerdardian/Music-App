@@ -9,7 +9,9 @@ wasn't kept.
 
 ## Music Player
 
-### 1.14.0 (2026-12-13)
+### 1.14.1 (2026-12-13)
+- Mini player: the pin keeps it in its place, so it can't be dragged by accident. If it stays on top
+  of other windows is now a choice in Settings › Window. - 1.14.1
 - Mini player: a small card with the cover, the song and the buttons, on top of your other windows.
   Open it with the new button at the top, Ctrl+M or the icon by the clock, or choose it for ✕ or
   minimise in Settings › Window. - 1.14.0

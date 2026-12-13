@@ -378,14 +378,22 @@ class MiniPlayer(SmallPlayer):
     def on_top(self):
         return self.app.mini_place.get("top", True) is not False
 
-    def toggle_on_top(self):
-        self.app.mini_place["top"] = not self.on_top
+    def update_on_top(self):
+        """The setting changed."""
         self.win.attributes("-topmost", self.on_top)
+
+    @property
+    def pinned(self):
+        """It can't be dragged to another place."""
+        return self.app.mini_place.get("pinned") is True
+
+    def toggle_pinned(self):
+        self.app.mini_place["pinned"] = not self.pinned
         self.app._save_state()
         self.refresh()
 
     def extra(self):
-        return self.on_top
+        return self.pinned
 
     def layout(self, path, song):
         self.draw_cover()
@@ -393,8 +401,8 @@ class MiniPlayer(SmallPlayer):
         if song:
             self.text(110, 44, song["artist"] or "Unknown artist", 218, color="MUTED")
             self.text(110, 62, song["album"] or "", 218, color="MUTED")
-        self.button("top", 294, 20, PINNED if self.on_top else PIN, self.toggle_on_top, 9,
-                    "ACCENT" if self.on_top else "MUTED", 12)
+        self.button("pin", 294, 20, PINNED if self.pinned else PIN, self.toggle_pinned, 9,
+                    "ACCENT" if self.pinned else "MUTED", 12)
         self.button("full", 320, 20, EXPAND, self.app.show_window, 9, "MUTED", 12)
         self.usual_buttons((122, 87), (196, 87), (268, 87), (306, 87), path)
 
@@ -406,6 +414,8 @@ class MiniPlayer(SmallPlayer):
         canvas.create_text(328, 133, text=texts[1], anchor="e", fill=color, font=font, tags="line")
 
     def moved(self, x, y, mouse_x, mouse_y):
+        if self.pinned:
+            return
         left, top, right, bottom = work_area(mouse_x, mouse_y)
         for edge in (left, right - self.WIDTH):
             if abs(x - edge) < SNAP:
@@ -426,8 +436,8 @@ class MiniPlayer(SmallPlayer):
         menu = tk.Menu(self.win, tearoff=0, bg=palette["PANEL"], fg=palette["FG"], activebackground=palette["TRACK_BG"],
                        activeforeground=palette["FG"], selectcolor=palette["ACCENT"])
         menu.add_command(label="Show the full player", command=self.app.show_window)
-        self._top_var = tk.BooleanVar(self.win, self.on_top)
-        menu.add_checkbutton(label="Always on top", variable=self._top_var, command=self.toggle_on_top)
+        self._pin_var = tk.BooleanVar(self.win, self.pinned)
+        menu.add_checkbutton(label="Pin in this place", variable=self._pin_var, command=self.toggle_pinned)
         menu.add_separator()
         menu.add_command(label="Quit", command=self.app.on_close)
         menu.tk_popup(event.x_root, event.y_root)

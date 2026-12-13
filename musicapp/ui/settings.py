@@ -248,6 +248,11 @@ class SettingsWindow:
             combo.bind("<<ComboboxSelected>>", lambda e, b=button: self._on_button_choice(b))
         self.buttons_hint = self._hint(page, indent=False)
 
+        self._section(page, "MINI PLAYER")
+        self.mini_top = tk.BooleanVar(self.win, app.mini_place.get("top", True) is not False)
+        ttk.Checkbutton(page, text="Keep it on top of other windows", variable=self.mini_top,
+                        command=lambda: app.set_mini_on_top(self.mini_top.get())).pack(anchor="w")
+
         self._section(page, "STARTING")
         self.autostart_var = tk.BooleanVar(self.win, False)
         ttk.Checkbutton(page, text="Start the player when Windows starts", variable=self.autostart_var,
