@@ -9,7 +9,14 @@ wasn't kept.
 
 ## Music Player
 
-### 1.16.0 (2026-12-13)
+### 1.17.0 (2026-12-13)
+- Missing covers, a new plugin: it shows the albums without a cover and looks for one at MusicBrainz,
+  Deezer and Apple Music. You choose the picture, and it's saved in the songs or in their folder. You
+  can also use a picture of your own. Turn it on in Settings › Plugins. - 1.17.0
+- Right-click a song or album without a cover, and “Find a cover…” looks for it (with the plugin
+  on). - 1.17.0
+- The sleep timer shows how long is left, next to the moon. Not in the layouts with the player under
+  the sidebar: there's no room for it. - 1.17.0
 - Layouts: choose where everything is in the player's window, in Settings › Layout. There are six:
   Standard, Sidebar right, Player on top, Long list (the player under the sidebar, so the songs have
   the full height), Big cover, and List and cover. They work with every theme. - 1.16.0
@@ -148,6 +155,12 @@ wasn't kept.
 - Searches YouTube Music and YouTube, and downloads songs, albums and playlists as MP3 with details
   and cover.
 - Recognises songs you already have.
+
+### Missing covers
+**1.0.0** (2026-12-13)
+- Finds covers online for the albums that have none, and saves the one you choose in the songs or in
+  their folder. Songs with a picture keep it, and what was just saved can be undone.
+- Leaves songs from Steam alone.
 
 ### Example
 **1.1.0** (2026-12-13)

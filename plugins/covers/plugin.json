@@ -4,5 +4,5 @@
   "version": "1.0.0",
   "description": "Find covers online for the albums that have none. You choose the picture, and it's saved in the songs or in their folder.",
   "author": "Music Player",
-  "min_app_version": "1.16.0"
+  "min_app_version": "1.17.0"
 }
