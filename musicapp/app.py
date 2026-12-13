@@ -700,6 +700,13 @@ class MusicApp:
         self.stats_panel = StatsPanel(main, self, (BG, PANEL, FG, MUTED, ACCENT, TRACK_BG))
         self.stats_panel.hover = ACCENT_ACTIVE
 
+        # Only there in Up next, when there's something in it
+        self.queue_bar = ttk.Frame(main, padding=(16, 8, 16, 0))
+        self.queue_shuffle_btn = ttk.Button(self.queue_bar, text="Shuffle", command=self.shuffle_queue)
+        self.queue_shuffle_btn.pack(side="left")
+        ttk.Button(self.queue_bar, text="Save as playlist…", command=self.save_queue).pack(side="left", padx=6)
+        ttk.Button(self.queue_bar, text="Clear", command=self.clear_queue).pack(side="left")
+
         # Song table
         list_frame = tk.Frame(main, bg=PANEL)
         list_frame.pack(fill="both", expand=True, padx=16, pady=8)
@@ -1080,6 +1087,12 @@ class MusicApp:
             (self._grid_shown or self.table_frame).pack_forget()
             self._grid_shown = grid
             (grid or self.table_frame).pack(fill="both", expand=True, padx=16, pady=8)
+        waiting = len(self._view_paths(QUEUE)) if self.view == QUEUE else 0
+        if waiting:
+            self.queue_bar.pack(fill="x", before=self.table_frame)
+            self.queue_shuffle_btn.state(["!disabled" if waiting > 1 else "disabled"])
+        else:
+            self.queue_bar.pack_forget()
         shown = tuple(c for c in COLUMNS if c != "stat" or self.view in LIST_VIEWS)
         if shown != tuple(self.tree.cget("displaycolumns")):
             self.tree.configure(displaycolumns=shown)
@@ -1238,8 +1251,7 @@ class MusicApp:
         menu.add_command(label="Play", command=lambda: self.play_album(key))
         menu.add_command(label="Open", command=lambda: self.show_view(key))
         menu.add_separator()
-        menu.add_command(label="Play next", command=lambda: self.play_next(tracks))
-        menu.add_command(label="Add to queue", command=lambda: self.add_to_queue(tracks))
+        self._add_queue_items(menu, tracks)
         menu.add_cascade(label="Add album to playlist", menu=self._playlist_submenu(menu, tracks))
         artists = [("artist", n) for n in split_names(key[1])]
         artists = [a for a in dict.fromkeys(artists) if a in self.artist_rows]
@@ -1326,18 +1338,33 @@ class MusicApp:
         menu.add_command(label="Shuffle", command=lambda: self.play_artist(key, shuffle=True))
         menu.add_command(label="Open", command=lambda: self.show_view(key))
         menu.add_separator()
-        menu.add_command(label="Play next", command=lambda: self.play_next(tracks))
-        menu.add_command(label="Add to queue", command=lambda: self.add_to_queue(tracks))
+        self._add_queue_items(menu, tracks)
         menu.add_cascade(label=f"Add {plural(len(tracks))} to playlist",
                          menu=self._playlist_submenu(menu, tracks))
         menu.tk_popup(event.x_root, event.y_root)
 
     # --------------------------------------------------------------- queue
+    def _add_queue_items(self, menu, songs):
+        """Add “Play next” and “Add to queue” for these songs to a right-click menu."""
+        state = "normal" if songs else "disabled"
+        menu.add_command(label="Play next", command=lambda: self.play_next(songs), state=state)
+        menu.add_command(label="Add to queue", command=lambda: self.add_to_queue(songs), state=state)
+
+    def _list_songs(self, view):
+        """The songs of a playlist or smart list, as it is right now."""
+        if view != self.queue_src:
+            self._history_lists.pop(view, None)
+        return list(self._view_paths(view))
+
     def play_next(self, songs):
         """Put songs at the front of Up next (in the given order)."""
         songs = [p for p in songs if p != self.player.current]
+        if not songs:
+            self._flash("That song is playing now")
+            return
         moving = set(songs)
         self.up_next[:] = songs + [p for p in self.up_next if p not in moving]
+        self._sorts.pop(QUEUE, None)    # not sorted by a column any more
         self._queue_changed(f"Playing next: {plural(len(songs))}" if len(songs) != 1
                             else f"Playing next: {self.meta[songs[0]]['title']}")
 
@@ -1346,6 +1373,23 @@ class MusicApp:
         new = [p for p in songs if p not in present]
         self.up_next.extend(new)
         self._queue_changed(f"Added {plural(len(new))} to Up next" if new else "Already in Up next")
+
+    def shuffle_queue(self):
+        """Put Up next in a random order. Songs that aren't loaded (an unplugged drive) go to the end."""
+        songs = [p for p in self.up_next if p in self.meta]
+        if len(set(songs)) < 2:
+            return
+        before = list(songs)
+        while songs == before:          # (with a few songs, it can come out the same)
+            random.shuffle(songs)
+        self.up_next[:] = songs + [p for p in self.up_next if p not in self.meta]
+        self._sorts.pop(QUEUE, None)
+        self._queue_changed(f"Shuffled {plural(len(songs))}")
+
+    def save_queue(self):
+        """Make a playlist of the songs in Up next. They stay in Up next too."""
+        if self.up_next:
+            self.new_playlist(list(dict.fromkeys(self.up_next)))
 
     def _update_queue_nav(self):
         """Show how many songs are waiting in Up next, in the sidebar."""
@@ -1512,6 +1556,8 @@ class MusicApp:
         if name:
             menu.add_command(label="Play", command=lambda: self.play_playlist(name))
             menu.add_command(label="Play random song", command=lambda: self.play_random(name))
+            self._add_queue_items(menu, self._list_songs(name))
+            menu.add_separator()
             menu.add_command(label="Rename…", command=lambda: self.rename_playlist(name))
             menu.add_command(label="Clear…", command=lambda: self.clear_playlist(name))
             menu.add_command(label="Delete", command=lambda: self.delete_playlist(name))
@@ -1526,12 +1572,17 @@ class MusicApp:
         if NAV_VIEWS[i] == STATS:
             return
         if i == QUEUE_NAV_INDEX:
-            menu.add_command(label="Clear Up next", command=self.clear_queue,
-                             state="normal" if self.up_next else "disabled")
+            state = "normal" if self.up_next else "disabled"
+            menu.add_command(label="Shuffle Up next", command=self.shuffle_queue,
+                             state="normal" if len(self._view_paths(QUEUE)) > 1 else "disabled")
+            menu.add_command(label="Save Up next as a playlist…", command=self.save_queue, state=state)
+            menu.add_command(label="Clear Up next", command=self.clear_queue, state=state)
         else:
             view = NAV_VIEWS[i]
             what = {ALBUMS: "album", ARTISTS: "artist"}.get(view, "song")
             menu.add_command(label=f"Play random {what}", command=lambda: self.play_random(view))
+            if view == FAVOURITES:
+                self._add_queue_items(menu, self._list_songs(view))
             if view is LIBRARY:
                 menu.add_command(label="Find duplicates…", command=self.open_duplicates)
         menu.add_separator()
@@ -1543,6 +1594,7 @@ class MusicApp:
         menu = tk.Menu(self.root, tearoff=False)
         menu.add_command(label="Play", command=lambda: self._play_list(view))
         menu.add_command(label="Play random song", command=lambda: self.play_random(view))
+        self._add_queue_items(menu, self._list_songs(view))
         if view in HISTORY_VIEWS:
             menu.add_separator()
             menu.add_command(label="Clear listening history…", command=self.clear_history,
@@ -1573,9 +1625,10 @@ class MusicApp:
 
         menu = tk.Menu(self.root, tearoff=False)
         menu.add_command(label="Play", command=lambda: self.play_selected())
-        if self.view != QUEUE:
-            menu.add_command(label="Play next", command=lambda: self.play_next(songs))
-            menu.add_command(label="Add to queue", command=lambda: self.add_to_queue(songs))
+        if self.view == QUEUE:
+            menu.add_command(label="Move to the top", command=lambda: self.play_next(songs))
+        else:
+            self._add_queue_items(menu, songs)
         menu.add_separator()
         menu.add_cascade(label=f"Add {'song' if n == 1 else plural(n)} to playlist",
                          menu=self._playlist_submenu(menu, songs))

@@ -10,6 +10,12 @@ wasn't kept.
 
 ### Not released yet
 
+### 1.6.0 (2026-12-13)
+- Up next: buttons to shuffle it, save it as a playlist and clear it, and songs can be moved to the
+  top with a right-click.
+- Playlists, Favourites and the smart lists have "Play next" and "Add to queue" in the sidebar's
+  right-click menu, like albums and artists already had.
+
 ### 1.5.0 (2026-12-13)
 - The Stream Deck plugin comes with the player: install or update it in Settings › Controls. The
   Stream Deck app does the rest, so Python isn't needed for it anymore.
