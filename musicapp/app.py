@@ -445,6 +445,7 @@ class MusicApp:
         self.tray_var = tk.BooleanVar(value=True)   # Settings: the icon by the clock
         self.window_buttons = {CLOSE: ASK, MINIMISE: ASK}       # Settings: what ✕ and minimise do
         self.autostart_hidden = tk.BooleanVar(value=False)  # Settings: in the tray when Windows started it
+        self.autostart_wait = tk.BooleanVar(value=False)    # Settings: and no music until the user presses play
         self._autostart_told = False    # the message about starting with Windows was shown
         self._question = None       # the open question about that
         self._just_minimise = False     # the player minimises itself: no question
@@ -2303,8 +2304,10 @@ class MusicApp:
             self.tree.focus(path)
             self.tree.see(path)
         self._new_song_started(path)
-        # (Started by Windows, without the chosen output: don't surprise anyone on another one.)
-        if self.autoplay.get() and not (self.with_windows and self.output_pref != self.player.device):
+        # Started by Windows: not if the user wants to press play first, or if the chosen output isn't
+        # there (the music would surprise everyone on another one).
+        wait = self.with_windows and (self.autostart_wait.get() or self.output_pref != self.player.device)
+        if self.autoplay.get() and not wait:
             self.player.toggle_pause()
         self._update_now_playing()
 
@@ -3659,6 +3662,7 @@ class MusicApp:
             "tray": self.tray_var.get(),
             **self.window_buttons,
             "autostart_hidden": self.autostart_hidden.get(),
+            "autostart_wait": self.autostart_wait.get(),
             "autostart_told": self._autostart_told,
             "notifications": self.notify_var.get(),
             "theme": self.theme_var.get(),
@@ -3698,6 +3702,7 @@ class MusicApp:
         self.levelling.set(bool(data.get("volume_levelling", True)))
         self.tray_var.set(bool(data.get("tray", True)))
         self.autostart_hidden.set(bool(data.get("autostart_hidden", False)))
+        self.autostart_wait.set(bool(data.get("autostart_wait", False)))
         self._autostart_told = bool(data.get("autostart_told", False))
         # (Before version 1.10.0, ✕ stopped the player if the tray icon was turned off.)
         old = {CLOSE: ASK if self.tray_var.get() else QUIT, MINIMISE: ASK}

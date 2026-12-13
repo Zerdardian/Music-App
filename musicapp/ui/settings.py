@@ -184,7 +184,7 @@ class SettingsWindow:
         self.output_combo.pack(side="right")
         self.output_combo.bind("<<ComboboxSelected>>", self._on_output)
         ttk.Checkbutton(page, text="Start playing when the app opens", variable=app.autoplay,
-                        command=app._save_state).pack(anchor="w", pady=(10, 0))
+                        command=self._save_and_refresh).pack(anchor="w", pady=(10, 0))
 
         self._section(page, "CROSSFADE")
         row = ttk.Frame(page)
@@ -255,6 +255,9 @@ class SettingsWindow:
         self.hidden_check = ttk.Checkbutton(page, text="Then stay hidden in the tray, without opening the window",
                                             variable=app.autostart_hidden, command=app._save_state)
         self.hidden_check.pack(anchor="w", padx=(22, 0), pady=(4, 0))
+        self.wait_check = ttk.Checkbutton(page, text="Then wait with the music until I press play",
+                                          variable=app.autostart_wait, command=self._save_and_refresh)
+        self.wait_check.pack(anchor="w", padx=(22, 0), pady=(4, 0))
         self.autostart_hint = self._hint(page)
 
         self._section(page, "SYSTEM TRAY")
@@ -398,6 +401,10 @@ class SettingsWindow:
     def theme_changed(self):
         """Called by the app after it recoloured everything."""
         self._draw_appearance()
+
+    def _save_and_refresh(self):
+        self.app._save_state()
+        self.refresh()
 
     def _toggle_autostart(self):
         self.app.set_autostart(self.autostart_var.get(), self.win)
@@ -787,10 +794,16 @@ class SettingsWindow:
         start = autostart.state()
         self.autostart_var.set(start == autostart.ON)
         self.hidden_check.state(["!disabled"] if start == autostart.ON and app.tray is not None else ["disabled"])
+        self.wait_check.state(["!disabled"] if start == autostart.ON and app.autoplay.get() else ["disabled"])
         if start == autostart.BLOCKED:
             text = "Turned off in Windows itself (Task Manager › Startup apps). Tick it to turn it on again."
-        elif start == autostart.ON and app.autoplay.get():
-            text = "The music also starts then: “Start playing when the app opens” is on in Settings › Playback."
+        elif start == autostart.ON and not app.autoplay.get():
+            text = ("The music waits until you press play: “Start playing when the app opens” is off in "
+                    "Settings › Playback.")
+        elif start == autostart.ON and app.autostart_wait.get():
+            text = "Your last song is ready, and continues where you left off when you press play."
+        elif start == autostart.ON:
+            text = "The music starts too, with your last song."
         else:
             text = ""
         self.autostart_hint.configure(text=text)
