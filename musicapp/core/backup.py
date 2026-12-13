@@ -1,7 +1,7 @@
 """Backups of the user's data: one zip per backup, in a folder the user chooses.
 
-In it: the song list, music folders, playlists, favourites, history, stats, settings, plugin
-settings, and what took hours to measure (loudness). Not in it: the music itself, what the player
+In it: the song list, music folders, playlists, favourites, history, stats, settings, own
+themes, plugin settings, and what took hours to measure (loudness). Not in it: the music itself, what the player
 makes again by itself (tags, small covers), logs, and logins (.dat files of plugins).
 
 Made once a day, and by hand. Restoring gets the files ready in data/restore; they're put in place
@@ -39,7 +39,8 @@ def covered(name):
         return False
     if len(parts) == 2:
         folder, file = parts
-        return (folder == "library" and file in LIBRARY) or (folder == "playlists" and file.endswith(".json")) \
+        return (folder == "library" and file in LIBRARY) \
+            or (folder in ("playlists", "themes") and file.endswith(".json")) \
             or name in ("settings/settings.json", "session/session.json")
     return len(parts) == 3 and parts[0] == "plugins" and not parts[2].endswith((".dat", ".tmp", ".damaged"))
 
@@ -50,7 +51,7 @@ def read_data(data_dir):
     for base, folders, files in os.walk(data_dir):
         inside = os.path.relpath(base, data_dir).replace(os.sep, "/")
         if inside == ".":
-            folders[:] = [f for f in folders if f in ("library", "playlists", "settings", "session", "plugins")]
+            folders[:] = [f for f in folders if f in ("library", "playlists", "themes", "settings", "session", "plugins")]
             continue
         for file in files:
             name, path = f"{inside}/{file}", os.path.join(base, file)
@@ -179,7 +180,7 @@ def apply_restore(data_dir):
         os.makedirs(os.path.dirname(target), exist_ok=True)
         shutil.copyfile(source, target + ".tmp")
         os.replace(target + ".tmp", target)
-    # What wasn't there when the backup was made, such as a newer playlist. (Plugins keep theirs.)
+    # What wasn't there when the backup was made, such as a newer playlist. (Plugins and own themes stay.)
     for folder in ("library", "playlists"):
         path = os.path.join(data_dir, folder)
         for file in os.listdir(path) if os.path.isdir(path) else ():

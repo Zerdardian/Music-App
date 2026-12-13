@@ -12,7 +12,7 @@ from importlib import metadata
 from tkinter import filedialog, messagebox, ttk
 
 from .. import __version__
-from ..core.themes import ACCENTS, THEMES
+from ..core.themes import ACCENTS, THEMES, palette
 
 from ..control import autostart, streamdeck
 from ..control.remote import DEFAULT_PORT
@@ -46,6 +46,7 @@ SHORTCUTS = (
     ("Ctrl+M", "Mini player, and back"), ("Delete", "Remove the selected songs"), ("Esc", "Close this window"),
 )
 TEXT_WIDTH = 500   # where long explanations wrap
+CARD_WIDTH, CARD_HEIGHT, CARD_GAP = 132, 96, 12         # a theme in the Appearance page
 
 
 class SettingsWindow:
@@ -114,6 +115,8 @@ class SettingsWindow:
         self.title_label.configure(text=PAGES[index][2])
         self.nav.selection_clear(0, "end")
         self.nav.selection_set(index)
+        if page_id == "appearance":
+            self._look_for_themes()
 
     def _on_nav(self, event=None):
         sel = self.nav.curselection()
@@ -283,17 +286,34 @@ class SettingsWindow:
     def _build_appearance(self, page, panel, fg, track_bg):
         app = self.app
         self._section(page, "THEME", first=True)
+        # All the themes in one picture that scrolls if there are more than two rows.
         row = ttk.Frame(page)
-        row.pack(anchor="w")
-        self.theme_cards = {}
-        for name, theme in THEMES.items():
-            card = tk.Canvas(row, width=132, height=96, highlightthickness=0, borderwidth=0, cursor="hand2")
-            card.pack(side="left", padx=(0, 12))
-            card.bind("<Button-1>", lambda e, n=name: app.set_theme(theme=n))
-            self.theme_cards[name] = card
+        row.pack(fill="x")
+        self.theme_bar = ttk.Scrollbar(row, orient="vertical", style="Side.Vertical.TScrollbar")
+        self.themes = tk.Canvas(row, width=CARD_WIDTH, height=CARD_HEIGHT, highlightthickness=0, borderwidth=0,
+                                yscrollcommand=self.theme_bar.set)
+        self.theme_bar.configure(command=self.themes.yview)
+        self.themes.pack(side="left", fill="x", expand=True)
+        self._theme_places = []         # (left, top, theme) of each in the picture
+        self._theme_shown = None        # the theme that was scrolled to
+        self.themes.bind("<Button-1>", self._on_theme_click)
+        self.themes.bind("<Double-Button-1>", lambda e: self._theme_at(e) and self._change_theme())
+        self.themes.bind("<Motion>", lambda e: self.themes.configure(cursor="hand2" if self._theme_at(e) else ""))
+        self.themes.bind("<Configure>", lambda e: self._draw_themes())
+        self.themes.bind("<MouseWheel>", lambda e: self.themes.yview_scroll(-1 if e.delta > 0 else 1, "units"))
+        row = ttk.Frame(page)
+        row.pack(fill="x", pady=(6, 0))
+        ttk.Button(row, text="＋ New theme", command=self._new_theme).pack(side="left")
+        self.change_theme_btn = ttk.Button(row, text="Change…", command=self._change_theme)
+        self.change_theme_btn.pack(side="left", padx=6)
+        self.delete_theme_btn = ttk.Button(row, text="Delete", command=lambda: app.delete_theme(self.win))
+        self.delete_theme_btn.pack(side="left")
+        ttk.Button(row, text="Open themes folder", command=app.open_themes_folder).pack(side="right")
+        self.theme_hint = self._hint(page, indent=False)
+        self.theme_hint.pack_configure(pady=(6, 0))
 
         self._section(page, "ACCENT COLOUR")
-        self.swatches = tk.Canvas(page, height=62, width=len(ACCENTS) * 64, highlightthickness=0,
+        self.swatches = tk.Canvas(page, height=62, width=(len(ACCENTS) + 1) * 64, highlightthickness=0,
                                   borderwidth=0, cursor="hand2")
         self.swatches.pack(anchor="w")
         self.swatches.bind("<Button-1>", self._on_swatch_click)
@@ -304,36 +324,95 @@ class SettingsWindow:
         self._hint(page, "Takes the cover's main colour, made light or dark enough to read well. "
                          "Covers without a clear colour (black and white, greys) use the accent above.")
         self._draw_appearance()
+        self.win.bind("<FocusIn>", self._look_for_themes, add="+")      # back from the themes folder
+
+    def _look_for_themes(self, event=None):
+        if self.page == "appearance" and (event is None or event.widget is self.win):
+            self.app.find_themes()
+            self._draw_appearance()
+
+    def _new_theme(self):
+        self.app.edit_theme(self.win, new=True)
+
+    def _change_theme(self):
+        if THEMES[self.app.theme_var.get()].get("file"):
+            self.app.edit_theme(self.win)
+
+    def _theme_at(self, event):
+        x, y = event.x, self.themes.canvasy(event.y)
+        return next((name for left, top, name in self._theme_places
+                     if left <= x < left + CARD_WIDTH and top <= y < top + CARD_HEIGHT), None)
+
+    def _on_theme_click(self, event):
+        name = self._theme_at(event)
+        if name:
+            self.app.set_theme(theme=name)
+
+    def _draw_themes(self):
+        """The previews, with the chosen one ringed."""
+        app, box = self.app, self.themes
+        current, pal = app.theme_var.get(), app._palette
+        width = box.winfo_width()
+        columns = max(1, (width + CARD_GAP) // (CARD_WIDTH + CARD_GAP)) if width > 1 else 3
+        rows = -(-len(THEMES) // columns)
+        step = CARD_HEIGHT + 4
+        box.delete("all")
+        box.configure(bg=pal["BG"], height=min(rows, 2) * step, yscrollincrement=step // 4,
+                      scrollregion=(0, 0, CARD_WIDTH, rows * step))
+        if (rows > 2) != bool(self.theme_bar.winfo_manager()):
+            if rows > 2:
+                self.theme_bar.pack(side="right", fill="y", before=box)
+            else:
+                self.theme_bar.pack_forget()
+        self._theme_places = []
+        for i, (name, t) in enumerate(THEMES.items()):
+            x, y = i % columns * (CARD_WIDTH + CARD_GAP), i // columns * step
+            self._theme_places.append((x, y, name))
+            p = palette(name, app.accent_var.get(), own=app.theme_accent.get() or name != current)
+            chosen = name == current
+            box.create_rectangle(x + 1, y + 1, x + 131, y + 71, fill=p["BG"], width=2 if chosen else 1,
+                                 outline=pal["ACCENT"] if chosen else pal["TRACK_BG"])
+            box.create_rectangle(x + 3, y + 3, x + 34, y + 69, fill=p["PANEL"], outline="")       # sidebar
+            for line in range(3):                                                                 # rows of songs
+                top = y + 14 + line * 16
+                box.create_rectangle(x + 42, top, x + 120, top + 9, fill=p["PANEL"], outline="")
+                box.create_rectangle(x + 46, top + 3, x + (80 if line else 92), top + 6, outline="",
+                                     fill=p["MUTED"] if line else p["ACCENT"])
+            box.create_oval(x + 8, y + 12, x + 18, y + 22, fill=p["ACCENT"], outline="")
+            label = ("✓ " if chosen else "") + t["name"]
+            box.create_text(x + 2, y + 84, text=label if len(label) <= 19 else label[:18].rstrip() + "…", anchor="w",
+                            fill=pal["ACCENT"] if chosen else pal["FG"], font=("Segoe UI", 10))
+            if chosen and self._theme_shown != name and width > 1:
+                self._theme_shown = name
+                if not box.canvasy(0) <= y <= box.canvasy(0) + step:
+                    box.yview_moveto(y / (rows * step))
 
     def _draw_appearance(self):
         """Theme previews and accent swatches, with the chosen ones ringed."""
         app = self.app
-        current = app.theme_var.get()
+        self._draw_themes()
         pal = app._palette
-        for name, card in self.theme_cards.items():
-            t = THEMES[name]
-            accent = ACCENTS.get(app.accent_var.get(), ACCENTS["green"])[1 if t["dark"] else 2]
-            card.delete("all")
-            card.configure(bg=pal["BG"])
-            ring = pal["ACCENT"] if name == current else pal["TRACK_BG"]
-            card.create_rectangle(1, 1, 131, 71, fill=t["BG"], outline=ring, width=2 if name == current else 1)
-            card.create_rectangle(3, 3, 34, 69, fill=t["PANEL"], outline="")         # sidebar
-            for i in range(3):                                                      # rows of songs
-                y = 14 + i * 16
-                card.create_rectangle(42, y, 120, y + 9, fill=t["PANEL"], outline="")
-                card.create_rectangle(46, y + 3, 80 if i else 92, y + 6, fill=accent if i == 0 else t["MUTED"],
-                                      outline="")
-            card.create_oval(8, 12, 18, 22, fill=accent, outline="")
-            card.create_text(2, 84, text=("✓ " if name == current else "") + t["name"], anchor="w",
-                             fill=pal["ACCENT"] if name == current else pal["FG"], font=("Segoe UI", 10))
+        theme = THEMES.get(app.theme_var.get(), THEMES["dark"])
+        mine = bool(theme.get("file"))
+        for button in (self.change_theme_btn, self.delete_theme_btn):
+            button.state(["!disabled"] if mine else ["disabled"])
+        if app.theme_problems:
+            file, problem = app.theme_problems[0]
+            text = f"{file} can't be used: {problem}."
+        elif mine:
+            text = "This is your own theme. To share it, give someone its file from the themes folder."
+        else:
+            text = "A new theme starts as a copy of the one that's chosen, with your own colours."
+        self.theme_hint.configure(text=text)
         c = self.swatches
         c.delete("all")
         c.configure(bg=pal["BG"])
-        dark = THEMES.get(current, THEMES["dark"])["dark"]
-        chosen = app.accent_var.get()
-        for i, (name, (label, on_dark, on_light)) in enumerate(ACCENTS.items()):
+        own = theme.get("ACCENT")
+        self._accent_names = [""] * bool(own) + list(ACCENTS)
+        chosen = "" if own and app.theme_accent.get() else app.accent_var.get()
+        for i, name in enumerate(self._accent_names):
+            label, color = ("Theme's", own) if not name else (ACCENTS[name][0], ACCENTS[name][1 if theme["dark"] else 2])
             cx = 22 + i * 64
-            color = on_dark if dark else on_light
             if name == chosen:
                 c.create_oval(cx - 19, 3, cx + 19, 41, outline=pal["FG"], width=2)
             c.create_oval(cx - 14, 8, cx + 14, 36, fill=color, outline="")
@@ -343,9 +422,9 @@ class SettingsWindow:
 
     def _on_swatch_click(self, event):
         i = int((event.x + 10) // 64)
-        names = list(ACCENTS)
-        if 0 <= i < len(names):
-            self.app.set_theme(accent=names[i])
+        if 0 <= i < len(self._accent_names):
+            self.app.set_theme(accent=self._accent_names[i])
+            self._draw_appearance()
 
     # ------------------------------------------------------------ plugins
     def _build_plugins(self, page, panel, fg, track_bg):
@@ -485,8 +564,8 @@ class SettingsWindow:
         app = self.app
         ttk.Checkbutton(page, text="Make a backup every day", variable=app.backup_var,
                         command=self._toggle_backup).pack(anchor="w")
-        self._hint(page, "Your song list, playlists, favourites, history, stats and settings. Not the music files "
-                         "themselves, and not your Twitch login.")
+        self._hint(page, "Your song list, playlists, favourites, history, stats, themes and settings. Not the music "
+                         "files themselves, and not your Twitch login.")
         self._section(page, "WHERE")
         row = ttk.Frame(page)
         row.pack(fill="x")
@@ -869,6 +948,8 @@ class SettingsWindow:
         self.win.focus_set()
 
     def close(self):
+        if self.app.theme_editor is not None:
+            self.app.theme_editor.cancel()
         self.win.destroy()
         self.app.settings_window = None
 

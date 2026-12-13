@@ -33,10 +33,13 @@ DEFAULT_ACCENT = "green"
 ROLES = ("BG", "PANEL", "FG", "MUTED", "TRACK_BG", "SOFT", "ACCENT", "ACCENT_ACTIVE", "ON_ACCENT")
 
 
-def palette(theme, accent, accent_hex=None):
-    """The colours for a theme and an accent (accent_hex: e.g. from a cover)."""
+def palette(theme, accent, accent_hex=None, own=True):
+    """The colours for a theme and an accent (accent_hex: e.g. from a cover). own: use the theme's
+    own accent if it has one (only the user's themes can, see mythemes.py)."""
     t = THEMES.get(theme) or THEMES[DEFAULT_THEME]
     dark = t["dark"]
+    if accent_hex is None and own:
+        accent_hex = t.get("ACCENT")
     if accent_hex is None:
         a = ACCENTS.get(accent) or ACCENTS[DEFAULT_ACCENT]
         accent_hex = a[1] if dark else a[2]

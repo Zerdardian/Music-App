@@ -28,6 +28,7 @@ from .core.themes import (ACCENTS, DEFAULT_ACCENT, DEFAULT_THEME, ROLES, THEMES,
                           palette, set_title_bar)
 from .ui.stats import StatsPanel
 from .core.history import HEARD_SECONDS, PLAY_FRACTION, PLAY_SECONDS, PlayHistory
+from .core import mythemes
 from .core.jsonfile import load_json, write_json
 from .core.loudness import LoudnessStore
 from .core.recycle import to_recycle_bin
@@ -52,6 +53,7 @@ from .ui.duplicates import DuplicatesWindow
 from .ui.settings import SettingsWindow
 from .core.storage import Storage
 from .ui.tageditor import TagEditor
+from .ui.themeeditor import ThemeEditor
 from .core.tags import TagError, write_tags
 from .core.updater import Updater
 from .core import backup
@@ -459,6 +461,12 @@ class MusicApp:
         self.notify_var = tk.BooleanVar(value=True)  # Settings: notification when a song starts
         self.theme_var = tk.StringVar(value=DEFAULT_THEME)     # Settings › Appearance
         self.accent_var = tk.StringVar(value=DEFAULT_ACCENT)
+        self.theme_accent = tk.BooleanVar(value=True)       # use the theme's own accent, if it has one
+        self.themes_dir = os.path.join(DATA_DIR, "themes")  # the user's own themes (see mythemes.py)
+        self.theme_problems = []    # files there that can't be used: (file, what's wrong)
+        self.theme_editor = None    # the window to make or change a theme, while it's open
+        self._accent_before = True  # theme_accent from before that
+        self._theme_before = None   # while a theme is being made or changed: the one to save and go back to
         self.watch_var = tk.BooleanVar(value=True)   # Settings › Library: add new songs right away
         self.watcher = FolderWatcher(SUPPORTED_EXTENSIONS, iter_audio_files, lambda: self._known | set(self.doubles.songs))
         self.updater = Updater(APP_DIR, DATA_DIR, __version__)
@@ -3467,7 +3475,7 @@ class MusicApp:
         are set again, and every other colour is swapped old -> new."""
         cover = self._cover_accents.get(self._cover_accent_key) if self.cover_accent.get() else None
         theme = self.theme_var.get() if self.theme_var.get() in THEMES else DEFAULT_THEME
-        new = palette(theme, self.accent_var.get(), cover)
+        new = palette(theme, self.accent_var.get(), cover, self.theme_accent.get())
         old = self._palette
         if new != old:
             self._palette = new
@@ -3548,13 +3556,87 @@ class MusicApp:
         """From Settings › Appearance."""
         if theme is not None and theme != self.theme_var.get():
             self.theme_var.set(theme)
+            self.theme_accent.set(True)
             self._cover_accents.clear()      # cover colours are made to suit the theme
         if accent is not None:
-            self.accent_var.set(accent)
+            self.theme_accent.set(accent == "")      # "": the theme's own
+            if accent:
+                self.accent_var.set(accent)
         if cover is not None:
             self.cover_accent.set(cover)
         self._update_cover_accent(force=True)
         self.apply_theme()
+
+    def find_themes(self):
+        """Look in the folder with the user's themes: files may have been added, changed or removed."""
+        if self._theme_before is not None:
+            return
+        before = {name: dict(theme) for name, theme in THEMES.items()}
+        self.theme_problems = mythemes.load(self.themes_dir)
+        if THEMES != before:
+            self._cover_accents.clear()
+            if self.theme_var.get() not in THEMES:
+                self.theme_var.set(DEFAULT_THEME)
+            self._update_cover_accent(force=True)
+            self.apply_theme()
+
+    def edit_theme(self, parent, new=False):
+        """Change the chosen theme, or make a new one that starts as a copy of it."""
+        before = name = self.theme_var.get()
+        if new:
+            colors = {role: THEMES[before][role] for role, _label, _use in mythemes.COLORS.values()
+                      if role in THEMES[before]}
+            name = mythemes.PREFIX + "?"        # (no file can have this name)
+            names = {theme["name"].casefold() for theme in THEMES.values()}
+            title, number = "My theme", 2
+            while title.casefold() in names:
+                title, number = f"My theme {number}", number + 1
+            THEMES[name] = mythemes.make(title, colors, None)
+            self.theme_var.set(name)
+        self._theme_before = before
+        self._accent_before = self.theme_accent.get()
+        self.theme_editor = ThemeEditor(self, parent, name, before)
+
+    def theme_edited(self):
+        """The theme that's being changed has other colours now."""
+        self._cover_accents.clear()
+        if "ACCENT" in THEMES[self.theme_var.get()]:
+            self.theme_accent.set(True)
+        self._update_cover_accent(force=True)
+        self.apply_theme(save=False)
+
+    def theme_saved(self, file, back_to=None):
+        """The theme editor is done: show the theme in this file, or the one from before."""
+        if file is None and self._theme_before is not None:
+            self.theme_accent.set(self._accent_before)
+        self._theme_before = self.theme_editor = None
+        self.theme_problems = mythemes.load(self.themes_dir)
+        name = back_to if file is None else mythemes.PREFIX + os.path.basename(file)[:-5]
+        self.theme_var.set(name if name in THEMES else DEFAULT_THEME)
+        self._cover_accents.clear()
+        self._update_cover_accent(force=True)
+        self.apply_theme()
+        if self.settings_window is not None:
+            self.settings_window.theme_changed()
+
+    def delete_theme(self, parent):
+        """The chosen theme (one of the user's) goes to the Recycle Bin."""
+        theme = THEMES[self.theme_var.get()]
+        if not theme.get("file") or not messagebox.askyesno(
+                "Delete theme", f"Delete the theme “{theme['name']}”?\n\nIts file goes to the Recycle Bin.", parent=parent):
+            return
+        try:
+            gone = to_recycle_bin([theme["file"]])
+        except OSError:
+            gone = []
+        if not gone and os.path.exists(theme["file"]):
+            messagebox.showerror("Delete theme", "The file couldn't be deleted.", parent=parent)
+            return
+        self.theme_saved(None, DEFAULT_THEME)
+
+    def open_themes_folder(self):
+        os.makedirs(self.themes_dir, exist_ok=True)
+        os.startfile(self.themes_dir)
 
     def _update_cover_accent(self, force=False):
         """Accent from the cover: work out the playing album's colour (in the
@@ -3682,7 +3764,8 @@ class MusicApp:
             "autostart_wait": self.autostart_wait.get(),
             "autostart_told": self._autostart_told,
             "notifications": self.notify_var.get(),
-            "theme": self.theme_var.get(),
+            "theme": self._theme_before or self.theme_var.get(),
+            "theme_accent": self._accent_before if self._theme_before else self.theme_accent.get(),
             "accent": self.accent_var.get(),
             "cover_accent": self.cover_accent.get(),
             "watch_folders": self.watch_var.get(),
@@ -3730,7 +3813,9 @@ class MusicApp:
             self.window_buttons[button] = choice if choice in choices else old[button]
         self.notify_var.set(bool(data.get("notifications", True)))
         theme, accent = data.get("theme"), data.get("accent")
+        self.theme_problems = mythemes.load(self.themes_dir)
         self.theme_var.set(theme if theme in THEMES else DEFAULT_THEME)
+        self.theme_accent.set(bool(data.get("theme_accent", True)))
         self.accent_var.set(accent if accent in ACCENTS else DEFAULT_ACCENT)
         self.cover_accent.set(bool(data.get("cover_accent", False)))
         self.watch_var.set(bool(data.get("watch_folders", True)))

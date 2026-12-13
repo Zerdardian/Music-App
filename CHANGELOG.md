@@ -9,7 +9,12 @@ wasn't kept.
 
 ## Music Player
 
-### 1.14.1 (2026-12-13)
+### 1.15.0 (2026-12-13)
+- Simple themes: make your own themes with your own colours in Settings › Appearance. A new theme
+  starts as a copy of the one that's chosen, the whole player shows the colours while you pick them,
+  and you're told when something becomes hard to read. A theme can have its own accent colour. - 1.15.0
+- Your own themes can be changed and deleted, and are in the backups. Each one is a small file in the
+  themes folder, so you can share it, or add one from someone else. - 1.15.0
 - Mini player: the pin keeps it in its place, so it can't be dragged by accident. If it stays on top
   of other windows is now a choice in Settings › Window. - 1.14.1
 - Mini player: a small card with the cover, the song and the buttons, on top of your other windows.
