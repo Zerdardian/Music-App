@@ -26,7 +26,7 @@ SETTINGS_KEYS = ("volume", "shuffle", "repeat", "output_device", "autoplay",
                  "media_keys", "remote_control", "crossfade", "crossfade_albums", "soft_start_stop", "volume_levelling",
                  "tray", "tray_popup", "mini", "close_button", "minimise_button", "autostart_hidden", "autostart_wait", "autostart_told",
                  "notifications", "theme", "theme_accent", "layout", "font", "text_size", "row_height",
-                 "albums", "album_covers", "accent", "cover_accent", "plugins",
+                 "albums", "album_covers", "album_sort", "artist_sort", "accent", "cover_accent", "plugins",
                  "trusted_plugins", "hidden_plugins", "watch_folders", "best_format", "check_updates", "backup")
 SESSION_KEYS = ("now_playing", "up_next", "view")
 

@@ -99,6 +99,9 @@ COLUMNS = {
     "stat": ("Plays", 120, False, "e"),   # only in Recently / Most played
 }
 COVER_MARGIN = 8       # pixels above and below a cover in the list, together
+# How the grids can be sorted: {order: (its button, the largest or newest first at first?)}
+GRID_SORTS = {"album_sort": {"artist": ("Artist", False), "title": ("A to Z", False), "year": ("Release date", True)},
+              "artist_sort": {"title": ("A to Z", False), "albums": ("Number of albums", True)}}
 SLEEP_MINUTES = (15, 30, 45, 60, 90)   # the sleep timer's choices
 MOST_SKIPPED = 100    # songs in a row that can't be played, before the music stops
 SLEEP_FADE = 10       # seconds the music fades out before the sleep timer pauses it
@@ -443,6 +446,11 @@ class MusicApp:
         self.storage = Storage(DATA_DIR, legacy_state=STATE_FILE, legacy_cache=CACHE_FILE)
         self._saved = self.storage.load()
         self.cache = MetaCache(self.storage.cache_file)
+        self.grid_sorts = {}        # "album_sort" / "artist_sort" -> [order, the other way around?]
+        for name, orders in GRID_SORTS.items():
+            saved = self._saved.get(name)
+            good = isinstance(saved, list) and len(saved) == 2 and saved[0] in list(orders) and isinstance(saved[1], bool)
+            self.grid_sorts[name] = list(saved) if good else [next(iter(orders)), False]
         self.look = fonts.clean(self._saved)        # Settings › Layout: the font, the text size and the row height
         self.fonts = fonts.Fonts(root)
         self.covers.set_thumb_size(self.look["row_height"] - COVER_MARGIN)
@@ -716,6 +724,9 @@ class MusicApp:
                         font=("Segoe UI", 9))
         style.map("Side.TButton", background=[("active", TRACK_BG)], foreground=[("active", FG)])
         style.configure("Main.TButton", font=fonts.LIST)        # (the main window has its own font)
+        style.configure("Sort.Main.TButton", font=fonts.SMALL, foreground=MUTED, padding=(10, 4))
+        style.map("Sort.Main.TButton", foreground=[("active", FG)])
+        style.configure("SortOn.Main.TButton", font=fonts.SMALL, foreground=ACCENT, background=TRACK_BG, padding=(10, 4))
         style.configure("Main.Side.TButton", font=fonts.SMALL)
         style.configure("Accent.TButton", background=ACCENT, foreground=ON_ACCENT,
                         font=("Segoe UI", 10, "bold"), padding=(16, 6))
@@ -851,6 +862,12 @@ class MusicApp:
         ttk.Button(self.queue_bar, text="Save as playlist…", style="Main.TButton", command=self.save_queue).pack(
             side="left", padx=6)
         ttk.Button(self.queue_bar, text="Clear", style="Main.TButton", command=self.clear_queue).pack(side="left")
+
+        # Only there in Albums and Artists
+        self.sort_bar = ttk.Frame(main, padding=(16, 8, 16, 0))
+        ttk.Label(self.sort_bar, text="Sort by", style="Muted.TLabel", font=fonts.SMALL).pack(side="left", padx=(0, 8))
+        self.sort_buttons = {name: {order: ttk.Button(self.sort_bar, command=lambda n=name, o=order: self.sort_grid(n, o))
+                                    for order in orders} for name, orders in GRID_SORTS.items()}
 
         # Song table
         list_frame = tk.Frame(main, bg=PANEL)
@@ -1260,6 +1277,11 @@ class MusicApp:
             (self._grid_shown or self.table_frame).pack_forget()
             self._grid_shown = grid
             (grid or self.table_frame).pack(fill="both", expand=True, padx=16, pady=8)
+        if self.view in GRIDS:
+            self._show_grid_sort()
+            self.sort_bar.pack(fill="x", before=grid)
+        else:
+            self.sort_bar.pack_forget()
         waiting = len(self._view_paths(QUEUE)) if self.view == QUEUE else 0
         if waiting:
             self.queue_bar.pack(fill="x", before=self.table_frame)
@@ -1412,17 +1434,46 @@ class MusicApp:
         return [k for k in self.album_rows if is_album(k)]
 
     def _refresh_album_grid(self):
-        """Rebuild the album grid: sorted by artist, then year, then title; filtered by search."""
+        """Rebuild the album grid: sorted by artist, then year, then title; filtered by search. (Or sorted by what's
+        chosen above it.)"""
         self._albums_job = None
         albums = [self._album_info(k) for k in self._all_albums()]
         if self.query:
             albums = [a for a in albums
                       if all(w in normalise(f"{a['title']} {a['artist']} {a['year']}") for w in self.query)]
+        # The order within the same artist, year or title; then the order that's chosen, either way around.
         albums.sort(key=lambda a: (a["artist"].casefold(), a["year"] or "9999", a["title"].casefold()))
+        order, other_way = self.grid_sorts["album_sort"]
+        albums.sort(key={"artist": lambda a: a["artist"].casefold(), "title": lambda a: normalise(a["title"]),
+                         "year": lambda a: a["year"]}[order],
+                    reverse=GRID_SORTS["album_sort"][order][1] != other_way)
+        if order == "year":
+            albums.sort(key=lambda a: not a["year"])        # without a year: always at the end
         self.album_grid.empty_text = ("No albums match your search" if self.query else
                                       "No albums yet. Albums appear here once songs with album tags are added.")
         self.album_grid.set_albums(albums)
         self._update_view_header()
+
+    def sort_grid(self, name, order):
+        """A button above the albums or artists: sort by this, or the other way around if it already is."""
+        chosen, other_way = self.grid_sorts[name]
+        self.grid_sorts[name] = [order, not other_way if order == chosen else False]
+        self._show_grid_sort()
+        self._refresh_grid()
+        self._grid_for(self.view).scroll_to_top()
+        self._save_state()
+
+    def _show_grid_sort(self):
+        for name, buttons in self.sort_buttons.items():
+            chosen, other_way = self.grid_sorts[name]
+            for order, button in buttons.items():
+                button.pack_forget()
+                if name != ("album_sort" if self.view == ALBUMS else "artist_sort"):
+                    continue
+                text, down = GRID_SORTS[name][order]
+                arrow = "" if order != chosen else "  ▼" if down != other_way else "  ▲"
+                button.configure(text=text + arrow, style="SortOn.Main.TButton" if arrow else "Sort.Main.TButton")
+                button.pack(side="left", padx=(0, 6))
 
     def _schedule_album_refresh(self):
         # While a folder is loading, redraw the grid at most twice a second.
@@ -1524,7 +1575,11 @@ class MusicApp:
         artists = [self._artist_info(k) for k in self.artist_rows]
         if self.query:
             artists = [a for a in artists if all(w in a["search"] for w in self.query)]
-        artists.sort(key=lambda a: (a["key"] == UNKNOWN_ARTIST, a["search"]))
+        artists.sort(key=lambda a: a["search"])
+        order, other_way = self.grid_sorts["artist_sort"]
+        artists.sort(key=(lambda a: len(a["albums"])) if order == "albums" else (lambda a: a["search"]),
+                     reverse=GRID_SORTS["artist_sort"][order][1] != other_way)
+        artists.sort(key=lambda a: a["key"] == UNKNOWN_ARTIST)
         self.artist_grid.empty_text = ("No artists match your search" if self.query else
                                        "No artists yet. Artists appear here once songs are added.")
         self.artist_grid.set_albums(artists)
@@ -4033,6 +4088,7 @@ class MusicApp:
             "accent": self.accent_var.get(),
             "layout": self.layout_id,
             **self.look,
+            **self.grid_sorts,
             "cover_accent": self.cover_accent.get(),
             "watch_folders": self.watch_var.get(),
             "best_format": self.best_var.get(),
