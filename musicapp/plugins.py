@@ -20,6 +20,7 @@ the files it has now (see core/trust.py).
 """
 
 import importlib.util
+import io
 import json
 import os
 import re
@@ -35,6 +36,7 @@ from .core import trust
 from .core.artists import split_names
 from .core.layouts import BLOCK_PLACES, BLOCK_SIZE
 from .core.recycle import to_recycle_bin
+from .core.tags import prepare_cover
 from .core.themes import DEFAULT_THEME, accent_from_cover
 from .ui import fonts
 
@@ -195,6 +197,41 @@ class PluginAPI:
         m = self._app.meta.get(path)
         return m and {"path": path, "title": m["title"], "artist": m["artist"], "album": m["album"],
                       "length": m["length"]}
+
+    @property
+    def loading(self):
+        """Is the player still reading the library? Then it doesn't know every song and cover yet."""
+        return bool(self._app.scanning)
+
+    def albums(self):
+        """Every album in the library: [{"album", "artist", "songs": [paths], "cover": has it one?}]. A song
+        without an album is on its own, with "album": ""."""
+        app, found = self._app, []
+        for key, paths in app.album_rows.items():
+            songs = sorted(p for p in paths if p in app.meta)
+            if songs:
+                first = app.meta[songs[0]]
+                found.append({"album": first["album"], "artist": first.get("albumartist") or first["artist"],
+                              "songs": songs, "cover": app.covers.has_cover(key)})
+        return found
+
+    def save_cover(self, paths, picture, progress=None, done=None):
+        """Put a picture (a PIL image) in these songs' files as their cover; songs that have one already keep
+        it. None takes the picture out again. It's done a few songs at a time: progress(how many so far),
+        and at the end done(changed paths, [(path, what went wrong)])."""
+        cover = "remove"
+        if picture is not None:
+            data = io.BytesIO()
+            picture.save(data, "PNG")
+            cover = prepare_cover(data, 800)
+
+        def guarded(callback):
+            return callback and (lambda *args: self._closed or self._manager.guard(self._info, callback, *args))
+        self._app.save_cover(paths, cover, guarded(progress), guarded(done))
+
+    def folder_cover_changed(self, folder):
+        """Tell the player that a cover.jpg was put in a folder with songs, or taken out."""
+        self._app.folder_cover_changed(os.path.normpath(folder))
 
     def cover(self, path, size=300):
         """The cover of a song as a square picture (a PIL image), or None. Reads from disk, so

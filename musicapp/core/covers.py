@@ -201,6 +201,11 @@ class CoverStore:
         """The cover image file next to a song (cover.jpg, folder.png, ...), or None."""
         return self._folder_cover(path)
 
+    def forget_folder(self, folder):
+        """A cover image was put in this folder, or taken out."""
+        with self._lock:
+            self._folder_cache.pop(folder, None)
+
     def reload(self, key, paths):
         """Look for an album's cover again (after its songs' pictures or tags changed).
         GUI thread; reads a few files. True if the album has a cover now."""

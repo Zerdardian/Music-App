@@ -28,8 +28,9 @@ class TagError(Exception):
     pass
 
 
-def prepare_cover(image_path):
-    """Read a picture file and return (JPEG bytes, "image/jpeg"), scaled to at most MAX_COVER."""
+def prepare_cover(image_path, most=MAX_COVER):
+    """Read a picture (a file, or an open one) and return (JPEG bytes, "image/jpeg"), scaled to at most
+    `most` pixels."""
     try:
         image = Image.open(image_path)
         image.load()
@@ -40,7 +41,7 @@ def prepare_cover(image_path):
         rgba = image.convert("RGBA")
         background.paste(rgba, mask=rgba.split()[3])  # transparent parts become black
         image = background
-    image.thumbnail((MAX_COVER, MAX_COVER), Image.LANCZOS)
+    image.thumbnail((most, most), Image.LANCZOS)
     out = io.BytesIO()
     image.save(out, "JPEG", quality=90)
     return out.getvalue(), "image/jpeg"

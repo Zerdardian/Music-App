@@ -44,7 +44,7 @@ from .core.logs import DayLog, ErrorStream
 from .core.library import Loader, MetaCache
 from .control.mediakeys import MediaKeys
 from .core.player import (CROSSFADE_CHOICES, SOFT_CHOICES, SUPPORTED_EXTENSIONS, Player,
-                          output_devices, read_metadata)
+                          output_devices, read_embedded_cover, read_metadata)
 from .control.remote import RemoteServer, png_bytes
 from .control.instance import InstanceGuard
 from .control.tray import PAUSED, PLAYING, Tray
@@ -750,8 +750,9 @@ class MusicApp:
         style.configure("Control.TButton", font=("Segoe MDL2 Assets", 11), padding=(12, 9))     # previous, next, stop
         style.configure("Narrow.Control.TButton", padding=(8, 9))       # (under a narrow sidebar)
         style.configure("Narrow.Play.TButton", padding=(12, 9))
-        style.configure("TCheckbutton", background=BG, foreground=FG)
-        style.map("TCheckbutton", background=[("active", BG)])
+        for kind in ("TCheckbutton", "TRadiobutton"):
+            style.configure(kind, background=BG, foreground=FG)
+            style.map(kind, background=[("active", BG)], foreground=[("disabled", MUTED)])
         style.configure("Horizontal.TScale", background=MUTED, troughcolor=TRACK_BG,
                         bordercolor=BG, lightcolor=MUTED, darkcolor=MUTED)
         style.configure("Vertical.TScrollbar", background=TRACK_BG, troughcolor=PANEL,
@@ -2192,6 +2193,55 @@ class MusicApp:
             self._flash(f"Saved info of {plural(len(done))}" if len(done) != 1
                         else f"Saved “{self.meta[done[0]]['title']}”")
         return failed
+
+    def save_cover(self, paths, cover, progress=None, done=None):
+        """Put a cover (image bytes, mime type) in songs that have none, or take it out again ("remove").
+        Songs with a picture of their own keep that. It can be hundreds of files, so a few at a time with
+        the window working in between. progress(number so far); done(changed paths, [(path, error)])."""
+        todo, details, failed = list(dict.fromkeys(paths)), {}, []
+
+        def step():
+            if self._closed:
+                return
+            until = time.monotonic() + 0.04
+            while todo and time.monotonic() < until:
+                path = todo.pop(0)
+                if path in self.meta and (cover == "remove" or read_embedded_cover(path) is None):
+                    measured = self.loudness.tracks[path][2] if self.loudness.is_current(path) else None
+                    resume = self.player.release() if self.player.current == path else None
+                    try:
+                        write_tags(path, {}, cover)
+                        stat = os.stat(path)
+                        details[path] = read_metadata(path)
+                        self.cache.put(path, stat, details[path])
+                        if measured is not None:        # (the music in it is the same)
+                            self.loudness.put(path, stat.st_mtime, stat.st_size, measured)
+                    except (TagError, OSError) as exc:
+                        failed.append((path, str(exc)))
+                    finally:
+                        self.player.restore(resume)
+            if todo:
+                if progress is not None:
+                    progress(len(details) + len(failed))
+                self.root.after(5, step)
+                return
+            self._show_details({p: m for p, m in details.items() if p in self.meta}, new_cover=True)
+            self._covers_changed()
+            self.cache.save(self.library + self._unloaded_saved)
+            if done is not None:
+                done(list(details), failed)
+        step()
+
+    def _covers_changed(self):
+        self._update_now_playing()
+        if not self.scanning:
+            self.covers.save_thumb_cache(self.album_rows)
+
+    def folder_cover_changed(self, folder):
+        """A cover.jpg was put in this folder, or taken out: look again for the albums in it."""
+        self.covers.forget_folder(folder)
+        self._show_details({p: self.meta[p] for p in self.library if os.path.dirname(p) == folder}, new_cover=True)
+        self._covers_changed()
 
     def _show_details(self, details, new_cover=False):
         """Songs got other details ({path: what's in the file}): update everything that shows them."""
