@@ -10,6 +10,10 @@ wasn't kept.
 
 ### Not released yet
 
+### 1.5.0 (2026-12-13)
+- The Stream Deck plugin comes with the player: install or update it in Settings › Controls. The
+  Stream Deck app does the rest, so Python isn't needed for it anymore.
+
 ### 1.4.0 (2026-12-13)
 - Backups: every day, and whenever you want, in Settings › Backup. They have your song list,
   playlists, favourites, history, stats and settings, and you can go back to any of them.
@@ -115,6 +119,10 @@ The first version with a number. It had:
 - A small plugin to start from.
 
 ## Stream Deck plugin
+
+### 1.3 (2026-12-13)
+- The plugin is one file now (`com.musicplayer.remote.streamDeckPlugin`): double-click it to
+  install it.
 
 ### 1.2 (2026-12-12)
 - New actions: Next Album, Sleep Timer and Playlist Dial.

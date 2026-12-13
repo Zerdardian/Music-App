@@ -4,7 +4,6 @@ Like the main window: categories in a sidebar on the left, the chosen one's
 settings on the right.
 """
 
-import json
 import os
 import platform
 import sys
@@ -15,6 +14,7 @@ from tkinter import filedialog, messagebox, ttk
 from .. import __version__
 from ..core.themes import ACCENTS, THEMES
 
+from ..control import streamdeck
 from ..control.remote import DEFAULT_PORT
 from ..core.logs import errors_today
 from ..core.history import HEARD_SECONDS, PLAY_SECONDS
@@ -36,8 +36,6 @@ PAGES = (
     ("about", "  ⓘ   About", "About"),
 )
 ASSETS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets")
-PLUGIN_MANIFEST = os.path.join(os.environ.get("APPDATA", ""), "Elgato", "StreamDeck", "Plugins",
-                               "com.musicplayer.remote.sdPlugin", "manifest.json")
 SHORTCUTS = (
     ("Space", "Play / pause"), ("Ctrl+L", "Add to / remove from Favourites"),
     ("Ctrl+→  /  Ctrl+←", "Next / previous song"), ("Ctrl+F", "Search"),
@@ -393,6 +391,48 @@ class SettingsWindow:
         ttk.Checkbutton(page, text="Allow Stream Deck control", variable=app.remote_var,
                         command=self._toggle_remote).pack(anchor="w")
         self.remote_hint = self._hint(page)
+        row = ttk.Frame(page)
+        row.pack(fill="x", pady=(14, 0))
+        self.deck_btn = ttk.Button(row, style="Accent.TButton", command=self._install_deck)
+        self.deck_text = ttk.Label(row, wraplength=TEXT_WIDTH - 130, justify="left")
+        self.deck_text.pack(side="left")
+        self._deck_opened = False        # the plugin's file was just handed to the Stream Deck app
+        self._update_deck()
+
+    def _update_deck(self):
+        """Runs while Settings is open: the plugin in the Stream Deck app, and the one that comes with the player."""
+        here, new = streamdeck.installed(), streamdeck.included()
+        can_install = new is not None and (here is None or here < new)
+        if here is None:
+            text = "The plugin isn't installed."
+        elif can_install:
+            text = f"Version {streamdeck.show(here)} of the plugin is installed. " \
+                   f"Version {streamdeck.show(new)} is ready to install."
+        else:
+            text = f"Version {streamdeck.show(here)} of the plugin is installed."
+        if new is None:
+            text += " Its file is missing from the player's folder."
+        elif can_install and not streamdeck.has_app():
+            can_install = False
+            text = "To use a Stream Deck, install Elgato's Stream Deck app first."
+        elif can_install and self._deck_opened:
+            text = "The Stream Deck app takes it from here." + (" Your keys stay as they are." if here else "")
+        if not can_install:
+            self._deck_opened = False
+        self.deck_text.configure(text=text)
+        self.deck_btn.configure(text="Install" if here is None else "Update")
+        if can_install:
+            self.deck_btn.pack(side="right", before=self.deck_text)
+        else:
+            self.deck_btn.pack_forget()
+        self.win.after(1000, self._update_deck)
+
+    def _install_deck(self):
+        try:
+            streamdeck.install()
+            self._deck_opened = True
+        except OSError as exc:
+            messagebox.showerror("Can't open the plugin", str(exc), parent=self.win)
 
     def _build_backup(self, page, panel, fg, track_bg):
         app = self.app
@@ -630,11 +670,7 @@ class SettingsWindow:
                 return metadata.version(package)
             except metadata.PackageNotFoundError:
                 return "not installed"
-        try:
-            with open(PLUGIN_MANIFEST, encoding="utf-8") as f:
-                plugin = json.load(f).get("Version", "?").removesuffix(".0")
-        except (OSError, ValueError):
-            plugin = "not installed"
+        plugin = streamdeck.installed()
         try:
             import pygame
             sdl = ".".join(map(str, pygame.get_sdl_version()))
@@ -646,7 +682,7 @@ class SettingsWindow:
         return (
             ("Music Player", __version__),
             ("Errors today", f"{errors} (see Open logs)" if errors else "None"),
-            ("Stream Deck plugin", plugin),
+            ("Stream Deck plugin", streamdeck.show(plugin) if plugin else "not installed"),
             ("Python", f"{platform.python_version()} ({platform.architecture()[0]})"),
             ("Audio", audio),
             ("Libraries", f"mutagen {version('mutagen')} · Pillow {version('pillow')} · "

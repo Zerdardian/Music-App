@@ -39,6 +39,7 @@ from .core.player import (CROSSFADE_CHOICES, SOFT_CHOICES, SUPPORTED_EXTENSIONS,
 from .control.remote import RemoteServer, png_bytes
 from .control.instance import InstanceGuard
 from .control.tray import Tray
+from .control import streamdeck
 from .ui.duplicates import DuplicatesWindow
 from .ui.settings import SettingsWindow
 from .core.storage import Storage
@@ -486,6 +487,8 @@ class MusicApp:
         updated = self.updater.result()
         if updated is not None:             # the player was just updated (or that didn't work)
             self._notice = f"Updated to version {updated['to']}" if updated.get("ok") else "Updating didn't work"
+            if updated.get("ok") and streamdeck.outdated():
+                self._notice += "  ·  there's a newer Stream Deck plugin too: see Settings › Controls"
             self._flash(self._notice, 8000)
             if not updated.get("ok"):
                 self.updater.state, self.updater.error = "error", str(updated.get("error"))
