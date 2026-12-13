@@ -9,7 +9,9 @@ wasn't kept.
 
 ## Music Player
 
-### 1.15.1 (2026-12-13)
+### 1.15.2 (2026-12-13)
+- Plugins you don't need can be hidden in Settings › Plugins, such as the example. Plugins from
+  someone else can also be removed: they go to the Recycle Bin. - 1.15.2
 - The player asks before a plugin from someone else runs for the first time, and tells what a plugin
   can do. It asks again when the plugin's files have changed. - 1.15.1
 - Settings › Plugins shows if a plugin comes with the player or from someone else. It looks at the

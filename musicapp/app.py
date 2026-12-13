@@ -3778,6 +3778,7 @@ class MusicApp:
             "backup": self.backups.settings(),
             "plugins": sorted(self.plugins.enabled),
             "trusted_plugins": self.plugins.trusted,
+            "hidden_plugins": sorted(self.plugins.hidden),
             "now_playing": self._now_playing_state(),
         }
         self.storage.save(data)  # writes only the files that changed
@@ -3830,6 +3831,9 @@ class MusicApp:
         self.backup_var.set(self.backups.auto)
         enabled = data.get("plugins")
         self.plugins.enabled = {p for p in enabled if isinstance(p, str)} if isinstance(enabled, list) else set()
+        hidden = data.get("hidden_plugins")
+        self.plugins.hidden = {p for p in hidden if isinstance(p, str)} - self.plugins.enabled \
+            if isinstance(hidden, list) else set()
         trusted = data.get("trusted_plugins")
         self.plugins.trusted = {p: f for p, f in trusted.items() if isinstance(f, str)} \
             if isinstance(trusted, dict) else {}

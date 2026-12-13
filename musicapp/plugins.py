@@ -33,6 +33,7 @@ from collections import Counter
 from . import __version__
 from .core import trust
 from .core.artists import split_names
+from .core.recycle import to_recycle_bin
 from .core.themes import DEFAULT_THEME, accent_from_cover
 
 EVENTS = ("song_started", "library_changed", "app_closing")
@@ -332,6 +333,7 @@ class PluginManager:
         self.plugins = {}          # id -> PluginInfo, in name order
         self.enabled = set()       # ids the user turned on (saved in the settings)
         self.trusted = {}          # id -> fingerprint of the files the user said yes to (saved too)
+        self.hidden = set()        # ids that aren't in the list in Settings (saved too); always off
         self.refused = []          # names of plugins that were on, but weren't started without asking
         # Python would run what's saved in a plugin's __pycache__ instead of the code itself, and
         # fingerprints leave that out. So for plugins it's kept elsewhere.
@@ -415,6 +417,7 @@ class PluginManager:
     def set_enabled(self, pid, on):
         """The user's choice in Settings: start or stop it, and remember."""
         if on:
+            self.hidden.discard(pid)
             self.enabled.add(pid)
             ok = self.start(pid)
             if not ok:
@@ -423,6 +426,34 @@ class PluginManager:
         self.enabled.discard(pid)
         self.stop(pid)
         return True
+
+    def hide(self, pid, hidden=True):
+        """Leave it out of the list in Settings. It's turned off too: nothing runs unseen."""
+        if hidden:
+            self.set_enabled(pid, False)
+            self.hidden.add(pid)
+        else:
+            self.hidden.discard(pid)
+
+    def remove(self, pid):
+        """Turn it off and move its folder to the Recycle Bin. Returns False if that doesn't work.
+        What it saved (in data/plugins) stays."""
+        info = self.plugins[pid]
+        self.set_enabled(pid, False)
+        try:
+            if os.path.islink(info.folder) or os.path.isjunction(info.folder):
+                os.rmdir(info.folder)       # only the link: the real folder is somewhere else
+            else:
+                to_recycle_bin([info.folder])
+        except OSError as exc:
+            self.log(f"[{pid}] couldn't be removed: {exc}")
+        gone = not os.path.lexists(info.folder)
+        if gone:
+            self.trusted.pop(pid, None)
+            self.hidden.discard(pid)
+            self.log(f"[{pid}] removed")
+        self.discover()
+        return gone
 
     def start(self, pid):
         info = self.plugins.get(pid)

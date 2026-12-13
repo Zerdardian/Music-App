@@ -442,6 +442,7 @@ class SettingsWindow:
         self.plugin_list.pack(fill="both", expand=True)
         self.plugin_rows = self.plugin_list.page
         self._plugin_vars = {}
+        self._hidden_shown = False          # are the hidden plugins in the list too?
         self._fill_plugins()
 
     def _rescan_plugins(self):
@@ -458,14 +459,24 @@ class SettingsWindow:
                             "see README.md in the plugins folder.", indent=False)
             return
         pal = self.app._palette
-        for info in plugins:
+        hidden = [info for info in plugins if info.id in self.app.plugins.hidden]
+        shown = [info for info in plugins if info not in hidden]
+        for info in shown + (hidden if self._hidden_shown else []):
             row = ttk.Frame(box)
-            row.pack(anchor="w", fill="x", pady=(0, 10))
+            row.pack(anchor="w", fill="x", pady=(0, 10), padx=(0, 8))
             var = tk.BooleanVar(value=info.running)
             self._plugin_vars[info.id] = var
             title = short(info.name) + (f"  {short(info.version, 20)}" if info.version else "")
-            ttk.Checkbutton(row, text=title, variable=var,
-                            command=lambda i=info, v=var: self._toggle_plugin(i, v)).pack(anchor="w")
+            top = ttk.Frame(row)
+            top.pack(fill="x")
+            ttk.Checkbutton(top, text=title, variable=var,
+                            command=lambda i=info, v=var: self._toggle_plugin(i, v)).pack(side="left")
+            # One that comes with the player would be back after an update: that can only be hidden.
+            if not info.standard:
+                ttk.Button(top, text="Remove…", style="Side.TButton", width=10,
+                           command=lambda i=info: self._remove_plugin(i)).pack(side="right", padx=(6, 0))
+            ttk.Button(top, text="Show" if info in hidden else "Hide", style="Side.TButton", width=5,
+                       command=lambda i=info, h=info not in hidden: self._hide_plugin(i, h)).pack(side="right")
             text = info.description
             if info.author:
                 text += f"  ·  by {short(info.author)}" + ("" if info.standard else " (not checked)")
@@ -483,7 +494,31 @@ class SettingsWindow:
             if problem:
                 tk.Label(row, text=problem, bg=pal["BG"], fg="#e5484d", font=("Segoe UI", 9), wraplength=470,
                          justify="left", padx=0).pack(anchor="w", padx=(22, 0))
+        if hidden:
+            text = "Don't show hidden plugins" if self._hidden_shown else f"Show hidden plugins ({len(hidden)})"
+            ttk.Button(box, text=text, style="Side.TButton", command=self._toggle_hidden).pack(anchor="w", pady=(4, 0))
         self.plugin_list.bind_wheel()
+
+    def _toggle_hidden(self):
+        self._hidden_shown = not self._hidden_shown
+        self.win.after_idle(self._fill_plugins)
+
+    def _hide_plugin(self, info, hide):
+        self.app.plugins.hide(info.id, hide)
+        self.app._save_state()
+        self.win.after_idle(self._fill_plugins)
+
+    def _remove_plugin(self, info):
+        if not messagebox.askyesno(
+                "Remove a plugin", f"Remove “{short(info.name)}”?\n\nIt's turned off, and its folder goes to the Recycle "
+                "Bin. Its settings stay, in case you put it back.", default="no", parent=self.win):
+            return
+        gone = self.app.plugins.remove(info.id)
+        self.app._save_state()
+        self.win.after_idle(self._fill_plugins)
+        if not gone:
+            messagebox.showerror("Remove a plugin", "It's turned off, but its folder couldn't be removed. Maybe a file in it "
+                                 "is still in use: try again after restarting the player.", parent=self.win)
 
     def _toggle_plugin(self, info, var):
         app, on = self.app, var.get()
