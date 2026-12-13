@@ -132,7 +132,8 @@ class SongDrag:
                 if i == app.FAVOURITES_NAV_INDEX:
                     return ("favourite", None, widget, i)
             return None
-        if widget in (app.new_pl_btn, app.nav_hint):
+        below = widget is app.side_scroll.page and y_root > app.nav_pl.winfo_rooty()    # under all the lists
+        if below or widget in (app.new_pl_btn, app.nav_hint):
             return ("new", None, None, None)
         if widget in (app.tree, self._line) and app.reorder_blocked() is None:
             return ("reorder", self._insert_point(y_root - app.tree.winfo_rooty()), None, None)

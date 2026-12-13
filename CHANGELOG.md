@@ -10,6 +10,9 @@ wasn't kept.
 
 ### Not released yet
 
+### 1.9.2 (2026-12-13)
+- The plugins are below the playlists in the sidebar.
+
 ### 1.9.1 (2026-12-13)
 - The sidebar scrolls when it has more plugins and playlists than fit: with the mouse wheel, a
   touchpad, or the slim bar next to it. It also scrolls when you drag songs to its top or bottom.

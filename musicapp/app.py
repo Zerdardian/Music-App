@@ -826,29 +826,28 @@ class MusicApp:
         self.nav_smart.bind("<<ListboxSelect>>", self._on_smart_nav)
         self.nav_smart.bind("<Button-3>", self._on_smart_right_click)
 
-        # PLUGINS: items added by plugins (only shown when there are any).
-        self.plugin_head = ttk.Label(side, text="PLUGINS", style="SideHead.TLabel",
-                                     padding=(16, 18, 16, 4))
-        self.nav_plugins = tk.Listbox(side, height=1, **box_opts)
-        self.nav_plugins.bind("<<ListboxSelect>>", self._on_plugin_nav)
-        self._plugin_nav_items = []
-
         head = ttk.Frame(side, style="Side.TFrame", padding=(16, 18, 8, 4))
         head.pack(fill="x")
-        self._playlists_head = head
         ttk.Label(head, text="PLAYLISTS", style="SideHead.TLabel").pack(side="left")
         self.new_pl_btn = ttk.Button(head, text="＋ New", style="Side.TButton",
                                      command=self.new_playlist)
         self.new_pl_btn.pack(side="right")
 
         self.nav_pl = tk.Listbox(side, height=1, **box_opts)
-        self.nav_pl.pack(fill="both", expand=True, padx=8, pady=(0, 8))
+        self.nav_pl.pack(fill="x", padx=8)
         self.nav_pl.bind("<<ListboxSelect>>", self._on_playlist_select)
         self.nav_pl.bind("<Double-Button-1>", lambda e: self._play_playlist_at(e.y))
         self.nav_pl.bind("<Button-3>", self._on_playlist_right_click)
         self.nav_hint = ttk.Label(side, text="No playlists yet.\nDrag songs here, or\n"
                                   "right-click a song\n→ Add to playlist", style="SideHead.TLabel",
                                   padding=(16, 0, 16, 12), font=("Segoe UI", 9), justify="left")
+
+        # PLUGINS: items added by plugins (only shown when there are any).
+        self.plugin_head = ttk.Label(side, text="PLUGINS", style="SideHead.TLabel",
+                                     padding=(16, 18, 16, 4))
+        self.nav_plugins = tk.Listbox(side, height=1, **box_opts)
+        self.nav_plugins.bind("<<ListboxSelect>>", self._on_plugin_nav)
+        self._plugin_nav_items = []
         self.side_scroll.bind_wheel()
 
     def _build_player_area(self, parent):
@@ -3404,8 +3403,8 @@ class MusicApp:
         if items:
             box.configure(height=len(items))
             if not box.winfo_manager():
-                self.plugin_head.pack(anchor="w", fill="x", before=self._playlists_head)
-                box.pack(fill="x", padx=8, before=self._playlists_head)
+                self.plugin_head.pack(anchor="w", fill="x", after=self.nav_pl)
+                box.pack(fill="x", padx=8, pady=(0, 8), after=self.plugin_head)
         else:
             self.plugin_head.pack_forget()
             box.pack_forget()
