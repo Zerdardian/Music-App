@@ -361,19 +361,23 @@ class SettingsWindow:
         self.layout_hint = self._hint(bottom, indent=False)
         self.layout_hint.pack_configure(pady=(8, 0))
 
-        self._section(bottom, "TEXT AND ROWS")
-        row = ttk.Frame(bottom)
-        row.pack(fill="x")
+        self._section(bottom, "TEXT, ROWS AND ALBUMS")
+        rows = [ttk.Frame(bottom), ttk.Frame(bottom)]
+        rows[0].pack(fill="x")
+        rows[1].pack(fill="x", pady=(6, 0))
         self.look_combos = {}
-        for key, text, width, values in (
-                ("font", "Font", 21, app.fonts.families()), ("text_size", "Size", 4, list(fonts.SIZES)),
-                ("row_height", "Rows", 10, list(fonts.ROWS))):
+        for row, key, text, width, values in (
+                (rows[0], "font", "Font", 21, app.fonts.families()),
+                (rows[0], "text_size", "Size", 4, list(fonts.SIZES)),
+                (rows[0], "row_height", "Rows", 10, list(fonts.ROWS)),
+                (rows[1], "albums", "Albums", 19, list(fonts.ALBUMS.values())),
+                (rows[1], "album_covers", "Covers", 8, list(fonts.ALBUM_COVERS.values()))):
             ttk.Label(row, text=text).pack(side="left", padx=(0, 6))
             combo = self.look_combos[key] = ttk.Combobox(row, state="readonly", width=width, values=values)
             combo.pack(side="left", padx=(0, 14))
             combo.bind("<<ComboboxSelected>>", lambda e, k=key: self._on_look(k))
-        self.look_btn = ttk.Button(row, text="Standard", command=self._standard_look)
-        self._hint(bottom, "For the player's window, in every layout. The covers in the list are as high as the rows.",
+        self.look_btn = ttk.Button(rows[0], text="Standard", command=self._standard_look)
+        self._hint(bottom, "For the player's window, in every layout. In a cover wall, point at an album to see its name.",
                    indent=False).pack_configure(pady=(8, 6))
         self._show_look()
         self.layout_list.pack(fill="both", expand=True)
@@ -385,6 +389,8 @@ class SettingsWindow:
         self.look_combos["font"].set(look["font"])
         self.look_combos["text_size"].set(look["text_size"])
         self.look_combos["row_height"].set(names.get(look["row_height"], f"{look['row_height']} pixels"))
+        self.look_combos["albums"].set(fonts.ALBUMS[look["albums"]])
+        self.look_combos["album_covers"].set(fonts.ALBUM_COVERS[look["album_covers"]])
         if look == standard:
             self.look_btn.pack_forget()
         else:
@@ -393,8 +399,14 @@ class SettingsWindow:
     def _on_look(self, key):
         value = self.look_combos[key].get()
         self.look_combos[key].selection_clear()
-        self.app.set_look(**{key: int(value) if key == "text_size" else fonts.ROWS[value] if key == "row_height"
-                             else value})
+        if key == "text_size":
+            value = int(value)
+        elif key == "row_height":
+            value = fonts.ROWS[value]
+        elif key != "font":
+            names = fonts.ALBUMS if key == "albums" else fonts.ALBUM_COVERS
+            value = next(choice for choice, name in names.items() if name == value)
+        self.app.set_look(**{key: value})
         self._show_look()
 
     def _standard_look(self):

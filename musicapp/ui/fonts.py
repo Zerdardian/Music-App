@@ -19,13 +19,19 @@ _KINDS = {LIST: (10, "normal"), LIST_BOLD: (10, "bold"), SMALL: (9, "normal"), T
           TITLE: (15, "bold"), SMALL_TITLE: (11, "bold"), NUMBER: (16, "bold"), LARGE_NUMBER: (20, "bold")}
 
 
+ALBUMS = {"names": "Covers with names", "wall": "Cover wall"}
+ALBUM_COVERS = {"small": "Small", "normal": "Normal", "large": "Large"}
+
+
 def clean(data):
-    """font, text_size and row_height from the settings; the standard ones where something's wrong."""
+    """What's chosen at the bottom of Settings › Layout; the standard where something's wrong."""
     font, size, row = data.get("font"), data.get("text_size"), data.get("row_height")
     number = lambda value: isinstance(value, int) and not isinstance(value, bool)
     return {"font": font if isinstance(font, str) and font.strip() else STANDARD,
             "text_size": size if number(size) and size in SIZES else SIZE,
-            "row_height": max(ROW_LIMITS[0], min(ROW_LIMITS[1], row)) if number(row) else ROW}
+            "row_height": max(ROW_LIMITS[0], min(ROW_LIMITS[1], row)) if number(row) else ROW,
+            "albums": data.get("albums") if data.get("albums") in tuple(ALBUMS) else "names",
+            "album_covers": data.get("album_covers") if data.get("album_covers") in tuple(ALBUM_COVERS) else "normal"}
 
 
 def short(text, font, width):

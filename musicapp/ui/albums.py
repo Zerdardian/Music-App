@@ -1,4 +1,5 @@
-"""A scrollable grid of covers: used for the Albums view and (round) for Artists.
+"""A scrollable grid of covers: used for the Albums view and (round) for Artists. With the names below
+them, or as a wall: only the covers, without any space in between.
 
 Everything is drawn on one Canvas, so even thousands of items stay cheap.
 Covers are only loaded for the items on screen (plus the row below), on a
@@ -15,14 +16,15 @@ from tkinter import font as tkfont
 from tkinter import ttk
 from concurrent.futures import ThreadPoolExecutor
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageTk
 
 from .fonts import LIST, LIST_BOLD, SMALL, short
 
-COVER = 150            # cover size in pixels
-CELL_W = COVER + 28    # cell width including spacing (the height depends on the font)
+# Cover sizes in pixels: with the names below them, and about how large they get in a wall
+SIZES = {"small": 110, "normal": 150, "large": 210}
+WALL_SIZES = {"small": 102, "normal": 136, "large": 200}
 PAD = 16
-CACHE_SIZE = 300       # covers kept in memory (~27 MB)
+CACHE_SIZE = 300       # covers kept in memory (~27 MB, twice: the picture and how it's shown)
 
 
 class AlbumGrid(tk.Frame):
@@ -43,13 +45,19 @@ class AlbumGrid(tk.Frame):
 
         self.albums = []                 # list of dicts: key, title, artist, year, count
         self._cols = 1
-        self._cell_h = COVER + 62
+        self.wall, self.size = False, "normal"      # see set_look()
+        self.cover = SIZES[self.size]    # in a wall this depends on the width of the window
+        self._cell_w = self._cell_h = self.cover    # including spacing and text
+        self._pad = PAD
+        self._play_r = 22                # the play button's
+        self._mask = self._placeholder = None
+        self._shade = None               # the darker cover under the mouse, in a wall
+        self._pictures = OrderedDict()   # album key -> PIL picture, at least as large as it's shown (LRU cache)
         self._image_items = {}           # album index -> canvas image item
         self._photos = OrderedDict()     # album key -> PhotoImage (LRU cache)
         self._no_cover = set()           # album keys known to have no cover
         self._pending = {}               # album key -> Future
         self._pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="album-covers")
-        self._placeholder = self._make_placeholder()
         self._hover = None
         self._polling = False
         self._layout_job = None
@@ -69,41 +77,62 @@ class AlbumGrid(tk.Frame):
         self._no_cover.clear()           # new covers may have been found since
         self._layout()
 
+    def set_look(self, wall, size):
+        """wall: only the covers, right against each other. size: one of SIZES."""
+        if (wall, size) != (self.wall, self.size):
+            self.wall, self.size = wall, size
+            self._pictures.clear()       # those may be too small now
+            self._photos.clear()
+            for future in self._pending.values():
+                future.cancel()
+            self._pending.clear()
+            self.canvas.yview_moveto(0)
+            self._layout()
+
     @staticmethod
     def _cover_key(item):
         return item.get("cover", item["key"])
 
-    def _make_placeholder(self):
-        from PIL import ImageTk
-        image = self.covers._placeholder(COVER)
-        return ImageTk.PhotoImage(self._shape(image) if self.round else image)
+    @staticmethod
+    def _subtitle(item):
+        sub = item.get("subtitle")
+        return item["artist"] + (f" · {item['year']}" if item["year"] else "") if sub is None else sub
 
     def _shape(self, image):
         """Cut a cover into a circle on the grid's background colour."""
-        mask = Image.new("L", (COVER * 4, COVER * 4), 0)
-        ImageDraw.Draw(mask).ellipse((0, 0, COVER * 4 - 1, COVER * 4 - 1), fill=255)
-        mask = mask.resize((COVER, COVER), Image.LANCZOS)  # drawn big, then shrunk: smooth edge
-        background = Image.new("RGB", (COVER, COVER), self._bg)
-        background.paste(image.convert("RGB"), (0, 0), mask)
+        size = image.width
+        if self._mask is None or self._mask.width != size:
+            mask = Image.new("L", (size * 4, size * 4), 0)
+            ImageDraw.Draw(mask).ellipse((0, 0, size * 4 - 1, size * 4 - 1), fill=255)
+            self._mask = mask.resize((size, size), Image.LANCZOS)  # drawn big, then shrunk: smooth edge
+        background = Image.new("RGB", (size, size), self._bg)
+        background.paste(image.convert("RGB"), (0, 0), self._mask)
         return background
 
-    def _load_cover(self, key):
-        """Runs on a worker thread."""
-        image = self.covers.album_image(key, COVER)
-        if image is not None and self.round:
-            image = self._shape(image)
-        return image
+    def _fit(self, picture):
+        """A picture in the size the covers have now."""
+        size = (self.cover, self.cover)
+        return picture if picture.size == size else picture.resize(size, Image.LANCZOS)
+
+    def _photo(self, key):
+        """The cover as it's shown, or None if it isn't loaded (yet)."""
+        if key in self._photos:
+            self._photos.move_to_end(key)
+        elif key in self._pictures:
+            image = self._fit(self._pictures[key])
+            self._photos[key] = ImageTk.PhotoImage(self._shape(image) if self.round else image)
+        return self._photos.get(key)
 
     def recolor(self, bg_changed, accent_only=False):
         """The theme changed (the colour attributes are already updated)."""
         if accent_only:                  # only the play button over the covers uses the accent
             c = self.canvas
-            for item in c.find_withtag("hover"):
+            for item in c.find_withtag("play"):
                 c.itemconfigure(item, fill=self._accent if c.type(item) == "oval" else self._on_accent)
             return
         self.configure(bg=self._bg)
         self.canvas.configure(bg=self._bg)
-        self._placeholder = self._make_placeholder()
+        self._placeholder = None
         if bg_changed and self.round:
             self._photos.clear()         # round pictures are cut out on the old background
         if self.winfo_ismapped():
@@ -111,6 +140,7 @@ class AlbumGrid(tk.Frame):
 
     def forget_cover(self, key):
         self._photos.pop(key, None)
+        self._pictures.pop(key, None)
         self._no_cover.discard(key)
 
     def scroll_to_top(self):
@@ -129,61 +159,102 @@ class AlbumGrid(tk.Frame):
         c.delete("all")
         self._image_items.clear()
         self._hover = None
-        width = max(c.winfo_width(), CELL_W + PAD)
         title_font, sub_font = (tkfont.nametofont(name, self) for name in (LIST_BOLD, SMALL))
         title_h = title_font.metrics("linespace")
-        self._cell_h = COVER + 8 + title_h + 2 + sub_font.metrics("linespace") + 20
-        self._cols = max(1, (width - PAD) // CELL_W)
+        if self.wall:
+            # As many as fit at about this size, and then just large enough to fill the whole width.
+            width = max(c.winfo_width(), WALL_SIZES[self.size])
+            self._cols = max(1, round(width / WALL_SIZES[self.size]))
+            cover = self._cell_w = self._cell_h = -(-width // self._cols)
+            self._pad = 0
+        else:
+            cover = SIZES[self.size]
+            self._cell_w, self._pad = cover + 28, PAD
+            width = max(c.winfo_width(), self._cell_w + PAD)
+            self._cell_h = cover + 8 + title_h + 2 + sub_font.metrics("linespace") + 20
+            self._cols = max(1, (width - PAD) // self._cell_w)
+        if cover != self.cover:
+            self.cover = cover
+            self._photos.clear()         # made again from the pictures
+            self._placeholder = None
         if not self.albums:
-            c.create_text(width // 2, 80, text=self.empty_text, fill=self._muted,
-                          font=LIST)
+            c.create_text(width // 2, 80, text=self.empty_text, fill=self._muted, font=LIST)
             c.configure(scrollregion=(0, 0, width, 160))
             return
+        if self.wall:
+            self._draw_wall(title_font)
+        else:
+            if self._placeholder is None:
+                image = self.covers._placeholder(cover)
+                self._placeholder = ImageTk.PhotoImage(self._shape(image) if self.round else image)
+            for i, album in enumerate(self.albums):
+                x, y = self._cell_xy(i)
+                self._image_items[i] = c.create_image(x, y, image=self._placeholder, anchor="nw")
+                c.create_text(x, y + cover + 8, anchor="nw", text=short(album["title"], title_font, cover + 10),
+                              fill=self._fg, font=LIST_BOLD)
+                c.create_text(x, y + cover + 10 + title_h, anchor="nw",
+                              text=short(self._subtitle(album), sub_font, cover + 10), fill=self._muted, font=SMALL)
+        rows = (len(self.albums) + self._cols - 1) // self._cols
+        c.configure(scrollregion=(0, 0, width, self._pad + rows * self._cell_h))
+        # Hover overlay: a play button, moved onto whichever cover the mouse is over. In a wall the cover gets
+        # darker too, with the album's name on it.
+        if self.wall:
+            c.create_image(0, 0, anchor="nw", tags=("hover", "shade"), state="hidden")
+            c.create_text(0, 0, anchor="nw", fill="#ffffff", font=LIST_BOLD, tags=("hover", "name"), state="hidden")
+            c.create_text(0, 0, anchor="nw", fill="#d0d3dc", font=SMALL, tags=("hover", "artist"), state="hidden")
+        r = self._play_r = max(14, min(22, cover * 22 // 150))
+        c.create_oval(0, 0, 2 * r, 2 * r, fill=self._accent, outline="", tags=("hover", "play"), state="hidden")
+        c.create_text(r + 2, r, text="▶", fill=self._on_accent, font=("Segoe UI", r * 14 // 22, "bold"),
+                      tags=("hover", "play"), state="hidden")
+        self._load_visible()
+
+    def _draw_wall(self, title_font):
+        """Under each cover is a square with the album's name: that's what's left where there's no cover."""
+        c, cover = self.canvas, self.cover
+        square, text = self.covers.placeholder_colors
+        lines = max(1, (cover - 16) // title_font.metrics("linespace") - 1)
         for i, album in enumerate(self.albums):
             x, y = self._cell_xy(i)
-            photo = self._photos.get(self._cover_key(album), self._placeholder)
-            self._image_items[i] = c.create_image(x, y, image=photo, anchor="nw")
-            c.create_text(x, y + COVER + 8, anchor="nw", text=short(album["title"], title_font, COVER + 10),
-                          fill=self._fg, font=LIST_BOLD)
-            sub = album.get("subtitle")
-            if sub is None:
-                sub = album["artist"] + (f" · {album['year']}" if album["year"] else "")
-            c.create_text(x, y + COVER + 10 + title_h, anchor="nw",
-                          text=short(sub, sub_font, COVER + 10), fill=self._muted, font=SMALL)
-        rows = (len(self.albums) + self._cols - 1) // self._cols
-        c.configure(scrollregion=(0, 0, width, PAD + rows * self._cell_h))
-        # Hover overlay: a green play button, moved onto whichever cover the mouse is over.
-        r = 22
-        c.create_oval(0, 0, 2 * r, 2 * r, fill=self._accent, outline="", tags=("hover",), state="hidden")
-        c.create_text(r + 2, r, text="▶", fill=self._on_accent, font=("Segoe UI", 14, "bold"),
-                      tags=("hover",), state="hidden")
-        self._load_visible()
+            c.create_rectangle(x, y, x + cover - 1, y + cover - 1, fill=square, outline=self._bg)
+            c.create_text(x + cover // 2, y + cover // 2, width=cover - 16, justify="center", fill=text, font=SMALL,
+                          text=short(album["title"], title_font, min(3, lines) * (cover - 16) * 0.8))
+            self._image_items[i] = c.create_image(x, y, anchor="nw")
 
     def _cell_xy(self, i):
         row, col = divmod(i, self._cols)
-        return PAD + col * CELL_W, PAD + row * self._cell_h
+        return self._pad + col * self._cell_w, self._pad + row * self._cell_h
 
     def _index_at(self, x, y):
         cx, cy = self.canvas.canvasx(x), self.canvas.canvasy(y)
-        col, row = int((cx - PAD) // CELL_W), int((cy - PAD) // self._cell_h)
-        if cx < PAD or cy < PAD or col >= self._cols:
+        pad, cover = self._pad, self.cover
+        col, row = int((cx - pad) // self._cell_w), int((cy - pad) // self._cell_h)
+        if cx < pad or cy < pad or col >= self._cols:
             return None, False
         i = row * self._cols + col
         if i >= len(self.albums):
             return None, False
         x0, y0 = self._cell_xy(i)
-        if not (x0 <= cx <= x0 + COVER and y0 <= cy <= y0 + self._cell_h - 16):
+        if not self.wall and not (x0 <= cx <= x0 + cover and y0 <= cy <= y0 + self._cell_h - 16):
             return None, False  # in the gap between albums
         # Is the pointer on the play button (bottom-right corner of the cover)?
-        on_play = (x0 + COVER - 56 <= cx <= x0 + COVER - 8 and y0 + COVER - 56 <= cy <= y0 + COVER - 8)
-        return i, on_play
+        left, top = self._play_xy(i)
+        size = 2 * self._play_r
+        return i, left - 4 <= cx <= left + size and top - 4 <= cy <= top + size
+
+    def _play_xy(self, i):
+        """The top left corner of the play button on this cover."""
+        x0, y0 = self._cell_xy(i)
+        right = x0 + self.cover
+        if self.wall:                    # (the last ones can be cut off a few pixels by the edge)
+            right = min(right, self.canvas.winfo_width())
+        return right - 2 * self._play_r - 8, y0 + self.cover - 2 * self._play_r - 8
 
     # ------------------------------------------------------------ covers
     def _visible_range(self):
         top = self.canvas.canvasy(0)
         bottom = top + self.canvas.winfo_height()
-        first_row = max(0, int((top - PAD) // self._cell_h))
-        last_row = int((bottom - PAD) // self._cell_h) + 1   # plus one row of look-ahead
+        first_row = max(0, int((top - self._pad) // self._cell_h))
+        last_row = int((bottom - self._pad) // self._cell_h) + 1   # plus one row of look-ahead
         return first_row * self._cols, min(len(self.albums), (last_row + 1) * self._cols)
 
     def _load_visible(self):
@@ -196,17 +267,17 @@ class AlbumGrid(tk.Frame):
             key = self._cover_key(self.albums[i])
             if key is None:
                 continue  # nothing to show but the placeholder
-            if key in self._photos:
-                self._photos.move_to_end(key)
-                self.canvas.itemconfigure(self._image_items[i], image=self._photos[key])
+            photo = self._photo(key)
+            if photo is not None:
+                self.canvas.itemconfigure(self._image_items[i], image=photo)
             elif key not in self._no_cover and key not in self._pending:
-                self._pending[key] = self._pool.submit(self._load_cover, key)
+                size = round(WALL_SIZES[self.size] * 1.4) if self.wall else SIZES[self.size]
+                self._pending[key] = self._pool.submit(self.covers.album_image, key, max(size, self.cover))
         if self._pending and not self._polling:
             self._polling = True
             self.after(40, self._poll)
 
     def _poll(self):
-        from PIL import ImageTk
         done = [k for k, f in self._pending.items() if f.done()]
         for key in done:
             future = self._pending.pop(key)
@@ -214,15 +285,21 @@ class AlbumGrid(tk.Frame):
             if image is None:
                 self._no_cover.add(key)
                 continue
-            self._photos[key] = ImageTk.PhotoImage(image)
-            while len(self._photos) > CACHE_SIZE:
-                self._photos.popitem(last=False)
+            self._pictures[key] = image
+            self._photos.pop(key, None)
         if done:
             start, end = self._visible_range()
             for i in range(start, end):
                 key = self._cover_key(self.albums[i])
-                if key in self._photos and i in self._image_items:
-                    self.canvas.itemconfigure(self._image_items[i], image=self._photos[key])
+                if i in self._image_items and key in self._pictures:
+                    self._pictures.move_to_end(key)
+                    self.canvas.itemconfigure(self._image_items[i], image=self._photo(key))
+            if self.wall and self._hover is not None and self._cover_key(self.albums[self._hover]) in done:
+                self._shade_cover(self._hover)      # it was pointed at before it was loaded
+            room = max(CACHE_SIZE, 2 * (end - start))       # (a large window full of small ones)
+            for cache in (self._pictures, self._photos):
+                while len(cache) > room:
+                    cache.popitem(last=False)
         if self._pending:
             self.after(40, self._poll)
         else:
@@ -236,6 +313,7 @@ class AlbumGrid(tk.Frame):
     def _on_wheel(self, event):
         self.canvas.yview_scroll(int(-event.delta / 40), "units")
         self._load_visible()
+        self._on_motion(event)           # another album is under the mouse now
 
     def _set_hover(self, i):
         if i == self._hover:
@@ -246,14 +324,33 @@ class AlbumGrid(tk.Frame):
             c.itemconfigure("hover", state="hidden")
             c.configure(cursor="")
             return
-        x0, y0 = self._cell_xy(i)
-        coords = c.coords("hover")
-        if coords:
-            ox, oy = c.coords(c.find_withtag("hover")[0])[:2]
-            c.move("hover", x0 + COVER - 52 - ox, y0 + COVER - 52 - oy)
+        if self.wall:
+            self._shade_cover(i)
+        button = c.find_withtag("play")
+        if button:
+            (left, top), (x, y) = c.coords(button[0])[:2], self._play_xy(i)
+            c.move("play", x - left, y - top)
         c.itemconfigure("hover", state="normal")
         c.tag_raise("hover")
         c.configure(cursor="hand2")
+
+    def _shade_cover(self, i):
+        c, album = self.canvas, self.albums[i]
+        x, y = self._cell_xy(i)
+        picture = self._pictures.get(self._cover_key(album))
+        dark = Image.new("RGB", (self.cover, self.cover), "#0c0d10")
+        if picture is not None:
+            dark = Image.blend(self._fit(picture), dark, 0.72)
+        self._shade = ImageTk.PhotoImage(dark)
+        c.itemconfigure("shade", image=self._shade)
+        c.coords("shade", x, y)
+        edge = max(6, self.cover // 14)
+        title_font, sub_font = (tkfont.nametofont(name, self) for name in (LIST_BOLD, SMALL))
+        room = min(self.cover, c.winfo_width() - x) - 2 * edge
+        c.itemconfigure("name", text=short(album["title"], title_font, room))
+        c.coords("name", x + edge, y + edge)
+        c.itemconfigure("artist", text=short(self._subtitle(album), sub_font, room))
+        c.coords("artist", x + edge, y + edge + title_font.metrics("linespace"))
 
     def _on_motion(self, event):
         i, _ = self._index_at(event.x, event.y)

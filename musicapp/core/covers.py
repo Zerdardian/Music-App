@@ -62,6 +62,10 @@ class CoverStore:
         self.large_size = LARGE_SIZE
         self.placeholder_large = ImageTk.PhotoImage(self._placeholder(LARGE_SIZE))
 
+    @property
+    def placeholder_colors(self):
+        return self._colors
+
     def recolor(self, placeholder_bg, placeholder_fg):
         """A new theme: redraw the ♪ placeholders (in place, so every use updates)."""
         self._colors = (placeholder_bg, placeholder_fg)

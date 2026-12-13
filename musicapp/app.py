@@ -3652,7 +3652,7 @@ class MusicApp:
         return max(self.look["row_height"], self.fonts.height(fonts.LIST) + 4)
 
     def set_look(self, **changes):
-        """font, text_size and row_height, from Settings › Layout."""
+        """The font, the rows and the albums, from Settings › Layout (see fonts.clean)."""
         self.look = fonts.clean({**self.look, **changes})
         self.apply_look()
         self._save_state()
@@ -3668,6 +3668,7 @@ class MusicApp:
                 self._sharpen_covers()
         self.arranger.apply()           # the player's texts may need to be cut off somewhere else
         self.root.after_idle(self._fit_columns, tuple(self.tree.cget("displaycolumns")))
+        self.album_grid.set_look(self.look["albums"] == "wall", self.look["album_covers"])
         for grid in (self.album_grid, self.artist_grid):
             if grid.winfo_ismapped():
                 grid._layout()
@@ -4018,6 +4019,7 @@ class MusicApp:
         self.layout_id = layout if isinstance(layout, str) and layout in layouts.LAYOUTS else layouts.DEFAULT
         self.fonts.use(self.look["font"], self.look["text_size"])
         ttk.Style().configure("Songs.Treeview", rowheight=self._row_height())
+        self.album_grid.set_look(self.look["albums"] == "wall", self.look["album_covers"])
         self.arranger.use(layouts.LAYOUTS[self.layout_id])
         theme, accent = data.get("theme"), data.get("accent")
         self.theme_problems = mythemes.load(self.themes_dir)
