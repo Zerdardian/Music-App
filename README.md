@@ -33,11 +33,11 @@ To make your own, see [plugins/README.md](plugins/README.md).
 
 ## Stream Deck
 
-You are able to control it with a streamdeck (even with dials). The plugin is Avalable in the [Streamdeck Folder](streamdeck/com.musicplayer.remote.streamDeckPlugin). You can also download it from inside the app as well!
+You are able to control it with a streamdeck (even with dials). The plugin is available in the [Streamdeck Folder](streamdeck/com.musicplayer.remote.streamDeckPlugin). You can also download it from inside the app as well!
 
-That doesn't work, you can also download it with a python command being `python streamdeck/install.py` if that doesn't work. Note, it restarts the Streamdeck as a note!
+If that doesn't work, you can also install it with Python: `python streamdeck/install.py`. Note: this restarts the Stream Deck app!
 
-For all changes, see [CHANGELOG.md](CHANGELOG.md) for more information!.
+For all changes, see [CHANGELOG.md](CHANGELOG.md) for more information!
 
 ## License
 
