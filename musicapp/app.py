@@ -319,6 +319,24 @@ class SeekBar(tk.Canvas):
         self.create_oval(x - 6, mid - 6, x + 6, mid + 6, fill=FG, outline="")
 
 
+class VolumeBar(SeekBar):
+    """The volume, looking like the time bar: for layouts with a small player. `variable` is 0 to 100."""
+
+    def __init__(self, master, variable, on_change, **kw):
+        super().__init__(master, on_seek=on_change, **kw)
+        self.set(variable.get() / 100)
+        variable.trace_add("write", lambda *_: self.set(variable.get() / 100, force=True))
+
+    def _fraction_at(self, x):          # (it's short, so the knob has to be exactly at the mouse)
+        return max(0.0, min(1.0, (x - 6) / max(1, self.winfo_width() - 12)))
+
+    def _press(self, event):
+        self.on_seek(self._fraction_at(event.x))
+
+    _drag = _press                      # heard straight away, not only when the mouse button is let go
+    _release = _press
+
+
 def key_down(*keys):
     """Is one of these (Windows key codes) held down now, in whatever window?"""
     try:
@@ -718,8 +736,10 @@ class MusicApp:
         style.configure("Play.TButton", background=ACCENT, foreground=ON_ACCENT,
                         font=("Segoe UI", 14, "bold"), padding=(16, 6))
         style.map("Play.TButton", background=[("active", ACCENT_ACTIVE)])
-        style.configure("Small.TButton", padding=(4, 6))                # in the player under the sidebar
-        style.configure("Small.Play.TButton", font=("Segoe UI", 12, "bold"), padding=(8, 5))
+        # The play buttons of a small player, and those in a narrow column
+        for name, room, play_room in (("Small", 12, 18), ("Tiny", 8, 12)):
+            style.configure(f"{name}.TButton", font=("Segoe MDL2 Assets", 11), padding=(room, 9))
+            style.configure(f"{name}.Play.TButton", font=("Segoe MDL2 Assets", 11), padding=(play_room, 9))
         style.configure("TCheckbutton", background=BG, foreground=FG)
         style.map("TCheckbutton", background=[("active", BG)])
         style.configure("Horizontal.TScale", background=MUTED, troughcolor=TRACK_BG,
@@ -991,13 +1011,14 @@ class MusicApp:
         volume = ttk.Frame(bottom)
         scale = ttk.Scale(volume, from_=0, to=100, variable=self.volume_var, length=140,
                           command=lambda v: setattr(self.player, "volume", float(v) / 100))
-        scale.pack(side="right")
-        ttk.Label(volume, text="🔊", style="Muted.TLabel").pack(side="right", padx=(0, 6))
+        self.volume_bar = VolumeBar(volume, self.volume_var,
+                                    lambda part: self.change_volume(part * 100 - self.volume_var.get()), width=100)
+        speaker = ttk.Label(volume, text="🔊", style="Muted.TLabel")
         self.arranger.parts.update(
             controls_row=controls, controls=center, previous=previous, play=self.play_btn, next=next_btn, stop=stop,
             options=bottom, shuffle_text=shuffle, shuffle_icon=shuffle_icon, repeat_text=self.repeat_btn,
             repeat_icon=self.repeat_btn.icon, sleep_text=self.sleep_btn, sleep_icon=self.sleep_btn.icon,
-            volume=volume, volume_scale=scale, cover=self.cover_label, text=text, seek=seek)
+            volume=volume, volume_scale=scale, volume_bar=self.volume_bar, speaker=speaker, cover=self.cover_label, text=text, seek=seek)
 
     def _bind_keys(self):
         r = self.root
@@ -3555,6 +3576,7 @@ class MusicApp:
             for grid in grids:
                 grid.recolor(bg_changed, accent_only)
             self.seekbar.redraw()
+            self.volume_bar.redraw()
             self._update_heart()
             if self.view == STATS:
                 self._refresh_stats()
@@ -3809,7 +3831,7 @@ class MusicApp:
 
     def _update_play_button(self):
         self._update_tray()
-        self.play_btn.configure(text="⏸" if self.player.is_playing else "▶")
+        self.arranger.tell_play()
 
     def _update_now_playing(self):
         self._update_heart()
