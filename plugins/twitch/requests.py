@@ -14,7 +14,9 @@ from .logo import logo
 from .pictures import Pictures
 
 _LINK = re.compile(r"https?://|www\.|\b(?:youtu\.be|youtube\.com|spotify\.com)\b", re.IGNORECASE)
+_NUMBER = re.compile(r"\s*#?([1-9])\s*")
 MOST_WAITING = 50        # requests being looked up at the same time
+CHOOSE_FOR = 180         # seconds that a viewer can choose another song by its number
 
 
 def named(song):
@@ -30,6 +32,7 @@ class Requests:
         self._logo = logo()      # for Up next
         self._index = None       # search.Index of the library; made when needed
         self._version = 0        # goes up when the library changes
+        self._choices = {}       # user_id -> {"songs" that fitted, "path" of the one that was added, "time", "used"}
         self._queue = []         # (text, message, answer) still to look up
         self._busy = False
         self._path = os.path.join(self.api.data_dir, "requests.json")
@@ -120,8 +123,11 @@ class Requests:
     # ------------------------------------------------------------ a request from chat
     def ask(self, text, message, answer):
         """Look for a song and put it in Up next; then answer(what to say, did it work?)."""
+        choice, number = self._choice(text, message["user_id"])
         if not self.plugin.settings["requests"]:
             answer("Song requests are closed right now.", False)
+        elif choice is not None:
+            answer(*self._choose(choice, number, message))
         elif not search.words(text):
             answer("Type the artist and title of a song." if message.get("paid") else
                    f"Type {self.plugin.command('sr')[1]} and then the artist and title of a song.", False)
@@ -147,7 +153,7 @@ class Requests:
         def work():
             # ("._name" files are leftovers from a Mac, not songs.)
             made = index or search.Index([s for s in songs if not os.path.basename(s["path"]).startswith("._")])
-            return made, made.find(text[:200])
+            return made, made.find(text[:200], self._rank)
 
         def done(result, error):
             self._busy = False
@@ -179,29 +185,116 @@ class Requests:
     def _decide(self, found, message):
         """Put the song in Up next if it's allowed. Returns (what to say, did it work?)."""
         # (What viewers typed isn't repeated: the bot shouldn't say things for them.)
-        song = found.song
-        if song is None:
-            if found.songs:
-                return "Which one do you mean: " + ", ".join(named(s) for s in found.songs) + "?", False
+        songs = found.songs or [found.song]
+        if songs[0] is None:
             if found.artist:
                 return f"Which song by {found.artist}? Type the title too.", False
             return "I can't find that song. Check the spelling, or try another one.", False
+        songs = [s for s in songs if not self._too_long(s, message)] or songs[:1]
+        self._choices.pop(message["user_id"], None)
+        if len(songs) == 1:
+            return self._put(songs[0], message)
         too_many = self._too_many(message)         # (they can ask twice in a row)
         if too_many:
             return too_many, False
+        pick = self.plugin.settings["pick"]
+        said, ok = self._put(songs[0], message) if pick else ("", False)
+        now = time.monotonic()
+        self._choices = {user: c for user, c in self._choices.items() if now - c["time"] < CHOOSE_FOR}
+        self._choices[message["user_id"]] = {"songs": songs, "path": songs[0]["path"] if ok else None, "time": now,
+                                             "used": False}
+        return (said + " Not that one? " if pick else "Which one? ") + self._offer(songs, pick), ok
+
+    def _rank(self, song):
+        """The streamer's favourites first, then what they play the most."""
+        return not self.api.is_favourite(song["path"]), -self.api.plays(song["path"])
+
+    def _offer(self, songs, pick):
+        """How to choose: "!sr 2 for …, !sr 3 for …"."""
+        def cut(text, most):
+            return text if len(text) <= most else text[:most - 1].rstrip() + "…"
+        titles = [s["title"].casefold() for s in songs]
+        # (with the album if there are more with that title: so many games have a "Main Theme")
+        names = [cut(named(s), 50) + (f" ({cut(s['album'], 40)})" if titles.count(t) > 1 and s["album"] else "")
+                 for s, t in zip(songs, titles)]
+        on, command = self.plugin.command("sr")
+        command = command + " " if on else ""      # (with channel points only: the number alone, as another request)
+        return ", ".join(f"{command}{i} for {n}"
+                         for i, n in enumerate(names, 1) if i > 1 or not pick) + "."
+
+    def _choice(self, text, user):
+        """(what this viewer can choose from, the number they typed), or (None, 0) if it isn't a choice."""
+        typed, choice = _NUMBER.fullmatch(text), self._choices.get(user)
+        if typed and choice and time.monotonic() - choice["time"] < CHOOSE_FOR \
+                and int(typed[1]) <= len(choice["songs"]):
+            return choice, int(typed[1])
+        return None, 0
+
+    def is_choice(self, text, user):
+        """Is this the first answer to a list? (Then nobody has to wait.)"""
+        choice, _number = self._choice(text, user)
+        return choice is not None and not choice["used"]
+
+    def _choose(self, choice, number, message):
+        """Another song of the list, in the place of the one that was added. Returns (what to say, did it work?)."""
+        choice["used"] = True
+        song = self.api.song(choice["songs"][number - 1]["path"])
+        if song is None:
+            return "I can't find that song any more.", False
+        self.tidy()
+        old = next((r for r in self.open if r["path"] == choice["path"] and r["user_id"] == message["user_id"]), None)
+        if old is None:                            # nothing was added yet, or it has played already
+            said, ok = self._put(song, message)
+            if ok:
+                choice["path"] = song["path"]
+            return said, ok
+        waiting = self.api.up_next()
+        problem = self._refuse(song, message, waiting)
+        if problem:
+            return problem, False
+        place = waiting.index(old["path"])
+        self.open.remove(old)
+        self.api.remove_from_up_next([old["path"]])
+        self.api.add_to_up_next([song["path"]], place)
+        self.open.append({**old, "path": song["path"], "title": song["title"], "artist": song["artist"]})
+        choice["path"] = song["path"]
+        self.tidy()
+        self._changed()
+        # (if this was with channel points again, they get those back: it's no new request)
+        return f"Changed it to {named(song)}. {self._place(song)}", not message.get("paid")
+
+    def _place(self, song):
+        place = self.api.up_next().index(song["path"]) + 1
+        return "It's up next!" if place == 1 else f"It's number {place} in the queue."
+
+    def _too_long(self, song, message):
+        longest = self.plugin.settings["longest"]
+        return bool(longest and song["length"] > longest * 60 and not self._free(message))
+
+    def _refuse(self, song, message, waiting):
+        """Why this song can't be added, or ""."""
+        if song["path"] in waiting:
+            return f"{named(song)} is already waiting, at number {waiting.index(song['path']) + 1}."
+        current = self.api.current_song()
+        if current is not None and current["path"] == song["path"]:
+            return f"{named(song)} is playing right now!"
+        if self._too_long(song, message):
+            return f"{named(song)} is too long: {self.plugin.settings['longest']} minutes at most."
+        return ""
+
+    def _put(self, song, message):
+        """Put this song in Up next, if it's allowed. Returns (what to say, did it work?)."""
+        too_many = self._too_many(message)
+        if too_many:
+            return too_many, False
+        self.tidy()
         waiting = self.api.up_next()
         paid = bool(message.get("paid"))
         listed = next((r for r in self.open if r["path"] == song["path"]), None)
-        if song["path"] in waiting:
-            place = waiting.index(song["path"])
-            if not paid or place == 0 or (listed and listed.get("paid")):
-                return f"{named(song)} is already waiting, at number {place + 1}.", False
-        current = self.api.current_song()
-        if current is not None and current["path"] == song["path"]:
-            return f"{named(song)} is playing right now!", False
-        longest = self.plugin.settings["longest"]
-        if longest and song["length"] > longest * 60 and not self._free(message):
-            return f"{named(song)} is too long: {longest} minutes at most.", False
+        moves = paid and song["path"] in waiting[1:] and not (listed and listed.get("paid"))     # to the front
+        problem = self._refuse(song, message, [] if moves else waiting)
+        if problem:
+            return problem, False
         at = None
         if paid:                                   # at the front, after others with points
             self.api.remove_from_up_next([song["path"]])
@@ -221,6 +314,4 @@ class Requests:
         self.tidy()
         self._changed()
         self.pictures.get(message["user_id"])      # so it's there when the song starts
-        place = self.api.up_next().index(song["path"]) + 1
-        return (f"{'Moved up' if listed is not None else 'Added'} {named(song)}. "
-                + ("It's up next!" if place == 1 else f"It's number {place} in the queue.")), True
+        return f"{'Moved up' if listed is not None else 'Added'} {named(song)}. {self._place(song)}", True

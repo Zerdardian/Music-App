@@ -8,10 +8,60 @@ from tkinter import ttk
 from ..core.layouts import USUAL_SHARE, share_heights
 from .fonts import LIST_BOLD, SIDE_HEAD, SMALL, short
 from .nextblock import NextBlock
+from .sidebar import BAR
 
 EDGE = 16                       # pixels around the list of songs
 GAP = 8                         # between blocks
-OWN_WHEEL = ("Listbox", "Text", "Canvas", "Treeview", "TCombobox", "Spinbox", "TSpinbox")
+OWN_WHEEL = ("Listbox", "Text", "Canvas", "Treeview", "TCombobox", "Spinbox", "TSpinbox", "TScrollbar")
+BAR_ROOM = 14                   # pixels that the rows in a block give up for the bar
+LEAST_BAR = 36                  # pixels: with a long list the bar would be too small to see
+
+
+class BlockScroll:
+    """For a block with a list that can be too long: a slim bar, and the mouse wheel anywhere on the block."""
+
+    def __init__(self, block, changed):
+        self.offset = 0             # how many pixels are above what's visible
+        self._changed, self._most, self._page, self._step, self._last = changed, 0, 1, 1, None
+        self._part = 1.0            # how long the bar is, compared to the height
+        self._bar = ttk.Scrollbar(block.frame, orient="vertical", style=BAR, command=self._used)
+
+    def fit(self, x, y, width, height, content, step):
+        """Call this each time you draw: where the list is in block.frame, how high everything in it is together,
+        and how high one row is. The bar is only there when needed. Returns the width that's left for the rows."""
+        self._page, self._step, self._most = height, step, max(0, content - height)
+        self.offset = max(0, min(self._most, self.offset))
+        now = (x, y, width, height, content, self.offset)
+        if now != self._last:
+            self._last = now
+            if self._most:
+                self._part = min(0.8, max(height / content, LEAST_BAR / height))
+                top = self.offset / self._most * (1 - self._part)
+                self._bar.set(top, top + self._part)
+                self._bar.place(x=x + width - 8, y=y, width=8, height=height)
+            else:
+                self._bar.place_forget()
+        return width - BAR_ROOM if self._most else width
+
+    def move(self, pixels):
+        """Returns True if it moved."""
+        before, self.offset = self.offset, max(0, min(self._most, self.offset + round(pixels)))
+        if self.offset != before:
+            self._changed()
+        return self.offset != before
+
+    def _used(self, what, amount, unit=None):
+        if what == "moveto":
+            self.move(float(amount) / (1 - self._part) * self._most - self.offset)
+        else:
+            self.move(float(amount) * (self._step if unit == "units" else self._page))
+
+    def wheel(self, event):
+        return self.move(-event.delta / 120 * self._step * (2 if self._page >= 4 * self._step else 1))
+
+    def touchpad(self, event):          # (up and down is in the lower 16 bits)
+        down = event.delta & 0xFFFF
+        return self.move(-(down if down < 0x8000 else down - 0x10000))
 
 
 class Block:
@@ -20,6 +70,7 @@ class Block:
 
     def __init__(self, app, info, spec, place, parent):
         self._app, self._info, self._events = app, info, []
+        self._scroll = None
         self.place = place          # "sidebar", "below" or "side"
         self.open = True            # False: it's gone, so don't touch the frame anymore
         colors = app._palette
@@ -52,6 +103,11 @@ class Block:
     def short(self, text, font, width):
         """The text, ending with … if it's wider than this many pixels. font: one of api.fonts()."""
         return short(" ".join(str(text).split()), tkfont.nametofont(font, self._app.root), width)
+
+    def scroll(self, changed):
+        """For a list that can be longer than the block is high: see BlockScroll. changed(): draw it again."""
+        self._scroll = BlockScroll(self, lambda: self.open and changed())
+        return self._scroll
 
     def on(self, event, callback):
         """Like api.on, for as long as this block is there."""
@@ -99,14 +155,22 @@ class BlockHost:
                        "side": ttk.Frame(main)}
         self.places["side"].pack_propagate(False)
         self.places["side"].bind("<Configure>", lambda e: self._share_column())
-        # The sidebar also scrolls with the mouse on a block in it, except on what scrolls by itself.
-        for event, scroll in (("<MouseWheel>", scrolling.wheel), ("<TouchpadScroll>", scrolling.touchpad)):
-            def on_root(event, scroll=scroll):
-                if str(event.widget).startswith(str(self.places["sidebar"]) + ".") \
-                        and event.widget.winfo_class() not in OWN_WHEEL:
-                    scroll(event)
+        # The wheel is for the list in the block that the mouse is on, or else (or at the end of that list)
+        # for the sidebar if the block is there. Not on what scrolls by itself.
+        for name, how in (("<MouseWheel>", "wheel"), ("<TouchpadScroll>", "touchpad")):
+            def on_root(event, how=how):
+                on = str(event.widget) + "."
+                if not any(on.startswith(str(place) + ".") for place in self.places.values()) \
+                        or event.widget.winfo_class() in OWN_WHEEL:
+                    return
+                for block, _spec in self.shown.values():
+                    if block._scroll is not None and on.startswith(str(block._holder) + ".") \
+                            and getattr(block._scroll, how)(event):
+                        return
+                if on.startswith(str(self.places["sidebar"]) + "."):
+                    getattr(scrolling, how)(event)
             try:
-                self.app.root.bind(event, on_root, add="+")
+                self.app.root.bind(name, on_root, add="+")
             except tk.TclError:
                 pass                # Tk 8 doesn't have the touchpad one
 

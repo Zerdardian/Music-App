@@ -38,6 +38,7 @@ SKIP_AGAIN = 5           # seconds before !skip works again
 DEFAULTS = {"client_id": "", "channel": "", "connect": True, "cooldown": 5, "commands": {},
             "requests": True,       # taking requests
             "per_viewer": 2,        # waiting requests of one viewer; 0 = no limit
+            "pick": True,           # if more songs fit a request: take the best one (False: ask which one)
             "longest": 8,           # minutes; 0 = no limit
             "skip_mods": 1,         # how many mods it takes to skip a song
             "skip_viewers": 1,      # and how many viewers; 0 = viewers can't skip
@@ -347,7 +348,8 @@ class Twitch:
         # Mods and the streamer always get an answer; others not too soon after the last one.
         now = time.monotonic()
         counts_for = (key, message["user_id"] if key in PER_VIEWER else "")
-        if not mod and now - self._answered.get(counts_for, -1e9) < self.settings["cooldown"]:
+        chooses = key == "sr" and len(typed) > 1 and self.requests.is_choice(typed[1], message["user_id"])
+        if not mod and not chooses and now - self._answered.get(counts_for, -1e9) < self.settings["cooldown"]:
             return
         if len(self._answered) > 500:
             self._answered.clear()

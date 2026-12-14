@@ -66,6 +66,7 @@ def deactivate(api):      # optional
 | `api.root` | The main Tk window, for dialogs. |
 | `api.music_folders()` / `api.library()` | Returns the music folders, or every song's path. |
 | `api.songs()` | Every song with its path, title, artist, album and length (app 1.2.3 or newer). |
+| `api.is_favourite(path)` / `api.plays(path)` | Whether a song is one of the user's favourites, and how often it was played. Also fine in `run_in_background` (app 1.18.0 or newer). |
 | `api.artists()` | The names of all artists in the library (app 1.2.1 or newer). |
 | `api.playlists()` | The names of the playlists (app 1.2.4 or newer). |
 | `api.get_playlist(name)` / `api.save_playlist(name, paths)` | A playlist's song paths (`None`: no such playlist), or make or change one (app 1.2.2 or newer). |
@@ -118,6 +119,7 @@ def build(api, block):
 | `block.bg` | The colour behind your widgets. |
 | `block.info(text)` | A short text at the right of the title, such as `"6 waiting"`. |
 | `block.short(text, font, width)` | The text, ending with … if it doesn't fit in that many pixels. `font` is one of `api.fonts()` (app 1.18.0 or newer). |
+| `block.scroll(changed)` | For a list that can be too long: makes a slim bar, and the mouse wheel works on the whole block. Keep what it returns, and each time you draw call its `fit(x, y, width, height, content, step)`: where the list is in `block.frame`, how high all rows are together, and how high one is. That returns the width left for the rows; `.offset` is how many pixels to move them up. `changed()` is called when it scrolled (app 1.18.0 or newer). |
 | `block.on(event, callback)` / `block.after(ms, callback)` | Like `api.on` and `api.after`, but they stop when the block is gone. |
 | `block.open` | `False` when the block is gone: check it in `done` of `api.run_in_background`. |
 

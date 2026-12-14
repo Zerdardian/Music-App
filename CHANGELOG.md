@@ -24,7 +24,8 @@ wasn't kept.
 - Share your own layout: Export… in Settings › Layout saves it as a file, and Import… adds one from
   somebody else. If a layout has blocks from a plugin that's off or that you don't have, it says
   so. - 1.18.0
-- For makers of plugins: `short()` in a block cuts a text off at the width there is. - 1.18.0
+- For makers of plugins: `short()` in a block cuts a text off at the width there is, `scroll()` gives
+  a block a scroll bar, and there's whether a song is a favourite and how often it was played. - 1.18.0
 - The song from last time is ready as soon as the window is there, also in a large library: it doesn't
   wait for the other songs anymore. Press next or previous while those are still loading, and it
   happens as soon as the player knows which song that is. - 1.17.3
@@ -170,10 +171,15 @@ wasn't kept.
 ### Twitch
 **1.1.0** (2026-12-14)
 - A block for your own layout: the requests that are waiting with who asked for them, ✕ to remove one,
-  and “Skip this song”. Needs Music Player 1.18.0.
+  and “Skip this song”. A long list scrolls. Needs Music Player 1.18.0.
 - Viewers can also just ask which song is playing, such as “what song is this?” or “what is he
   playing?”. They get the same answer as with !song, while a song is playing. On the new Questions page
   you can try a message, add your own questions, remove some, or turn it off.
+- If more songs fit a request, it picks the best one instead of only asking: one of your favourites,
+  or else what you play the most. The answer names the others, and the viewer can choose one of those
+  by its number, such as `!sr 2`. You can also let it ask first, on the Commands page.
+- Fixed: a song requested with channel points could get the name of someone who asked for it before,
+  if you had taken that request out of Up next.
 
 **1.0.3** (2026-12-13)
 - Requested songs have the Twitch logo in Up next. Point at it to see who requested the song, and
@@ -189,7 +195,7 @@ wasn't kept.
 ### YouTube downloader
 **1.1.0** (2026-12-14)
 - A block for your own layout: every download with a bar, how many are done, and “Try again” when one
-  failed. Needs Music Player 1.18.0.
+  failed. A long list scrolls. Needs Music Player 1.18.0.
 
 **1.0.0** (2026-12-12)
 - Searches YouTube Music and YouTube, and downloads songs, albums and playlists as MP3 with details

@@ -20,6 +20,8 @@ class RequestsBlock:
         self._asking = set()
         self._shown = None       # what's drawn now
         frame = block.frame
+        self.view = tk.Frame(frame)      # with the rows
+        self.scroll = block.scroll(self.draw)
         self.message = tk.Label(frame, font=self.api.fonts()["normal"], justify="left", anchor="nw", bd=0, padx=0, pady=0)
         self.skip = tk.Button(frame, text="Skip this song", font=self.api.fonts()["normal"], command=self._skip,
                               relief="flat", bd=0, highlightthickness=0, takefocus=0, cursor="hand2")
@@ -45,14 +47,6 @@ class RequestsBlock:
         fonts = {name: tkfont.nametofont(font, frame) for name, font in self.api.fonts().items()}
         lines = fonts["normal"].metrics("linespace"), fonts["small"].metrics("linespace")
         requests = [(r["path"], r["title"], r["user"], bool(r.get("paid"))) for r in self.plugin.requests.open]
-        state = (width, height, lines, fonts["normal"].actual("family"), requests, self._message(), self.block.bg, colors,
-                 {path: self._cover(path) for path, *_ in requests[:40]})
-        if state == self._shown:
-            return
-        self._shown = state
-        closed = not self.plugin.settings["requests"]
-        self.block.info((f"{len(requests)} waiting" if requests else "") + (" · closed" if closed and requests else ""))
-
         # The button: at the bottom, or at the right below the list of songs. Not if it leaves no room.
         below = self.block.place == "below"
         row = max(COVER, sum(lines)) + 10
@@ -62,25 +56,43 @@ class RequestsBlock:
         button_w = min(width, fonts["normal"].measure("Skip this song") + 32) if below else width
         button_h = min(lines[0] + 14, height)
         room_w, room_h = (width - button_w - 16, height) if below else (width, height - button_h - 8)
-        if below or room_h >= row:
+        button = below or room_h >= row
+        if not button:
+            room_w, room_h = width, height
+        columns = max(1, room_w // WIDTH) if below else 1
+        left = self.scroll.fit(0, 0, room_w, room_h, -(-len(requests) // columns) * row, row)
+        if left != room_w and below:     # (the bar takes some room)
+            columns = max(1, left // WIDTH)
+            left = self.scroll.fit(0, 0, room_w, room_h, -(-len(requests) // columns) * row, row)
+        offset = self.scroll.offset
+        first = offset // row * columns
+        shown = requests[first:-(-(offset + room_h) // row) * columns]
+
+        state = (width, height, lines, fonts["normal"].actual("family"), shown, len(requests), left, offset, self._message(),
+                 self.block.bg, colors, {path: self._cover(path) for path, *_ in shown})
+        if state == self._shown:
+            return
+        self._shown = state
+        closed = not self.plugin.settings["requests"]
+        self.block.info((f"{len(requests)} waiting" if requests else "") + (" · closed" if closed and requests else ""))
+        if button:
             self.skip.configure(bg=colors["TRACK_BG"], fg=colors["FG"], activebackground=colors["MUTED"],
                                 activeforeground=colors["FG"])
             self.skip.place(x=width - button_w, y=max(0, (height - button_h) // 2) if below else height - button_h,
                             width=button_w, height=button_h)
         else:
             self.skip.place_forget()
-            room_w, room_h = width, height
 
-        columns = max(1, room_w // WIDTH) if below else 1
-        shown = requests[:columns * max(1, room_h // row)]      # (the title says how many there are)
+        self.view.configure(bg=self.block.bg)
+        self.view.place(x=0, y=0, width=left, height=room_h)
         while len(self.rows) < len(shown):
             self.rows.append(self._make_row())
-        cell = room_w // columns
+        cell = left // columns
         for i, parts in enumerate(self.rows):
             if i >= len(shown):
                 parts["row"].place_forget()
                 continue
-            parts["row"].place(x=i % columns * cell, y=i // columns * row, width=cell - (16 if columns > 1 else 0), height=row)
+            parts["row"].place(x=i % columns * cell, y=(first // columns + i // columns) * row - offset, width=cell - (16 if columns > 1 else 0), height=row)
             self._fill(parts, shown[i], cell - (16 if columns > 1 else 0), row, lines, low, colors)
 
         if requests:
@@ -92,7 +104,7 @@ class RequestsBlock:
     # ------------------------------------------------------------ one request
     def _make_row(self):
         fonts = self.api.fonts()
-        row = tk.Frame(self.block.frame)
+        row = tk.Frame(self.view)
         parts = {"row": row, "line": tk.Frame(row), "cover": tk.Label(row, bd=0, padx=0, pady=0),
                  "title": tk.Label(row, font=fonts["normal"], anchor="w", bd=0, padx=0, pady=0),
                  "user": tk.Label(row, font=fonts["small"], anchor="w", bd=0, padx=0, pady=0),

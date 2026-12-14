@@ -16,6 +16,7 @@ SKIP_MODS = (1, 2, 3, 4, 5)
 SKIP_VIEWERS = (0, 1, 2, 3, 4, 5, 7, 10, 15, 20, 30, 50)      # 0 = only mods can skip
 LONGEST = (4, 5, 6, 8, 10, 15, 30, 0)      # minutes
 ANNOUNCE = {"live": "Only while I'm live", "always": "Always", "off": "Off"}
+PICK = ("Pick the best one", "Ask which one")
 PLACES = ("At the end", "Before my own songs")
 STEPS = (
     "Open Twitch's developer site and log in. Twitch may ask you to turn on two-factor login first.",
@@ -372,6 +373,11 @@ class TwitchWindow:
         self._heading(page, "SONG REQUESTS AND SKIPPING")
         self._choice(page, "per_viewer", "Waiting songs per viewer", PER_VIEWER,
                      [str(n) if n else "No limit" for n in PER_VIEWER])
+        self._choice(page, "pick", "If more songs fit a request", (True, False), PICK)
+        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
+                  text="The best one is one of your favourites, or else what you play the most. Either way, viewers can "
+                       f"choose another one from the answer by its number, such as {self.plugin.command('sr')[1]} 2."
+                  ).pack(anchor="w", pady=(0, 8))
         self._choice(page, "longest", "Longest song", LONGEST, [f"{n} minutes" if n else "No limit" for n in LONGEST])
         self._choice(page, "first", "Place in Up next", (False, True), PLACES)
         self._choice(page, "skip_mods", "Mods needed to skip a song", SKIP_MODS, [str(n) for n in SKIP_MODS])

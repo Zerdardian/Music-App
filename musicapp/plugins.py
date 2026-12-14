@@ -303,6 +303,14 @@ class PluginAPI:
         return [{"path": p, "title": m["title"], "artist": m["artist"], "album": m["album"], "length": m["length"]}
                 for p in self._app.library if (m := meta.get(p))]
 
+    def is_favourite(self, path):
+        """Also fine in run_in_background, just like plays()."""
+        return path in self._app.favourites
+
+    def plays(self, path):
+        """How many times the user played a song."""
+        return self._app.history.plays(path)
+
     def artists(self):
         """The names of all artists in the library, each in its most used spelling."""
         spellings = {}

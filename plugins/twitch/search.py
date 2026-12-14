@@ -68,7 +68,8 @@ class Index:
                 alike.setdefault(other, 0.8 * difflib.SequenceMatcher(None, word, other).ratio())
         return alike
 
-    def find(self, text):
+    def find(self, text, rank=None):
+        """rank(song): of songs that fit equally well, the one with the lowest comes first."""
         typed = list(dict.fromkeys(words(text)))
         needed = [w for w in typed if w not in _LOOSE] or typed
         if not needed:
@@ -98,9 +99,12 @@ class Index:
         best = scored[0][0]
         if name and len(self.titles[scored[0][1]]) > len(needed):
             return Found(artist=name)             # "queen" isn't a request for Dancing Queen
+        close = [i for score, i in scored if score >= best - CLOSE]
+        if rank is not None:
+            close.sort(key=lambda i: rank(self.songs[i]))      # (the rest stays in order)
         chosen = []
-        for score, i in scored:
-            if score < best - CLOSE or len(chosen) == 4:
+        for i in close:
+            if len(chosen) == 4:
                 break
             if not any(self._same(i, other) for other in chosen):
                 chosen.append(i)
