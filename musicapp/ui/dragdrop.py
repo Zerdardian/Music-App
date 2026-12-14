@@ -132,6 +132,8 @@ class SongDrag:
                 if i == app.FAVOURITES_NAV_INDEX:
                     return ("favourite", None, widget, i)
             return None
+        if hasattr(widget, "next_block"):
+            return ("queue", None, None, None)
         below = widget is app.side_scroll.page and y_root > app.nav_pl.winfo_rooty()    # under all the lists
         if below or widget in (app.new_pl_btn, app.nav_hint):
             return ("new", None, None, None)

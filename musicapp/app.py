@@ -1684,6 +1684,53 @@ class MusicApp:
                 return path
         return None
 
+    def play_queued(self, path):
+        """Play a song from Up next now, and take it out of there."""
+        if path in self.up_next:
+            self.up_next.remove(path)
+        self.play_path(path, self.queue_src, queued=True)
+        self._queue_changed()
+
+    def unqueue(self, paths):
+        doomed = set(paths)
+        self.up_next[:] = [p for p in self.up_next if p not in doomed]
+        self._queue_changed()
+
+    def move_queued(self, path, before):
+        """Put a song in Up next in front of another one (None: at the end)."""
+        if path not in self.up_next or path == before:
+            return
+        rest = [p for p in self.up_next if p != path]
+        at = rest.index(before) if before in rest else len(rest)
+        new = rest[:at] + [path] + rest[at:]
+        if new != self.up_next:
+            self.up_next[:] = new
+            self._sorts.pop(QUEUE, None)
+            self._queue_changed()
+
+    def coming_up(self, count):
+        """What plays after Up next, without changing anything: (at most this many songs, how), with how "one"
+        (this song repeats), "shuffle" (then only the next song is known, and only if Up next is empty), "wait"
+        (the list isn't there yet) or ""."""
+        if self._wait_for_list() or self.scanning and not self.library:
+            return [], "wait"
+        if self.repeat.get() == "one" and self.player.current:
+            return [], "one"
+        songs = self._queue()
+        if self.shuffle.get() and len(songs) > 1:
+            waiting = any(p in self.meta for p in self.up_next)
+            pick = None if waiting or not self.player.current else self._upcoming()
+            return [pick] if pick else [], "shuffle"
+        start = self._current_pos(songs) + 1
+        found = []
+        for i in range(start, start + len(songs) if self.repeat.get() != "off" else len(songs)):
+            if len(found) >= count:
+                break
+            path = songs[i % len(songs)]
+            if path not in self._broken:
+                found.append(path)
+        return found, ""
+
     def _refresh_playlist_nav(self):
         self.nav_pl.delete(0, "end")
         for name in self.playlists:
@@ -2843,9 +2890,7 @@ class MusicApp:
                 self.view in (ADDED, NEVER, REDISCOVER):
             self._remove_from_library(paths)
         elif self.view == QUEUE:
-            doomed = set(paths)
-            self.up_next[:] = [p for p in self.up_next if p not in doomed]
-            self._queue_changed()
+            self.unqueue(paths)
         elif self.view in HISTORY_VIEWS:
             self.history.forget(paths)
             self.listens.forget(paths)
@@ -2992,10 +3037,7 @@ class MusicApp:
         """Play a song the user picked in the current view."""
         if self.view == QUEUE:
             # Picked from Up next: play it now and take it out of Up next.
-            if path in self.up_next:
-                self.up_next.remove(path)
-            self.play_path(path, self.queue_src, queued=True)
-            self._queue_changed()
+            self.play_queued(path)
         else:
             self.play_path(path, self.view)
 
@@ -3981,7 +4023,7 @@ class MusicApp:
     def blocks_missing(self):
         """The plugins of blocks in the chosen layout that aren't shown: (names of those that are off, ids of
         those that aren't there)."""
-        there, plugins = self.plugins.blocks(), self.plugins.plugins
+        there, plugins = self.arranger.blocks.available(), self.plugins.plugins
         missing = dict.fromkeys(block["block"].split("/")[0] for block in layouts.LAYOUTS[self.layout_id]["blocks"]
                                 if block["block"] not in there)
         return ([plugins[pid].name for pid in missing if pid in plugins and not plugins[pid].running],
@@ -4143,21 +4185,22 @@ class MusicApp:
                 album = f"{album} ({m['year']})"
             parts = [p for p in (m["artist"], album) if p]
             self.sub_label.configure(text="  ·  ".join(parts) or "Unknown artist")
-            src = self.queue_src
-            if self._playing_queued:
-                source = "Up next"
-            elif src is LIBRARY:
-                source = "All music"
-            elif is_album(src):
-                source = f"album “{self._view_name(src)}”"
-            elif is_artist(src):
-                source = f"artist “{self._view_name(src)}”"
-            elif src in LIST_VIEWS:
-                source = self._view_name(src)
-            else:
-                source = f"playlist “{src}”"
+            source = "Up next" if self._playing_queued else self.source_name()
             self.from_label.configure(text=f"Playing from {source}")
         self._refresh_highlight()
+
+    def source_name(self):
+        """The list the music is playing from, as in “Playing from …”."""
+        src = self.queue_src
+        if src is LIBRARY:
+            return "All music"
+        if is_album(src):
+            return f"album “{self._view_name(src)}”"
+        if is_artist(src):
+            return f"artist “{self._view_name(src)}”"
+        if src in LIST_VIEWS:
+            return self._view_name(src)
+        return f"playlist “{src}”"
 
     def _refresh_highlight(self):
         """Colour the playing song green (only touches the old and new row)."""

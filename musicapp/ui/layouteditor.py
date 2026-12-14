@@ -135,7 +135,7 @@ class LayoutEditor:
         if more:
             if hidden:
                 self.chips.insert("end", "\n")
-            self.chips.window_create("end", window=ttk.Label(self.chips, text="Blocks from plugins",
+            self.chips.window_create("end", window=ttk.Label(self.chips, text="Blocks",
                                                              style="Status.TLabel"), padx=2)
         for key in more:
             chip = ttk.Button(self.chips, text="＋ " + self.blocks.name(key), style="Side.TButton", takefocus=False,

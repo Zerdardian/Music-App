@@ -43,7 +43,11 @@ LAYOUTS = {DEFAULT: STANDARD,
            "long": {**STANDARD, "name": "Long list", "player": "side", "sidebar_width": 220, "cover_size": 56},
            "cover": {**STANDARD, "name": "Big cover", "beside": True, "cover_size": 164, "controls": "left"},
            "both": {**STANDARD, "name": "List and cover", "player": "side", "sidebar_width": 240,
-                    "cover_size": 216}}
+                    "cover_size": 216},
+           "next": {**STANDARD, "name": "Up next beside",
+                    "blocks": [{"block": "player/next", "place": "side", "size": 182}]},
+           "covers": {**STANDARD, "name": "Up next below", "player": "side", "sidebar_width": 220, "cover_size": 56,
+                      "blocks": [{"block": "player/next", "place": "below", "size": 182}]}}
 
 
 def cover_limits(layout):

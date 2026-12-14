@@ -227,6 +227,10 @@ class CoverStore:
         image = self._open(source)
         return _square(image, size) if image is not None else None
 
+    def picture_without(self, size):
+        """The ♪ for an album without a cover, as a PIL image."""
+        return self._placeholder(size)
+
     def make_placeholder(self, size):
         """A ♪ placeholder Tk image of the given size (GUI thread)."""
         return ImageTk.PhotoImage(self._placeholder(size))

@@ -1,11 +1,12 @@
-"""Blocks from plugins in the main window (api.add_block). A layout says which ones are shown, and where:
-below the playlists in the sidebar, below the list of songs, or next to it."""
+"""Blocks in the main window: the player's own, and those from plugins (api.add_block). A layout says which
+ones are shown, and where: below the playlists in the sidebar, below the list of songs, or next to it."""
 
 import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import ttk
 
 from .fonts import LIST_BOLD, SIDE_HEAD, SMALL, short
+from .nextblock import NextBlock
 
 EDGE = 16                       # pixels around the list of songs
 GAP = 8                         # between blocks
@@ -71,12 +72,22 @@ class Block:
         self._holder.destroy()
 
 
+class _Player:
+    """In place of the plugin, for the player's own blocks."""
+
+    def __init__(self, app):
+        self.id, self.name, self.running = "player", "Music player", False
+        self.api, self.after = self, app.root.after
+
+
 class BlockHost:
     """Keeps the blocks in the window the same as those in the layout. (Those of a plugin that's off stay
     in the layout, so they're back when it's turned on again.)"""
 
     def __init__(self, app):
         self.app = app
+        self.own = {"player/next": (_Player(app), {"title": "Up next", "build": lambda block: NextBlock(app, block),
+                                                   "place": "side", "height": 182})}
         self.shown = {}             # "plugin/block" -> (Block, its spec)
         self.places = {}            # place -> the frame with its blocks
         self._busy = False
@@ -97,12 +108,12 @@ class BlockHost:
                 pass                # Tk 8 doesn't have the touchpad one
 
     def available(self):
-        """{"plugin/block": (plugin info, spec)} of the running plugins."""
-        return self.app.plugins.blocks()
+        """{"plugin/block": (plugin info, spec)}: the player's own, and those of the running plugins."""
+        return {**self.own, **self.app.plugins.blocks(), **self.own}
 
     def name(self, key):
         info, spec = self.available()[key]
-        return f"{info.name}: {spec['title']}"
+        return spec["title"] if key in self.own else f"{info.name}: {spec['title']}"
 
     def widget(self, key):
         return self.shown[key][0]._holder

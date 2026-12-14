@@ -13,6 +13,10 @@ wasn't kept.
 - The Twitch and YouTube plugins have a block for your own layout: the song requests with a button to
   skip, and the downloads with how far they are. Put them in the player's window with Settings ›
   Layout › Edit layout. - 1.18.0
+- A block with Up next: what's waiting, who asked for it on Twitch, and what comes after it. Click a
+  cover to play that song, ✕ to take it out, or drag a song to change the order. You can also drop
+  songs on it. Beside the songs it's a list, below them a row of covers. - 1.18.0
+- Two new layouts with that block: Up next beside and Up next below. - 1.18.0
 - Share your own layout: Export… in Settings › Layout saves it as a file, and Import… adds one from
   somebody else. If a layout has blocks from a plugin that's off or that you don't have, it says
   so. - 1.18.0
