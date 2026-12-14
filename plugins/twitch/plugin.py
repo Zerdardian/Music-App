@@ -16,7 +16,7 @@ import queue
 import time
 from collections import deque
 
-from .account import Account, Offline, TwitchError, WrongAccount
+from .account import Account, LoginNeeded, Offline, TwitchError, WrongAccount
 from .block import RequestsBlock
 from .chat import Chat
 from .points import Points
@@ -36,6 +36,7 @@ PER_VIEWER = {"sr", "wrongsong", "skip"}     # for these, the waiting time count
 QUEUE_SHOWN = 3          # songs in the answer to !queue
 ANNOUNCE_AFTER = 4       # seconds a song has to play before chat hears about it
 MOST_SENT = 480          # characters to compare with what comes back: Twitch cuts off a long message
+CHECK_ROLE = 60          # seconds between checks whether announcements are allowed
 SKIP_AGAIN = 5           # seconds before !skip works again
 DEFAULTS = {"client_id": "", "channel": "", "connect": True, "cooldown": 5, "commands": {},
             "requests": True,       # taking requests
@@ -66,6 +67,10 @@ class Twitch:
         self.texts = Texts(self)
         self._said = deque(maxlen=30)           # what we sent: never answer ourselves
         self.announce_problem = ""              # why the last announcement was sent as a normal message
+        self.role = None                        # of the account in the chat, see Chat.role(); None = not known yet
+        self.role_problem = ""                  # why we couldn't find out
+        self._checking = None                   # the connection we're asking it for
+        self._told_role = False
         self.second = Account(api.data_dir, "channel.dat")    # the channel itself, if a bot does the chat
         self.chat = None
         self.second_chat = None                 # its connection, for channel points
@@ -85,6 +90,7 @@ class Twitch:
         self.points = Points(self)
         self._poll()
         self._tidy()
+        self._watch_role()
         if self.account.ready and self.settings["connect"]:
             self.connect()
 
@@ -196,6 +202,47 @@ class Twitch:
         """Did the user choose announcements somewhere?"""
         return "announce" in (self.settings["send_as"], *(self.texts.way(key) for key in TEXTS))
 
+    def check_role(self):
+        """Find out in the background if the account may send announcements in this channel."""
+        chat = self.chat
+        if not self.announces or self.state != "connected" or not self.account.can_announce or self._checking is chat:
+            return
+        self._checking = chat
+
+        def work():
+            try:
+                return chat.role(), ""
+            except LoginNeeded:
+                return None, "the Twitch login has ended."
+            except (Offline, TwitchError) as exc:
+                return None, str(exc)
+
+        def done(found, error):
+            if self._checking is chat:
+                self._checking = None
+            if chat is not self.chat:
+                return                          # from a connection we've left
+            role, self.role_problem = found if error is None else (None, str(error) or type(error).__name__)
+            if role is not None:
+                if role != self.role:
+                    self.role, self.announce_problem = role, ""
+                    self.api.log(f"announcements: {self.account.name} is {role or 'not a moderator'} in this channel")
+                if role:
+                    self._told_role = False
+                elif not self._told_role:
+                    self._told_role = True
+                    if self.window is None:     # (that one shows it)
+                        self.api.notify("Twitch announcements don't work",
+                                        f"{self.account.name} isn't a moderator of your channel. They're sent as "
+                                        "normal messages now.")
+            if self.window is not None:
+                self.window.refresh_messages()
+        self.api.run_in_background(work, done)
+
+    def _watch_role(self):
+        self.check_role()                       # (somebody can become a moderator at any time, or stop being one)
+        self.api.after(CHECK_ROLE * 1000, self._watch_role)
+
     def cancel_login(self):
         self._login += 1
         self.code = None
@@ -205,6 +252,8 @@ class Twitch:
 
     def connect(self):
         self.disconnect(show=False, hide=False)
+        self.role, self.role_problem, self.announce_problem = None, "", ""      # (can be another channel)
+        self._told_role = False
         self.state, self.detail = "connecting", ""
         own = self.own_account()
         points = self.points.wanted and self.own_ready() and own.can_points
@@ -287,6 +336,8 @@ class Twitch:
                 if values[0] and values[0] != self.announce_problem:
                     self.api.log(f"an announcement was sent as a normal message: {values[0]}")
                 self.announce_problem = values[0]
+                if values[0]:
+                    self.check_role()
                 if self.window is not None:
                     self.window.refresh_messages()
             elif kind == "problem":
@@ -333,6 +384,8 @@ class Twitch:
         if state in ("waiting", "login", "error") and self.second_chat is None:
             self.points.lost()
         self.state, self.detail = state, text
+        if state == "connected":
+            self.check_role()
         if state in ("login", "error"):
             self.chat = None
             message = "Your login has ended. Connect again in the Twitch window." if state == "login" else text
@@ -351,7 +404,7 @@ class Twitch:
             text = f"@{user} {text}"
         self._said.append(text[:MOST_SENT])
         self.chat.send(text, reply_to if way == "reply" else None,
-                       self.settings["announce_color"] if way == "announce" else "")
+                       self.settings["announce_color"] if way == "announce" and self.role != "" else "")
         return text
 
     def note(self, user, typed, answer):

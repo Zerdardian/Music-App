@@ -63,6 +63,21 @@ class Chat:
         """Is the channel streaming now? (Asks Twitch, so not for the app's thread.)"""
         return bool(self.account.api("GET", "streams", {"user_id": self._channel_id})["data"])
 
+    def role(self):
+        """What the account is in this channel: "broadcaster", "moderator" or "" (neither). Needs the permissions for
+        announcements, and asks Twitch."""
+        if self._channel_id == self.account.user_id:
+            return "broadcaster"
+        asked = {"user_id": self.account.user_id, "first": 100}
+        while True:
+            answer = self.account.api("GET", "moderation/channels", asked)
+            if any(channel["broadcaster_id"] == self._channel_id for channel in answer["data"]):
+                return "moderator"
+            after = (answer.get("pagination") or {}).get("cursor")
+            if not after or not answer["data"]:
+                return ""
+            asked["after"] = after
+
     def _status(self, state, text=""):
         if not self._stop.is_set():
             self.events.put((self, "status", state, text))

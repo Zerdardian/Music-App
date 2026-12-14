@@ -19,7 +19,8 @@ from ctypes import wintypes
 LOGIN_URL = "https://id.twitch.tv/oauth2"
 API_URL = "https://api.twitch.tv/helix"
 POINTS = "channel:manage:redemptions"         # channel points
-ANNOUNCE = "moderator:manage:announcements"   # only asked for if the user wants announcements
+# Only asked for if the user wants announcements: sending them, and seeing where this account is a moderator.
+ANNOUNCE = ("moderator:manage:announcements", "user:read:moderated_channels")
 SCOPES = f"user:read:chat user:write:chat {POINTS}"      # read chat, and send messages
 
 
@@ -134,7 +135,7 @@ class Account:
 
     @property
     def can_announce(self):
-        return ANNOUNCE in self._login.get("scopes", ())
+        return set(ANNOUNCE) <= set(self._login.get("scopes", ()))
 
     def _keep(self, login):
         self._login = login
@@ -154,7 +155,7 @@ class Account:
         """Ask for a code, show_code(code, link), and wait until it's approved. True if it
         was; False when cancelled() or when the code ran out. must_be: the only account that's fine.
         announce: also ask if it may send announcements."""
-        scopes = f"{SCOPES} {ANNOUNCE}" if announce else SCOPES
+        scopes = " ".join((SCOPES, *ANNOUNCE)) if announce else SCOPES
         code = request("POST", LOGIN_URL + "/device", {"client_id": client_id, "scopes": scopes})
         show_code(code["user_code"], code["verification_uri"])
         wait, end = max(1, code.get("interval", 5)), time.monotonic() + code.get("expires_in", 1800)

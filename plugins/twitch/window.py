@@ -87,6 +87,8 @@ class TwitchWindow:
         self.title_label.configure(text=PAGES[index])
         self.nav.selection_clear(0, "end")
         self.nav.selection_set(index)
+        if index == MESSAGES:
+            self.plugin.check_role()
 
     def _on_nav(self, event=None):
         chosen = self.nav.curselection()
@@ -593,12 +595,26 @@ class TwitchWindow:
             self.color_row.pack_forget()
             return
         self.color_row.pack(fill="x", before=self.texts.master.master)
-        allowed = plugin.account.can_announce
-        problem = plugin.announce_problem if allowed else \
-            "Twitch has to allow announcements: log in again, with the account that answers in chat. " \
-            "Until then, they're sent as normal messages."
-        self.announce_label.configure(text=problem or "The account that answers has to be a moderator of your channel.",
-                                      style="TLabel" if problem else "Muted.TLabel")
+        allowed, name = plugin.account.can_announce, plugin.account.name
+        color = "FG"
+        if not allowed:
+            text = "Twitch has to allow announcements: log in again, with the account that answers in chat. " \
+                   "Until then, they're sent as normal messages."
+        elif plugin.announce_problem and plugin.role != "":
+            text = f"The last one was sent as a normal message. {plugin.announce_problem}"
+        elif plugin.role:
+            text, color = "✓ " + (f"{name} is the streamer here" if plugin.role == "broadcaster" else
+                                  f"{name} is a moderator of {plugin.settings['channel']}"), "ACCENT"
+        elif plugin.role == "":
+            text = f"{name} isn't a moderator of {plugin.settings['channel']}, so they're sent as normal messages. " \
+                   f"Type /mod {name} in your own chat; the player sees it within a minute."
+        elif plugin.state != "connected":
+            text, color = "Connect to Twitch to see if announcements are allowed.", "MUTED"
+        elif plugin.role_problem:
+            text = f"Can't see if {name} is a moderator: {plugin.role_problem}"
+        else:
+            text, color = f"Checking if {name} is a moderator…", "MUTED"
+        self.announce_label.configure(text=text, foreground=self.colors[color])
         self.announce_row.pack(fill="x", pady=(0, 6))
         if allowed or not plugin.account.ready:
             self.announce_button.pack_forget()
@@ -611,6 +627,7 @@ class TwitchWindow:
     def _new_way(self):
         self._show_texts()
         self._show_example()
+        self.plugin.check_role()
         self.refresh_messages()
 
     def _show_texts(self):

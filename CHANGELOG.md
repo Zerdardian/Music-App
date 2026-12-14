@@ -178,7 +178,8 @@ wasn't kept.
   filled in, and an example shows what it looks like. An empty text isn't sent.
 - Choose how messages are sent: as a reply, as a normal message, with @name in front, as an
   announcement in a colour, or not at all. For everything at once, or for one message. Announcements
-  need a new login, and the account that answers has to be a moderator of your channel.
+  need a new login, and the account that answers has to be the streamer or a moderator. The player checks
+  that in the background and shows it on the page; until then they're sent as normal messages.
 - `!sr` also finds songs by the name of the game or album, such as `!sr mario kart rainbow road`.
 
 **1.1.0** (2026-12-14)
