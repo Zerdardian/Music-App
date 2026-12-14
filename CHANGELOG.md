@@ -12,6 +12,8 @@ wasn't kept.
 ### 1.18.1 (2026-12-14)
 - The block Up next has a scroll bar when there are more songs than fit: at the side of the list, or
   below the row of covers. - 1.18.1
+- For makers of plugins: `add_song_menu()` adds a menu of its own to the right-click menu of songs, albums
+  and artists, `artist_names()` splits the artists of a song, and songs have their `album_artist`. - 1.18.1
 - Fixed: a change of a setting could get lost if another program, such as a virus scanner, was just
   looking at that file. - 1.18.1
 - The Twitch and YouTube plugins have a block for your own layout: the song requests with a button to
@@ -180,6 +182,10 @@ wasn't kept.
   announcement in a colour, or not at all. For everything at once, or for one message. Announcements
   need a new login, and the account that answers has to be the streamer or a moderator. The player checks
   that in the background and shows it on the page; until then they're sent as normal messages.
+- “Send a test” on that page says an example in your real chat, without a request.
+- Blocked songs: right-click a song, album or artist and choose “Not for song requests”, and viewers can't
+  request it anymore, also not with a link or with channel points. They're together on a new page, where
+  you can also block an artist that isn't in your library. Needs Music Player 1.18.1.
 - `!sr` also finds songs by the name of the game or album, such as `!sr mario kart rainbow road`.
 
 **1.1.0** (2026-12-14)

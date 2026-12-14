@@ -59,6 +59,7 @@ GROUPS = (
         ("in_queue", "It's in the queue already", "{song} is already waiting, at number {number}.", (*SONG, "number")),
         ("playing_now", "It's playing now", "{song} is playing right now!", SONG),
         ("too_long", "It's too long", "{song} is too long: {minutes} minutes at most.", (*SONG, "minutes")),
+        ("blocked", "The song is blocked", "{song} can't be requested here.", SONG),
         ("gone", "The song is gone", "I can't find that song any more.", ()),
         ("busy", "Too many at once", "Too many requests at once. Try again in a moment.", ()),
         ("went_wrong", "Something went wrong", "Something went wrong with that request.", ()))),
@@ -192,14 +193,15 @@ class Texts:
             values = {**song_values(song), **values}
         return Said.made(fill(self.text(key), values), key)
 
-    def example(self, key, text):
+    def example(self, key, text, user="Ann"):
         """What it looks like in chat."""
-        values = {**EXAMPLE, "place": self.part("place_other", **EXAMPLE),
-                  "requested": self.part("new_song_requested" if key == "new_song" else "requested", **EXAMPLE),
-                  "choices": ", ".join(self.part("choice", command=f"!sr {n}", song=song, user="Ann") for n, song in (
+        example = {**EXAMPLE, "user": user}
+        values = {**example, "place": self.part("place_other", **example),
+                  "requested": self.part("new_song_requested" if key == "new_song" else "requested", **example),
+                  "choices": ", ".join(self.part("choice", command=f"!sr {n}", song=song, user=user) for n, song in (
                       (2, "Get Lucky (Remix) by Daft Punk"), (3, "Get Lucky by Halestorm"))),
-                  "songs": "1. Get Lucky by Daft Punk, 2. Hurt by Johnny Cash", "more": self.part("queue_more", **EXAMPLE),
-                  "yours": self.part("queue_yours", **EXAMPLE)}
+                  "songs": "1. Get Lucky by Daft Punk, 2. Hurt by Johnny Cash", "more": self.part("queue_more", **example),
+                  "yours": self.part("queue_yours", **example)}
         if key == "choice":
             values["command"] = "!sr 2"
         return " ".join(fill(text, {k: v for k, v in values.items() if k in TEXTS[key].fields}).split())

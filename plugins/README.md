@@ -58,6 +58,7 @@ def deactivate(api):      # optional
 |---|---|
 | `api.add_sidebar_item(label, callback)` | Adds an item under **PLUGINS** in the sidebar. `callback()` runs on click. |
 | `api.add_song_menu_item(label, callback, when=None, albums=False)` | Adds an item when you right-click songs. `callback(paths)` gets the selected songs. `when(paths)` decides if the item is there for these songs, and `albums=True` also puts it in the menu of an album (both app 1.17.0 or newer). |
+| `api.add_song_menu(label, build)` | A menu inside the menu when you right-click songs, an album or an artist. `build(paths, kind, name)` returns what's in it: a list of `(text, ticked, callback)`, or an empty list for no menu. `kind` is `"songs"`, `"album"` or `"artist"`, and `name` is what that album or artist is called (app 1.18.1 or newer). |
 | `api.add_block(id, title, build, place="side", height=120)` | A block in the main window itself, see [below](#blocks-in-the-main-window) (app 1.16.0 or newer). |
 | `api.fonts()` | The names of the main window's fonts, for blocks: `normal`, `bold`, `small`, `tiny` and `large` (app 1.16.0 or newer). |
 | `api.open_window(title, size="640x480")` | Opens a window in the app's colours, closed automatically when the plugin is turned off. |
@@ -65,7 +66,8 @@ def deactivate(api):      # optional
 | `api.flash(text)` / `api.notify(title, text)` | Shows a short message in the sidebar, or a Windows notification. |
 | `api.root` | The main Tk window, for dialogs. |
 | `api.music_folders()` / `api.library()` | Returns the music folders, or every song's path. |
-| `api.songs()` | Every song with its path, title, artist, album and length (app 1.2.3 or newer). |
+| `api.songs()` | Every song with its path, title, artist, album, album_artist (app 1.18.1 or newer) and length (app 1.2.3 or newer). |
+| `api.artist_names(text)` | The separate artists in a song's artist: `"A, B feat. C"` is A, B and C (app 1.18.1 or newer). |
 | `api.is_favourite(path)` / `api.plays(path)` | Whether a song is one of the user's favourites, and how often it was played. Also fine in `run_in_background` (app 1.18.0 or newer). |
 | `api.artists()` | The names of all artists in the library (app 1.2.1 or newer). |
 | `api.playlists()` | The names of the playlists (app 1.2.4 or newer). |

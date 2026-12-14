@@ -163,13 +163,19 @@ class Requests:
         link = {"user_id": message["user_id"], "paid": paid, "asked": time.time(), "request": None}
 
         def tell(what, value):
+            if link not in self._links:
+                return                             # taken back, or refused below
+            if what == "found" and self.plugin.blocked.refuses(value):
+                self._links.remove(link)
+                link["request"].cancel()           # (before it's downloaded)
+                answer(self.say("blocked", value), False)
+                return
             if what == "found":
                 # (With points there's only one answer: the points are kept or given back then.)
                 if not paid and self.plugin.settings["tell_download"]:
                     answer(self.say("downloading", value), True)
                 return
-            if link in self._links:
-                self._links.remove(link)
+            self._links.remove(link)
             song = self.api.song(value) if what == "ready" else None
             if song is not None:
                 answer(*self._put(song, message))
@@ -241,7 +247,7 @@ class Requests:
             if found.artist:
                 return self.say("only_artist", artist=found.artist), False
             return self.say("not_found"), False
-        songs = [s for s in songs if not self._too_long(s, message)] or songs[:1]
+        songs = [s for s in songs if not self._too_long(s, message) and not self.plugin.blocked.refuses(s)] or songs[:1]
         self._choices.pop(message["user_id"], None)
         if len(songs) == 1:
             return self._put(songs[0], message)
@@ -260,8 +266,8 @@ class Requests:
         return said.then(self.plugin.texts.part("other_songs", choices=choices, user=message["user"])), ok
 
     def _rank(self, song):
-        """The streamer's favourites first, then what they play the most."""
-        return not self.api.is_favourite(song["path"]), -self.api.plays(song["path"])
+        """The streamer's favourites first, then what they play the most. (And what's blocked at the end.)"""
+        return self.plugin.blocked.refuses(song), not self.api.is_favourite(song["path"]), -self.api.plays(song["path"])
 
     def _offer(self, songs, pick):
         """How to choose: "!sr 2 for …, !sr 3 for …"."""
@@ -334,6 +340,8 @@ class Requests:
         current = self.api.current_song()
         if current is not None and current["path"] == song["path"]:
             return self.say("playing_now", song)
+        if self.plugin.blocked.refuses(song):
+            return self.say("blocked", song)
         if self._too_long(song, message):
             return self.say("too_long", song, minutes=self.plugin.settings["longest"])
         return None

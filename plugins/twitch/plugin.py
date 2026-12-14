@@ -18,11 +18,12 @@ from collections import deque
 
 from .account import Account, LoginNeeded, Offline, TwitchError, WrongAccount
 from .block import RequestsBlock
+from .blocked import Blocked
 from .chat import Chat
 from .points import Points
 from .questions import LONGEST as LONGEST_QUESTION, MOST as MOST_QUESTIONS, STANDARD, Questions, useful
 from .requests import Requests, named
-from .texts import TEXTS, Said, Texts, fill
+from .texts import ON_ITS_OWN, TEXTS, Said, Texts, fill
 from .window import TwitchWindow
 
 # The commands: id -> (standard name, what it does). Names and on/off can be changed.
@@ -52,6 +53,7 @@ DEFAULTS = {"client_id": "", "channel": "", "connect": True, "cooldown": 5, "com
             "texts": {},            # what the user changed in what's said in chat, see texts.py
             "send_as": "reply",     # how messages are sent: one of texts.WAYS
             "announce_color": "primary",
+            "blocked": [],          # what viewers can't request, see blocked.py
             "rewards": {},          # channel points, see points.py
             "first": False}         # requests go before the user's own songs in Up next
 
@@ -69,6 +71,7 @@ class Twitch:
         self.announce_problem = ""              # why the last announcement was sent as a normal message
         self.role = None                        # of the account in the chat, see Chat.role(); None = not known yet
         self.role_problem = ""                  # why we couldn't find out
+        self._tested = -1e9                     # when the user sent a test
         self._checking = None                   # the connection we're asking it for
         self._told_role = False
         self.second = Account(api.data_dir, "channel.dat")    # the channel itself, if a bot does the chat
@@ -86,6 +89,7 @@ class Twitch:
         self._answered = {}                     # (command id, viewer or "") -> when it was last answered
         self._questions = None                  # what to listen for, see questions.py
         self._events = queue.Queue()
+        self.blocked = Blocked(self)
         self.requests = Requests(self)
         self.points = Points(self)
         self._poll()
@@ -343,6 +347,8 @@ class Twitch:
             elif kind == "problem":
                 self.api.log(f"a message wasn't sent: {values[0]}")
                 self.note("", "", f"Not sent: {values[0]}")
+                if self.window is not None and time.monotonic() - self._tested < 10:
+                    self.window.test_failed(values[0])
         self.api.after(100, self._poll)
 
     def _tidy(self):
@@ -406,6 +412,15 @@ class Twitch:
         self.chat.send(text, reply_to if way == "reply" else None,
                        self.settings["announce_color"] if way == "announce" and self.role != "" else "")
         return text
+
+    def test(self, key):
+        """Send an example of this text. Returns what was said ("" if it isn't sent)."""
+        streamer = self.settings["channel"] or self.account.name
+        said = self.send(Said.made(self.texts.example(key, self.texts.text(key), streamer), key),
+                         "" if key in ON_ITS_OWN else streamer)
+        self._tested = time.monotonic()
+        self.note("", "(a test)", said or "(nothing was said)")
+        return said
 
     def note(self, user, typed, answer):
         self.recent.appendleft((time.strftime("%H:%M"), user, typed, answer))
@@ -543,6 +558,7 @@ def activate(api):
     global _plugin
     _plugin = Twitch(api)
     api.add_sidebar_item("Twitch", _plugin.open)
+    api.add_song_menu("Not for song requests", _plugin.blocked.menu)
     api.add_block("requests", "Song requests", lambda block: RequestsBlock(_plugin, block), place="side", height=200)
 
 

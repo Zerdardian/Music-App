@@ -1527,7 +1527,7 @@ class MusicApp:
         for artist in artists:
             menu.add_command(label=f"Go to artist “{self._artist_name(artist)}”",
                              command=lambda a=artist: self.show_view(a))
-        self._add_plugin_items(menu, tracks, album=True)
+        self._add_plugin_items(menu, tracks, "album", key[2] if is_album(key) else "")
         menu.tk_popup(event.x_root, event.y_root)
 
     # ------------------------------------------------------------- artists
@@ -1613,6 +1613,7 @@ class MusicApp:
         self._add_queue_items(menu, tracks)
         menu.add_cascade(label=f"Add {plural(len(tracks))} to playlist",
                          menu=self._playlist_submenu(menu, tracks))
+        self._add_plugin_items(menu, tracks, "artist", "" if key == UNKNOWN_ARTIST else self._artist_name(key))
         menu.tk_popup(event.x_root, event.y_root)
 
     # --------------------------------------------------------------- queue
@@ -1991,13 +1992,22 @@ class MusicApp:
         self._add_plugin_items(menu, songs)
         menu.tk_popup(event.x_root, event.y_root)
 
-    def _add_plugin_items(self, menu, songs, album=False):
-        items = self.plugins.song_menu_items(songs, album)
-        if items:
+    def _add_plugin_items(self, menu, songs, kind="songs", name=""):
+        items = [] if kind == "artist" else self.plugins.song_menu_items(songs, kind == "album")
+        menus = self.plugins.song_menus(songs, kind, name)
+        if items or menus:
             menu.add_separator()
         for info, label, callback in items:
             menu.add_command(label=label, command=lambda i=info, cb=callback, s=list(songs):
                              self.plugins.guard(i, cb, s))
+        menu.ticks = []                        # (Tk forgets a tick if nothing keeps its variable)
+        for info, label, entries in menus:
+            inside = tk.Menu(menu, tearoff=False, selectcolor=ACCENT)
+            for text, ticked, callback in entries:
+                menu.ticks.append(tk.BooleanVar(self.root, bool(ticked)))
+                inside.add_checkbutton(label=text, variable=menu.ticks[-1],
+                                       command=lambda i=info, cb=callback: self.plugins.guard(i, cb))
+            menu.add_cascade(label=label, menu=inside)
 
     def _playlist_submenu(self, parent, songs):
         add_menu = tk.Menu(parent, tearoff=False)

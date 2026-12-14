@@ -5,10 +5,11 @@ import webbrowser
 from tkinter import messagebox, ttk
 
 from . import texts
+from .blocked import KINDS, named
 from .points import LONGEST_NAME, MOST_POINTS, REWARDS
 
-PAGES = ("Requests", "Connection", "Commands", "Request rules", "Questions", "Messages", "Channel points")
-REQUESTS, CONNECTION, COMMANDS, RULES, QUESTIONS, MESSAGES, POINTS = range(7)
+PAGES = ("Requests", "Connection", "Commands", "Request rules", "Blocked songs", "Questions", "Messages", "Channel points")
+REQUESTS, CONNECTION, COMMANDS, RULES, BLOCKED, QUESTIONS, MESSAGES, POINTS = range(8)
 CONSOLE_URL = "https://dev.twitch.tv/console/apps/create"
 WIDTH = 620                # of longer texts
 COOLDOWNS = (0, 5, 10, 15, 30, 60)
@@ -69,6 +70,7 @@ class TwitchWindow:
         self._build_connection(self.pages[CONNECTION])
         self._build_commands(self.pages[COMMANDS])
         self._build_rules(self.pages[RULES])
+        self._build_blocked(self.pages[BLOCKED])
         self._build_questions(self.pages[QUESTIONS])
         self._build_messages(self.pages[MESSAGES])
         self._build_points(self.pages[POINTS])
@@ -437,6 +439,51 @@ class TwitchWindow:
         entry.delete(0, "end")
         entry.insert(0, self.plugin.command(key)[1])
 
+    # ------------------------------------------------------------ Blocked songs
+    def _build_blocked(self, page):
+        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
+                  text="Viewers can't request these, also not with a link or with channel points. To add a song, album "
+                       "or artist, right-click it in the player and choose “Not for song requests”. An artist that "
+                       "isn't in your library can be typed here."
+                  ).pack(anchor="w", pady=(0, 12))
+        row = ttk.Frame(page)
+        row.pack(fill="x", pady=(0, 12))
+        ttk.Label(row, text="Artist").pack(side="left", padx=(0, 12))
+        ttk.Button(row, text="Block", takefocus=0, command=self._block_artist).pack(side="right", padx=(8, 0))
+        box, self.artist_entry = self._entry(row, 40)
+        box.pack(side="left", fill="x", expand=True)
+        self.artist_entry.bind("<Return>", lambda e: self._block_artist())
+        bottom = ttk.Frame(page, padding=(0, 12, 0, 0))
+        bottom.pack(side="bottom", fill="x")
+        ttk.Button(bottom, text="Allow again", takefocus=0, command=self._allow).pack(side="right")
+        self.blocked_label = ttk.Label(bottom, style="Muted.TLabel")
+        self.blocked_label.pack(side="left")
+        self.blocked_list = self._table(page, [("name", "NAME", 340, True), ("album", "ALBUM", 190, True),
+                                               ("kind", "BLOCKED", 90, False)], 8, "extended")
+        self.blocked_list.bind("<Delete>", lambda e: self._allow())
+        self.refresh_blocked()
+
+    def refresh_blocked(self):
+        self._blocked_rules = {}
+        table = self.blocked_list
+        table.delete(*table.get_children())
+        for rule in reversed(self.plugin.blocked.rules):          # the newest one at the top
+            row = table.insert("", "end", text=named(rule),
+                               values=(rule[3] if rule[0] == "song" else "", KINDS[rule[0]]))
+            self._blocked_rules[row] = rule
+        self.blocked_label.configure(text="" if self._blocked_rules else "Nothing is blocked.")
+
+    def _block_artist(self):
+        name = " ".join(self.artist_entry.get().split())
+        if name:
+            self.plugin.blocked.change([["artist", name]], True)
+            self.artist_entry.delete(0, "end")
+
+    def _allow(self):
+        chosen = [self._blocked_rules[row] for row in self.blocked_list.selection()]
+        if chosen:
+            self.plugin.blocked.change(chosen, False)
+
     # ------------------------------------------------------------ Questions
     def _build_questions(self, page):
         self.questions_var = tk.BooleanVar(self.win, self.plugin.questions()[0])
@@ -556,6 +603,9 @@ class TwitchWindow:
         self.way_box.bind("<<ComboboxSelected>>", self._on_way)
         self.standard_text_button = ttk.Button(row, takefocus=0, command=self._standard_text)
         self.standard_text_button.pack(side="right")
+        self.test_button = ttk.Button(row, text="Send a test", takefocus=0, command=self._test_text)
+        self.test_button.pack(side="right", padx=8)
+        self._testing = False               # just sent: not again right away
 
         holder = ttk.Frame(page, padding=(0, 6, 0, 0))
         holder.pack(fill="both", expand=True)
@@ -591,6 +641,7 @@ class TwitchWindow:
     def refresh_messages(self):
         """Announcements: their colour, and what they still need."""
         plugin = self.plugin
+        self._show_test()
         if not plugin.announces:
             self.color_row.pack_forget()
             return
@@ -689,8 +740,10 @@ class TwitchWindow:
         changed = any(own.changed(k) for k in keys) or text is not None and typed != own.text(key)
         self.standard_text_button.state(["!disabled" if changed else "disabled"])
         if text is None:
+            self._show_test()
             self._fill(self.example)
             return
+        self._show_test()
         wrong = texts.unknown(key, typed)
         way = own.sent_as(key)
         if wrong:
@@ -705,6 +758,32 @@ class TwitchWindow:
             self.example.tag_configure("muted", foreground=self.colors["MUTED"])
             return
         self._fill(self.example, (said,))
+
+    def _show_test(self):
+        key, plugin = self.editing, self.plugin
+        text = texts.TEXTS.get(key)
+        self.test_button.configure(text="✓ Sent" if self._testing else "Send a test")
+        self.test_button.state(["disabled" if self._testing or plugin.state != "connected" or text is None or text.part
+                                or not self._typed_text().strip() or plugin.texts.sent_as(key) == "none" else "!disabled"])
+
+    def _test_text(self):
+        """Say the example in the real chat."""
+        self._keep_text()
+        said = self.plugin.test(self.editing)
+        if not said:
+            return
+        self._fill(self.example, ("Sent:  ", "muted"), (said,))
+        self._testing = True
+        self._show_test()
+
+        def again():
+            self._testing = False
+            if self.win.winfo_exists():
+                self._show_test()
+        self.win.after(2000, again)
+
+    def test_failed(self, why):
+        self._fill(self.example, (f"The test wasn't sent: {why}",))
 
     def _keep_text(self):
         key = self.editing

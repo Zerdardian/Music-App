@@ -98,6 +98,7 @@ class PluginAPI:
         self._info = info
         self._items = []          # sidebar items: (label, callback)
         self._song_items = []     # song menu items: (label, callback, when, also for albums)
+        self._song_menus = []     # the same with a menu of their own: (label, build)
         self._blocks = {}         # in the main window: id -> {"title", "build", "place", "height"}
         self._ready = False       # True when activate() is done: then the blocks can be made
         self._events = {e: [] for e in EVENTS}
@@ -122,6 +123,12 @@ class PluginAPI:
         """An item in the menu when you right-click songs; callback(paths). when(paths): should it be there
         for these songs? (It has to be quick.) albums: also in the menu of an album, with all its songs."""
         self._song_items.append((str(label), callback, when, albums))
+
+    def add_song_menu(self, label, build):
+        """A menu inside the menu when you right-click songs, an album or an artist. build(paths, kind, name) makes
+        it each time, so it has to be quick: a list of (text, ticked?, callback()). It isn't there if that's empty.
+        kind: "songs", "album" or "artist"; name: of that album or artist ("" if it has none)."""
+        self._song_menus.append((str(label), build))
 
     def add_block(self, block_id, title, build, place="side", height=120):
         """A block for the main window, which the user can add in Settings › Layout › Edit layout.
@@ -195,10 +202,10 @@ class PluginAPI:
         return song
 
     def song(self, path):
-        """One song of the library as a dict (path, title, artist, album, length), or None."""
+        """One song of the library as a dict (path, title, artist, album, album_artist, length), or None."""
         m = self._app.meta.get(path)
         return m and {"path": path, "title": m["title"], "artist": m["artist"], "album": m["album"],
-                      "length": m["length"]}
+                      "album_artist": m.get("albumartist") or "", "length": m["length"]}
 
     @property
     def loading(self):
@@ -299,9 +306,10 @@ class PluginAPI:
         return list(self._app.library)
 
     def songs(self):
-        """Every song in the library: [{"path", "title", "artist", "album", "length"}]."""
+        """Every song in the library: [{"path", "title", "artist", "album", "album_artist", "length"}]."""
         meta = self._app.meta
-        return [{"path": p, "title": m["title"], "artist": m["artist"], "album": m["album"], "length": m["length"]}
+        return [{"path": p, "title": m["title"], "artist": m["artist"], "album": m["album"],
+                 "album_artist": m.get("albumartist") or "", "length": m["length"]}
                 for p in self._app.library if (m := meta.get(p))]
 
     def is_favourite(self, path):
@@ -311,6 +319,12 @@ class PluginAPI:
     def plays(self, path):
         """How many times the user played a song."""
         return self._app.history.plays(path)
+
+    @staticmethod
+    def artist_names(text):
+        """The separate artists in the artist of a song: "A, B feat. C" is A, B and C. Also fine in
+        run_in_background."""
+        return split_names(text)
 
     def artists(self):
         """The names of all artists in the library, each in its most used spelling."""
@@ -599,6 +613,7 @@ class PluginManager:
         api._windows.clear()
         api._items.clear()
         api._song_items.clear()
+        api._song_menus.clear()
         api._blocks.clear()
         api.mark_requested({})
         for callbacks in api._events.values():
@@ -679,6 +694,16 @@ class PluginManager:
                 if (albums or not album) and (when is None or self.guard(info, when, list(songs))):
                     found.append((info, label, callback))
         return [item for item in found if item[0].running]      # (one can just have been stopped by an error)
+
+    def song_menus(self, songs, kind, name=""):
+        """[(plugin info, label, [(text, ticked?, callback)])], see PluginAPI.add_song_menu()."""
+        found = []
+        for info in list(self.plugins.values()):
+            for label, build in list(info.api._song_menus) if info.running else ():
+                items = self.guard(info, build, list(songs), kind, name)
+                if items:
+                    found.append((info, label, items))
+        return [menu for menu in found if menu[0].running]
 
     def call_soon(self, api, callback, *args):
         """From a background thread: run on the app's thread (see poll)."""
