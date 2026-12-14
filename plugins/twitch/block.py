@@ -1,5 +1,5 @@
 """The block with song requests for the player's window: who asked for what, with a cross to take a request
-out and a button to skip the song that's playing."""
+out, a button to skip the song that's playing, and one that also blocks it."""
 
 import tkinter as tk
 from tkinter import font as tkfont
@@ -9,6 +9,7 @@ from PIL import ImageTk
 COVER = 36
 WIDTH = 230              # pixels for one request, below the list of songs (there they're next to each other)
 MOST_COVERS = 80         # kept in memory
+GAP = 6                  # between the buttons
 LOOK_AGAIN = 400         # milliseconds
 
 
@@ -23,8 +24,10 @@ class RequestsBlock:
         self.view = tk.Frame(frame)      # with the rows
         self.scroll = block.scroll(self.draw)
         self.message = tk.Label(frame, font=self.api.fonts()["normal"], justify="left", anchor="nw", bd=0, padx=0, pady=0)
-        self.skip = tk.Button(frame, text="Skip this song", font=self.api.fonts()["normal"], command=self._skip,
-                              relief="flat", bd=0, highlightthickness=0, takefocus=0, cursor="hand2")
+        self.skip, self.ban = (
+            tk.Button(frame, text=text, font=self.api.fonts()["normal"], command=command, relief="flat", bd=0, padx=0,
+                      highlightthickness=0, takefocus=0, cursor="hand2")
+            for text, command in (("Skip this song", self._skip), ("Skip and block", self._ban)))
         self._look()
 
     def _look(self):
@@ -47,15 +50,26 @@ class RequestsBlock:
         fonts = {name: tkfont.nametofont(font, frame) for name, font in self.api.fonts().items()}
         lines = fonts["normal"].metrics("linespace"), fonts["small"].metrics("linespace")
         requests = [(r["path"], r["title"], r["user"], bool(r.get("paid"))) for r in self.plugin.requests.open]
-        # The button: at the bottom, or at the right below the list of songs. Not if it leaves no room.
+        # The buttons: at the bottom, or at the right below the list of songs. Not if it leaves no room.
         below = self.block.place == "below"
         row = max(COVER, sum(lines)) + 10
         low = height < row               # only room for one line
         if low:
             row = height
-        button_w = min(width, fonts["normal"].measure("Skip this song") + 32) if below else width
+        needs = max(fonts["normal"].measure(b.cget("text")) for b in (self.skip, self.ban))
         button_h = min(lines[0] + 14, height)
-        room_w, room_h = (width - button_w - 16, height) if below else (width, height - button_h - 8)
+        # Next to each other or above each other; only the first one if there's no room for both.
+        if below:
+            one_w = min(width, needs + 32)
+            stacked = height >= 2 * button_h + GAP
+            both = stacked or width >= 2 * one_w + GAP + 16 + WIDTH
+        else:
+            stacked = width < 2 * (needs + 12) + GAP
+            both = not stacked or height >= 2 * button_h + GAP + 8 + row
+            one_w = width if stacked or not both else (width - GAP) // 2
+        button_w = 2 * one_w + GAP if both and not stacked and below else one_w if below else width
+        buttons_h = 2 * button_h + GAP if both and stacked else button_h
+        room_w, room_h = (width - button_w - 16, height) if below else (width, height - buttons_h - 8)
         button = below or room_h >= row
         if not button:
             room_w, room_h = width, height
@@ -65,10 +79,11 @@ class RequestsBlock:
             columns = max(1, left // WIDTH)
             left = self.scroll.fit(0, 0, room_w, room_h, -(-len(requests) // columns) * row, row)
         offset = self.scroll.offset
+        can_block = self.plugin.can_block() is not None
         first = offset // row * columns
         shown = requests[first:-(-(offset + room_h) // row) * columns]
 
-        state = (width, height, lines, fonts["normal"].actual("family"), shown, len(requests), left, offset, self._message(),
+        state = (width, height, lines, fonts["normal"].actual("family"), shown, len(requests), left, offset, can_block, self._message(),
                  self.block.bg, colors, {path: self._cover(path) for path, *_ in shown})
         if state == self._shown:
             return
@@ -76,12 +91,19 @@ class RequestsBlock:
         closed = not self.plugin.settings["requests"]
         self.block.info((f"{len(requests)} waiting" if requests else "") + (" · closed" if closed and requests else ""))
         if button:
-            self.skip.configure(bg=colors["TRACK_BG"], fg=colors["FG"], activebackground=colors["MUTED"],
-                                activeforeground=colors["FG"])
-            self.skip.place(x=width - button_w, y=max(0, (height - button_h) // 2) if below else height - button_h,
-                            width=button_w, height=button_h)
+            x, y = width - button_w, max(0, (height - buttons_h) // 2) if below else height - buttons_h
+            for each in (self.skip, self.ban):
+                each.configure(bg=colors["TRACK_BG"], fg=colors["FG"], activebackground=colors["MUTED"],
+                               activeforeground=colors["FG"], disabledforeground=colors["MUTED"])
+            self.ban.configure(state="normal" if can_block else "disabled", cursor="hand2" if can_block else "arrow")
+            self.skip.place(x=x, y=y, width=one_w, height=button_h)
+            if both:
+                self.ban.place(x=x if stacked else width - one_w, y=y + button_h + GAP if stacked else y,
+                               width=one_w, height=button_h)
         else:
             self.skip.place_forget()
+        if not (button and both):
+            self.ban.place_forget()
 
         self.view.configure(bg=self.block.bg)
         self.view.place(x=0, y=0, width=left, height=room_h)
@@ -166,3 +188,7 @@ class RequestsBlock:
 
     def _skip(self):
         self.plugin.skip_by_hand()
+
+    def _ban(self):
+        self.plugin.skip_and_block()
+        self.draw()

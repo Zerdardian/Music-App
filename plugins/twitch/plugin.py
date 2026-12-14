@@ -18,7 +18,7 @@ from collections import deque
 
 from .account import Account, LoginNeeded, Offline, TwitchError, WrongAccount
 from .block import RequestsBlock
-from .blocked import Blocked
+from .blocked import Blocked, about_song
 from .chat import Chat
 from .cleanup import Cleanup
 from .played import Played
@@ -554,6 +554,23 @@ class Twitch:
             self._skipped = time.monotonic()
             self._votes.clear()
             self.api.next_song()
+
+    def can_block(self):
+        """The song that's playing, if it's a request."""
+        song, request = self.api.current_song(), self.requests.current
+        return song if song is not None and request is not None and request["path"] == song["path"] else None
+
+    def skip_and_block(self):
+        """The other button: nobody can request it again either."""
+        song = self.can_block()
+        if song is None:
+            return
+        rule = about_song(song)
+        if self.requests.current.get("downloaded"):
+            rule[3] = ""                        # (another link to it can have another album, or none)
+        self.blocked.change([rule], True)
+        self.skip_by_hand()
+        self.api.flash(f"Skipped, and blocked for requests: “{song['title']}”")
 
     # ------------------------------------------------------------ window
     def open(self):

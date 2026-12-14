@@ -9,6 +9,9 @@ wasn't kept.
 
 ## Music Player
 
+### 1.18.2 (2026-12-14)
+- New versions of the Twitch and YouTube plugins, see below. - 1.18.2
+
 ### 1.18.1 (2026-12-14)
 - The block Up next has a scroll bar when there are more songs than fit: at the side of the list, or
   below the row of covers. - 1.18.1
@@ -177,6 +180,10 @@ wasn't kept.
 - The song that's playing as a wide bar, a card or only text, with colours from the cover. - 0.1.0
 
 ### Twitch
+**1.2.1** (2026-12-14)
+- “Skip and block” in the Song requests block, next to “Skip this song”: it skips the request that's
+  playing, and nobody can request that song again. It's on the Blocked songs page, to allow it again.
+
 **1.2.0** (2026-12-14)
 - Change everything that's said in chat, on the new Messages page. Words like `{song}` and `{user}` are
   filled in, and an example shows what it looks like. An empty text isn't sent.
@@ -232,6 +239,11 @@ wasn't kept.
 - A chat message for each new song - 1.0.0
 
 ### YouTube downloader
+**1.1.2** (2026-12-14)
+- Songs that viewers request go before the rest of the list, so they don't wait for a big playlist.
+- Fixed: if a viewer took back a request for a song you were downloading yourself, your download stopped
+  too.
+
 **1.1.1** (2026-12-14)
 - The Twitch plugin can say in your own words why a requested link doesn't work.
 
