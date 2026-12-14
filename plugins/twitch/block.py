@@ -1,0 +1,156 @@
+"""The block with song requests for the player's window: who asked for what, with a cross to take a request
+out and a button to skip the song that's playing."""
+
+import tkinter as tk
+from tkinter import font as tkfont
+
+from PIL import ImageTk
+
+COVER = 36
+WIDTH = 230              # pixels for one request, below the list of songs (there they're next to each other)
+MOST_COVERS = 80         # kept in memory
+LOOK_AGAIN = 400         # milliseconds
+
+
+class RequestsBlock:
+    def __init__(self, plugin, block):
+        self.plugin, self.api, self.block = plugin, plugin.api, block
+        self.rows = []           # the parts of each place for a request: see _make_row()
+        self._covers = {}        # path -> PhotoImage, or None (it has no cover)
+        self._asking = set()
+        self._shown = None       # what's drawn now
+        frame = block.frame
+        self.message = tk.Label(frame, font=self.api.fonts()["normal"], justify="left", anchor="nw", bd=0, padx=0, pady=0)
+        self.skip = tk.Button(frame, text="Skip this song", font=self.api.fonts()["normal"], command=self._skip,
+                              relief="flat", bd=0, highlightthickness=0, takefocus=0, cursor="hand2")
+        self._look()
+
+    def _look(self):
+        """What's in Up next, the size, the font and the theme can all change at any time."""
+        self.draw()
+        self.block.after(LOOK_AGAIN, self._look)
+
+    # ------------------------------------------------------------ what's there
+    def _message(self):
+        """What to say when nobody is waiting."""
+        if self.plugin.state != "connected":
+            return "Not connected to Twitch"
+        return "No requests yet" if self.plugin.settings["requests"] else "Requests are closed"
+
+    def draw(self):
+        frame, colors = self.block.frame, self.api.colors()
+        width, height = frame.winfo_width(), frame.winfo_height()
+        if width < 40 or height < 10:
+            return                       # not on the screen yet
+        fonts = {name: tkfont.nametofont(font, frame) for name, font in self.api.fonts().items()}
+        lines = fonts["normal"].metrics("linespace"), fonts["small"].metrics("linespace")
+        requests = [(r["path"], r["title"], r["user"], bool(r.get("paid"))) for r in self.plugin.requests.open]
+        state = (width, height, lines, fonts["normal"].actual("family"), requests, self._message(), self.block.bg, colors,
+                 {path: self._cover(path) for path, *_ in requests[:40]})
+        if state == self._shown:
+            return
+        self._shown = state
+        closed = not self.plugin.settings["requests"]
+        self.block.info((f"{len(requests)} waiting" if requests else "") + (" · closed" if closed and requests else ""))
+
+        # The button: at the bottom, or at the right below the list of songs. Not if it leaves no room.
+        below = self.block.place == "below"
+        row = max(COVER, sum(lines)) + 10
+        low = height < row               # only room for one line
+        if low:
+            row = height
+        button_w = min(width, fonts["normal"].measure("Skip this song") + 32) if below else width
+        button_h = min(lines[0] + 14, height)
+        room_w, room_h = (width - button_w - 16, height) if below else (width, height - button_h - 8)
+        if below or room_h >= row:
+            self.skip.configure(bg=colors["TRACK_BG"], fg=colors["FG"], activebackground=colors["MUTED"],
+                                activeforeground=colors["FG"])
+            self.skip.place(x=width - button_w, y=max(0, (height - button_h) // 2) if below else height - button_h,
+                            width=button_w, height=button_h)
+        else:
+            self.skip.place_forget()
+            room_w, room_h = width, height
+
+        columns = max(1, room_w // WIDTH) if below else 1
+        shown = requests[:columns * max(1, room_h // row)]      # (the title says how many there are)
+        while len(self.rows) < len(shown):
+            self.rows.append(self._make_row())
+        cell = room_w // columns
+        for i, parts in enumerate(self.rows):
+            if i >= len(shown):
+                parts["row"].place_forget()
+                continue
+            parts["row"].place(x=i % columns * cell, y=i // columns * row, width=cell - (16 if columns > 1 else 0), height=row)
+            self._fill(parts, shown[i], cell - (16 if columns > 1 else 0), row, lines, low, colors)
+
+        if requests:
+            self.message.place_forget()
+        else:
+            self.message.configure(text=self._message(), bg=self.block.bg, fg=colors["MUTED"], wraplength=room_w)
+            self.message.place(x=0, y=0 if low else 2, width=room_w)
+
+    # ------------------------------------------------------------ one request
+    def _make_row(self):
+        fonts = self.api.fonts()
+        row = tk.Frame(self.block.frame)
+        parts = {"row": row, "line": tk.Frame(row), "cover": tk.Label(row, bd=0, padx=0, pady=0),
+                 "title": tk.Label(row, font=fonts["normal"], anchor="w", bd=0, padx=0, pady=0),
+                 "user": tk.Label(row, font=fonts["small"], anchor="w", bd=0, padx=0, pady=0),
+                 "remove": tk.Button(row, text="✕", font=fonts["small"], relief="flat", bd=0, padx=0, pady=0,
+                                     highlightthickness=0, takefocus=0, cursor="hand2")}
+        return parts
+
+    def _fill(self, parts, request, width, height, lines, low, colors):
+        path, title, user, paid = request
+        bg = self.block.bg
+        parts["row"].configure(bg=bg)
+        parts["line"].configure(bg=colors["TRACK_BG"])
+        parts["line"].place(x=0, y=0, relwidth=1, height=1)
+        x = 0
+        if width >= 190 and not low:     # (in a narrow sidebar the names need the room)
+            picture = self._covers.get(path)
+            parts["cover"].configure(image=picture or "", bg=colors["TRACK_BG"])
+            parts["cover"].place(x=0, y=(height - COVER) // 2, width=COVER, height=COVER)
+            x = COVER + 10
+        else:
+            parts["cover"].place_forget()
+        cross = min(26, height)
+        room, top = width - x - cross - 4, (height - (lines[0] if low else sum(lines))) // 2
+        if low:
+            title = f"{title} for {user}"
+            parts["user"].place_forget()
+            parts["line"].place_forget()
+        fonts = self.api.fonts()
+        for name, text, color, y, line in (("title", title, colors["FG"], top, lines[0]),
+                                           ("user", ("★ " if paid else "") + f"for {user}", colors["MUTED"], top + lines[0], lines[1])):
+            if low and name == "user":
+                continue
+            parts[name].configure(text=self.block.short(text, fonts["normal" if name == "title" else "small"], room), bg=bg, fg=color)
+            parts[name].place(x=x, y=y, width=room, height=line)
+        parts["remove"].configure(bg=bg, fg=colors["MUTED"], activebackground=colors["TRACK_BG"],
+                                  activeforeground=colors["FG"], command=lambda: self._remove(path))
+        parts["remove"].place(x=width - cross, y=(height - cross) // 2, width=cross, height=cross)
+
+    def _cover(self, path):
+        """Is the cover there? If it isn't known yet, it's read in the background."""
+        if path not in self._covers and path not in self._asking and self.api.song(path) is not None:
+            self._asking.add(path)
+            loading = self.api.loading      # (the album's cover may be in a song that isn't loaded yet)
+
+            def done(image, error):
+                self._asking.discard(path)
+                if not self.block.open or image is None and loading:
+                    return
+                while len(self._covers) >= MOST_COVERS:
+                    del self._covers[next(iter(self._covers))]
+                self._covers[path] = image and ImageTk.PhotoImage(image.convert("RGB"), master=self.block.frame)
+            self.api.run_in_background(lambda: self.api.cover(path, COVER), done)
+        return self._covers.get(path) is not None
+
+    # ------------------------------------------------------------ the buttons
+    def _remove(self, path):
+        self.plugin.requests.remove([path])
+        self.draw()
+
+    def _skip(self):
+        self.plugin.skip_by_hand()

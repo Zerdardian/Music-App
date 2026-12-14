@@ -117,6 +117,7 @@ def build(api, block):
 | `block.place` | Where it is now, for example to show less in the sidebar. |
 | `block.bg` | The colour behind your widgets. |
 | `block.info(text)` | A short text at the right of the title, such as `"6 waiting"`. |
+| `block.short(text, font, width)` | The text, ending with … if it doesn't fit in that many pixels. `font` is one of `api.fonts()` (app 1.18.0 or newer). |
 | `block.on(event, callback)` / `block.after(ms, callback)` | Like `api.on` and `api.after`, but they stop when the block is gone. |
 | `block.open` | `False` when the block is gone: check it in `done` of `api.run_in_background`. |
 

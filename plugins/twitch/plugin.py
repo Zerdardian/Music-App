@@ -7,6 +7,7 @@
     pictures.py the profile pictures of viewers who request songs
     logo.py     the Twitch logo, for requested songs in Up next
     search.py   finding the song a viewer means
+    block.py    the block with requests in the player's window
     window.py   the window: Requests, Connection, Commands and Channel points
 """
 
@@ -15,6 +16,7 @@ import time
 from collections import deque
 
 from .account import Account, Offline, TwitchError, WrongAccount
+from .block import RequestsBlock
 from .chat import Chat
 from .points import Points
 from .requests import Requests, named
@@ -384,6 +386,13 @@ class Twitch:
             self.api.next_song()
             answer(f"Skipped {named(song)}.")
 
+    def skip_by_hand(self):
+        """The button in the player: no waiting time, and nothing to say in chat."""
+        if self.api.current_song() is not None:
+            self._skipped = time.monotonic()
+            self._votes.clear()
+            self.api.next_song()
+
     # ------------------------------------------------------------ window
     def open(self):
         if self.window is not None:
@@ -405,6 +414,7 @@ def activate(api):
     global _plugin
     _plugin = Twitch(api)
     api.add_sidebar_item("Twitch", _plugin.open)
+    api.add_block("requests", "Song requests", lambda block: RequestsBlock(_plugin, block), place="side", height=200)
 
 
 def deactivate(api):

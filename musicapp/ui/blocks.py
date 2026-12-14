@@ -2,9 +2,10 @@
 below the playlists in the sidebar, below the list of songs, or next to it."""
 
 import tkinter as tk
+from tkinter import font as tkfont
 from tkinter import ttk
 
-from .fonts import LIST_BOLD, SIDE_HEAD, SMALL
+from .fonts import LIST_BOLD, SIDE_HEAD, SMALL, short
 
 EDGE = 16                       # pixels around the list of songs
 GAP = 8                         # between blocks
@@ -45,6 +46,10 @@ class Block:
         """A short text at the right of the title."""
         if self.open:
             self._info_label.configure(text=" ".join(str(text).split()))
+
+    def short(self, text, font, width):
+        """The text, ending with … if it's wider than this many pixels. font: one of api.fonts()."""
+        return short(" ".join(str(text).split()), tkfont.nametofont(font, self._app.root), width)
 
     def on(self, event, callback):
         """Like api.on, for as long as this block is there."""

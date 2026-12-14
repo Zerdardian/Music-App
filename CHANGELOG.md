@@ -9,7 +9,11 @@ wasn't kept.
 
 ## Music Player
 
-### 1.17.3 (2026-12-14)
+### 1.18.0 (2026-12-14)
+- The Twitch and YouTube plugins have a block for your own layout: the song requests with a button to
+  skip, and the downloads with how far they are. Put them in the player's window with Settings ›
+  Layout › Edit layout. - 1.18.0
+- For makers of plugins: `short()` in a block cuts a text off at the width there is. - 1.18.0
 - The song from last time is ready as soon as the window is there, also in a large library: it doesn't
   wait for the other songs anymore. Press next or previous while those are still loading, and it
   happens as soon as the player knows which song that is. - 1.17.3
@@ -153,6 +157,10 @@ wasn't kept.
 - The song that's playing as a wide bar, a card or only text, with colours from the cover. - 0.1.0
 
 ### Twitch
+**1.1.0** (2026-12-14)
+- A block for your own layout: the requests that are waiting with who asked for them, ✕ to remove one,
+  and “Skip this song”. Needs Music Player 1.18.0.
+
 **1.0.3** (2026-12-13)
 - Requested songs have the Twitch logo in Up next. Point at it to see who requested the song, and
   whether it was with channel points.
@@ -165,6 +173,10 @@ wasn't kept.
 - A chat message for each new song - 1.0.0
 
 ### YouTube downloader
+**1.1.0** (2026-12-14)
+- A block for your own layout: every download with a bar, how many are done, and “Try again” when one
+  failed. Needs Music Player 1.18.0.
+
 **1.0.0** (2026-12-12)
 - Searches YouTube Music and YouTube, and downloads songs, albums and playlists as MP3 with details
   and cover.
