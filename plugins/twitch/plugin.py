@@ -40,6 +40,7 @@ DEFAULTS = {"client_id": "", "channel": "", "connect": True, "cooldown": 5, "com
             "per_viewer": 2,        # waiting requests of one viewer; 0 = no limit
             "pick": True,           # if more songs fit a request: take the best one (False: ask which one)
             "links": "music",       # links to YouTube and Spotify: "music" (only songs), "all" (any video) or "off"
+            "tell_download": True,  # say in chat that the song from a link is being downloaded
             "longest": 8,           # minutes; 0 = no limit
             "skip_mods": 1,         # how many mods it takes to skip a song
             "skip_viewers": 1,      # and how many viewers; 0 = viewers can't skip

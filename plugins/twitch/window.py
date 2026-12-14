@@ -394,6 +394,7 @@ class TwitchWindow:
                   text="A song that isn't in your library yet is downloaded first. That needs the YouTube plugin, with "
                        "a download folder. “Only music” takes nothing but songs that are on YouTube Music."
                   ).pack(anchor="w", pady=(0, 8))
+        self._choice(page, "tell_download", "Tell chat that a song is being downloaded", (True, False), ("Yes", "No"))
         self._choice(page, "longest", "Longest song", LONGEST, [f"{n} minutes" if n else "No limit" for n in LONGEST])
         self._choice(page, "first", "Place in Up next", (False, True), PLACES)
         self._heading(page, "SKIPPING")

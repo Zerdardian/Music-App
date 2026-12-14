@@ -180,7 +180,8 @@ wasn't kept.
   by its number, such as `!sr 2`. You can also let it ask first, on the Request rules page.
 - `!sr` also takes links to a song on YouTube or Spotify. If you have the song, it goes in Up next right
   away. Otherwise the YouTube plugin downloads it first. Choose on the Request rules page whether
-  that's only for music, for any video, or off.
+  that's only for music, for any video, or off, and whether chat is told that a song is being
+  downloaded.
 - A page Request rules in the window, with the settings for requests and skipping.
 - Fixed: a song requested with channel points could get the name of someone who asked for it before,
   if you had taken that request out of Up next.

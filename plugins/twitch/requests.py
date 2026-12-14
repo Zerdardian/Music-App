@@ -162,7 +162,8 @@ class Requests:
 
         def tell(what, value):
             if what == "found":
-                if not paid:                # (with points there's one answer: the points are kept or given back then)
+                # (With points there's only one answer: the points are kept or given back then.)
+                if not paid and self.plugin.settings["tell_download"]:
                     answer(f"Downloading {named(value)}. It's in the queue in a moment.", True)
                 return
             if link in self._links:
