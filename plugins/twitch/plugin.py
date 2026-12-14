@@ -21,10 +21,12 @@ from .block import RequestsBlock
 from .blocked import Blocked
 from .chat import Chat
 from .cleanup import Cleanup
-from .points import Points
+from .played import Played
+from .points import REWARDS, Points
 from .questions import LONGEST as LONGEST_QUESTION, MOST as MOST_QUESTIONS, STANDARD, Questions, useful
 from .requests import Requests, named
 from .texts import MOST_AT_ONCE, ON_ITS_OWN, TEXTS, Said, Texts, fill
+from .viewers import SAME, Badges
 from .window import TwitchWindow
 
 # The commands: id -> (standard name, what it does). Names and on/off can be changed.
@@ -43,6 +45,11 @@ SKIP_AGAIN = 5           # seconds before !skip works again
 DEFAULTS = {"client_id": "", "channel": "", "connect": True, "cooldown": 5, "commands": {},
             "requests": True,       # taking requests
             "per_viewer": 2,        # waiting requests of one viewer; 0 = no limit
+            "per_sub": SAME,        # for subscribers and VIPs, if that's more
+            "per_vip": SAME,
+            "sr_who": "all",        # who can use !sr, see viewers.WHO
+            "points_who": "all",    # and who can request with channel points
+            "repeat_after": 0,      # minutes before a song that was played can be requested again
             "pick": True,           # if more songs fit a request: take the best one (False: ask which one)
             "links": "music",       # links to YouTube and Spotify: "music" (only songs), "all" (any video) or "off"
             "tell_download": True,  # say in chat that the song from a link is being downloaded
@@ -93,6 +100,8 @@ class Twitch:
         self._questions = None                  # what to listen for, see questions.py
         self._events = queue.Queue()
         self.blocked = Blocked(self)
+        self.played = Played(self)
+        self.badges = Badges(api)
         self.requests = Requests(self)
         self.cleanup = Cleanup(self)
         self.points = Points(self)
@@ -436,9 +445,10 @@ class Twitch:
             self.window.refresh_recent()
 
     def _chat_message(self, message):
+        self.badges.saw(message)
         typed = message["text"].split(None, 1)
-        if not typed:
-            return
+        if not typed or message.get("reward") and message["reward"] in (self.points.reward(k)["id"] for k in REWARDS):
+            return                              # (with channel points: see Points.used)
         if message["user_id"] == self.account.user_id and any(message["text"].endswith(said) for said in self._said):
             return                              # (a text can start with a command, or look like a question)
         for key in COMMANDS:

@@ -208,7 +208,12 @@ class Points:
         elif self._age(use) > LATE:
             answer(self.plugin.texts.say("reward_late"), False)
         elif key == "song":
-            self.plugin.requests.ask(typed, message, answer)
+            def ask(roles):
+                self.plugin.requests.ask(typed, {**message, "badges": roles}, answer)
+            if self.plugin.settings["points_who"] == "all":
+                ask(set())
+            else:
+                self.plugin.badges.find(message["user_id"], ask)
         else:
             self.plugin.skip_now(answer)
 

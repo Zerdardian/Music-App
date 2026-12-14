@@ -230,7 +230,7 @@ class Chat:
     @staticmethod
     def _message(event):
         """id, text, user_id, user (the name as shown) and roles (a set of "broadcaster",
-        "moderator", "vip", "subscriber", ...) or None if it's from another channel (shared chat)."""
+        "moderator", "vip", "subscriber", ...) and reward (its id, if this was typed with channel points), or None if it's from another channel (shared chat)."""
         source = event.get("source_broadcaster_user_id")
         if source and source != event["broadcaster_user_id"]:
             return None
@@ -242,7 +242,8 @@ class Chat:
         # (Some chat add-ons put an invisible character at the end.)
         text = event["message"]["text"].replace("\U000e0000", "").strip()
         return {"id": event["message_id"], "text": text, "user_id": event["chatter_user_id"],
-                "user": event["chatter_user_name"] or event["chatter_user_login"], "roles": roles}
+                "user": event["chatter_user_name"] or event["chatter_user_login"], "roles": roles,
+                "reward": event.get("channel_points_custom_reward_id") or ""}
 
     # ------------------------------------------------------------ sending
     def _announce(self, text, color):

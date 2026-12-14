@@ -22,12 +22,12 @@ FIELDS = {
     "place": "“First in the queue” or “Further in the queue”", "number": "a number", "numbers": "numbers",
     "requested": "“Who requested it”, if somebody did", "choices": "the other songs", "command": "the command to type",
     "songs": "the first songs", "more": "“And more”, if there are more", "yours": "“The viewer's own”, if there are any",
-    "minutes": "minutes", "votes": "votes so far", "needed": "votes needed"}
+    "minutes": "minutes", "reason": "why", "who": "who can do it", "votes": "votes so far", "needed": "votes needed"}
 SONG = ("song", "title", "artist", "album")
 # An example of each, to show what a text looks like.
 EXAMPLE = {"song": "Get Lucky by Daft Punk", "title": "Get Lucky", "artist": "Daft Punk", "album": "Random Access Memories",
            "user": "Ann", "number": "3", "numbers": "5 and 8", "minutes": "8", "votes": "2", "needed": "5",
-           "command": "!sr"}
+           "command": "!sr", "who": "subscribers and VIPs", "reason": "This video is private."}
 
 PART = "part"
 # (group, [(id, when it's sent, the text, the fields besides {user}, PART if it's a part of others)])
@@ -52,6 +52,8 @@ GROUPS = (
          ("song", "title", "artist")))),
     ("Requests that don't work", (
         ("closed", "Requests are closed", "Song requests are closed right now.", ()),
+        ("not_allowed", "They can't use !sr", "Only {who} can request songs.", ("who",)),
+        ("not_allowed_points", "They can't, with points", "Only {who} can request songs with channel points.", ("who",)),
         ("how", "Nothing was typed", "Type {command} and then the artist and title of a song.", ("command",)),
         ("how_points", "Nothing was typed, with points", "Type the artist and title of a song.", ()),
         ("not_found", "The song isn't found", "I can't find that song. Check the spelling, or try another one.", ()),
@@ -62,6 +64,8 @@ GROUPS = (
          "one once one of them has played.", ("number",)),
         ("in_queue", "It's in the queue already", "{song} is already waiting, at number {number}.", (*SONG, "number")),
         ("playing_now", "It's playing now", "{song} is playing right now!", SONG),
+        ("played_lately", "It was played not long ago",
+         "{song} was played not long ago. It can be requested again in {minutes} min.", (*SONG, "minutes")),
         ("too_long", "It's too long", "{song} is too long: {minutes} minutes at most.", (*SONG, "minutes")),
         ("blocked", "The song is blocked", "{song} can't be requested here.", SONG),
         ("gone", "The song is gone", "I can't find that song any more.", ()),
@@ -76,6 +80,9 @@ GROUPS = (
         ("link_not_youtube", "From Spotify, not on YouTube", "That song isn't on YouTube.", ()),
         ("link_not_spotify", "Not found on Spotify", "I can't find that song on Spotify.", ()),
         ("link_live", "A live stream", "That's a live stream, or I can't see how long it is.", ()),
+        ("link_failed", "Another problem", "That song can't be added. {reason}", ("reason",)),
+        ("download_failed", "The download failed", "{song} couldn't be downloaded, so it isn't in the queue. {reason}",
+         ("song", "title", "artist", "reason")),
         ("link_stopped", "The download was stopped", "The download was stopped.", ()))),
     ("Queue", (
         ("queue", "The songs in the queue", "Up next: {songs}{more}{yours}.", ("songs", "more", "yours")),

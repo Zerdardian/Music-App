@@ -7,10 +7,12 @@ from tkinter import messagebox, ttk
 from . import texts
 from .blocked import KINDS, named
 from .cleanup import ACTIONS, WITHIN
+from .played import AFTER
 from .points import LONGEST_NAME, MOST_POINTS, REWARDS
+from .viewers import SAME, WHO
 
-PAGES = ("Requests", "Connection", "Commands", "Request rules", "Blocked songs", "Questions", "Messages", "Channel points")
-REQUESTS, CONNECTION, COMMANDS, RULES, BLOCKED, QUESTIONS, MESSAGES, POINTS = range(8)
+PAGES = ("Requests", "Connection", "Commands", "Request rules", "Who can request", "Blocked songs", "Questions", "Messages", "Channel points")
+REQUESTS, CONNECTION, COMMANDS, RULES, VIEWERS, BLOCKED, QUESTIONS, MESSAGES, POINTS = range(9)
 CONSOLE_URL = "https://dev.twitch.tv/console/apps/create"
 WIDTH = 575                # of longer texts
 COOLDOWNS = (0, 5, 10, 15, 30, 60)
@@ -72,6 +74,7 @@ class TwitchWindow:
         self._build_connection(self.pages[CONNECTION])
         self._build_commands(self.pages[COMMANDS])
         self._build_rules(self.pages[RULES])
+        self._build_viewers(self.pages[VIEWERS])
         self._build_blocked(self.pages[BLOCKED])
         self._build_questions(self.pages[QUESTIONS])
         self._build_messages(self.pages[MESSAGES])
@@ -391,8 +394,6 @@ class TwitchWindow:
     # ------------------------------------------------------------ Request rules
     def _build_rules(self, page):
         self._heading(page, "SONG REQUESTS", first=True)
-        self._choice(page, "per_viewer", "Waiting songs per viewer", PER_VIEWER,
-                     [str(n) if n else "No limit" for n in PER_VIEWER])
         self._choice(page, "pick", "If more songs fit a request", (True, False), PICK)
         ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
                   text="The best one is one of your favourites, or else what you play the most. Either way, viewers can "
@@ -405,6 +406,7 @@ class TwitchWindow:
                   ).pack(anchor="w", pady=(0, 8))
         self._choice(page, "tell_download", "Tell chat that a song is being downloaded", (True, False), ("Yes", "No"))
         self._choice(page, "longest", "Longest song", LONGEST, [f"{n} minutes" if n else "No limit" for n in LONGEST])
+        self._choice(page, "repeat_after", "A song that was played can be requested again", list(AFTER), list(AFTER.values()))
         self._choice(page, "first", "Place in Up next", (False, True), PLACES)
         self._heading(page, "SKIPPING")
         self._choice(page, "skip_mods", "Mods needed to skip a song", SKIP_MODS, [str(n) for n in SKIP_MODS])
@@ -415,7 +417,8 @@ class TwitchWindow:
         self._choice(page, "skipped_within", "Only if it's skipped within", list(WITHIN), list(WITHIN.values()))
         ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
                   text="It goes to the Recycle Bin, 10 seconds after the skip. Songs you had already always stay, and so "
-                       "do your favourites and songs in a playlist.").pack(anchor="w")
+                       "do your favourites and songs in a playlist. One that's taken out of the queue before it played is "
+                       "deleted too, but not blocked.").pack(anchor="w")
         self._show_within()
 
     def _show_within(self):
@@ -451,6 +454,24 @@ class TwitchWindow:
                 self.plugin.change_command(key, name=name)
         entry.delete(0, "end")
         entry.insert(0, self.plugin.command(key)[1])
+
+    # ------------------------------------------------------------ Who can request
+    def _build_viewers(self, page):
+        command = self.plugin.command("sr")[1]
+        self._heading(page, f"WITH {command.upper()}", first=True)
+        self._choice(page, "sr_who", f"Who can use {command}", list(WHO), list(WHO.values()))
+        limits = [str(n) if n else "No limit" for n in PER_VIEWER]
+        self._choice(page, "per_viewer", "Waiting songs per viewer", PER_VIEWER, limits)
+        for setting, label in (("per_sub", "Waiting songs per subscriber"), ("per_vip", "Waiting songs per VIP")):
+            self._choice(page, setting, label, (SAME, *PER_VIEWER), ["Same as other viewers", *limits])
+        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
+                  text="Somebody who is more than one of these gets the highest number. You and your mods can always "
+                       "request songs, without a limit.").pack(anchor="w", pady=(6, 0))
+        self._heading(page, "WITH CHANNEL POINTS")
+        self._choice(page, "points_who", "Who can request a song with channel points", list(WHO), list(WHO.values()))
+        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
+                  text="Others get their points back. The numbers above don't count for requests with channel points."
+                  ).pack(anchor="w", pady=(6, 0))
 
     # ------------------------------------------------------------ Blocked songs
     def _build_blocked(self, page):

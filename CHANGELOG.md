@@ -193,6 +193,13 @@ wasn't kept.
 - Songs that were downloaded for a request and then skipped can be deleted again, or deleted and blocked.
   Choose that on the Request rules page, and how soon it has to be skipped, such as within a minute. They
   go to the Recycle Bin. Songs you had already, favourites and songs in a playlist always stay.
+  One that's taken out of the queue before it played is deleted too.
+- Who can request: a new page to choose who can use `!sr`, and who can request a song with channel points:
+  everyone, subscribers, VIPs or only mods. Subscribers and VIPs can have more songs waiting than others.
+- A song that was played can't be requested again for a while, from 15 minutes to 8 hours. Choose that on
+  the Request rules page.
+- If a song from a link can't be downloaded, chat hears that it isn't in the queue, and why.
+- Fixed: a request with channel points that started with `!sr` counted twice.
 - Fixed: the explanations didn't fit in the smallest window.
 - `!sr` also finds songs by the name of the game or album, such as `!sr mario kart rainbow road`.
 

@@ -12,10 +12,12 @@ import time
 from . import search
 from .logo import logo
 from .pictures import Pictures
-from .texts import TEXTS, Said, song_values
+from .texts import TEXTS, song_values
+from .viewers import SAID, allowed, most_waiting
 
 _LINK = re.compile(r"https?://|www\.|\b(?:youtu\.be|youtube\.com|spotify\.com)\b", re.IGNORECASE)
 _NUMBER = re.compile(r"\s*#?([1-9])\s*")
+_PRIVATE = re.compile(r"[A-Za-z]:[\\/]|\\\\|/\w+/")      # a path on this computer isn't for chat
 MOST_LINKS = 10          # songs from a link being looked up or downloaded at the same time
 MOST_WAITING = 50        # requests being looked up at the same time
 CHOOSE_FOR = 180         # seconds that a viewer can choose another song by its number
@@ -39,6 +41,7 @@ class Requests:
         self._links = []         # songs from a link that aren't there yet: {"user_id", "paid", "asked", "request"}
         self._queue = []         # (text, message, answer) still to look up
         self._busy = False
+        self._tidied = False     # (the first time is after a restart: nobody took those out)
         self._path = os.path.join(self.api.data_dir, "requests.json")
         self._load()
         self.pictures = Pictures(plugin, self._share)
@@ -103,9 +106,13 @@ class Requests:
         """Forget requests that aren't in Up next any more, and follow its order."""
         order = {path: i for i, path in enumerate(self.api.up_next(unloaded=True))}
         now = sorted((r for r in self.open if r["path"] in order), key=lambda r: order[r["path"]])
+        gone = [r for r in self.open if r["path"] not in order] if self._tidied else []
+        self._tidied = True
         if now != self.open:
             self.open = now
             self._changed()
+        for request in gone:
+            self.plugin.cleanup.dropped(request)
 
     def remove(self, paths):
         self.api.remove_from_up_next(paths)
@@ -132,8 +139,12 @@ class Requests:
     def ask(self, text, message, answer):
         """Look for a song and put it in Up next; then answer(what to say, did it work?)."""
         choice, number = self._choice(text, message["user_id"])
+        paid = message.get("paid")
+        who = self.plugin.settings["points_who" if paid else "sr_who"]
         if not self.plugin.settings["requests"]:
             answer(self.say("closed"), False)
+        elif not allowed(who, message.get("badges", message["roles"])):
+            answer(self.say("not_allowed_points" if paid else "not_allowed", who=SAID[who]), False)
         elif choice is not None:
             answer(*self._choose(choice, number, message))
         elif not search.words(text):
@@ -171,7 +182,7 @@ class Requests:
                 answer(self.say("blocked", value), False)
                 return
             if what == "found":
-                link["new"] = value.get("new", False)
+                link["new"], link["song"] = value.get("new", False), value
                 # (With points there's only one answer: the points are kept or given back then.)
                 if not paid and self.plugin.settings["tell_download"]:
                     answer(self.say("downloading", value), True)
@@ -181,7 +192,7 @@ class Requests:
             if song is not None:
                 answer(*self._put(song, message, downloaded=link.get("new", False)))
             else:
-                answer(self._why(value) if what == "failed" else self.say("gone"), False)
+                answer(self._why(value, link.get("song")) if what == "failed" else self.say("gone"), False)
         # (through after: not anymore if this plugin has been turned off meanwhile)
         request = ask(text, lambda what, value: self.api.after(0, lambda: tell(what, value)), links == "music",
                       0 if self._free(message) else longest * 60)
@@ -191,12 +202,17 @@ class Requests:
             link["request"] = request
             self._links.append(link)
 
-    def _why(self, why):
-        """What the YouTube plugin said is wrong with a link."""
+    def _why(self, why, song=None):
+        """What the YouTube plugin said is wrong with a link. song: if it was being downloaded."""
         code = getattr(why, "code", "")
         if code == "too_long":
             return self.say("too_long", {"title": why.title, "artist": why.artist}, minutes=self.plugin.settings["longest"])
-        return self.say("link_" + code) if "link_" + code in TEXTS else Said(why)
+        if code and "link_" + code in TEXTS:
+            return self.say("link_" + code)
+        reason = "" if _PRIVATE.search(why) else why[:200]
+        if song is not None:
+            return self.say("download_failed", song, reason=reason)
+        return self.say("link_failed", reason=reason)
 
     def _next(self):
         """Searching happens in the background, one at a time."""
@@ -230,8 +246,8 @@ class Requests:
 
     def _too_many(self, message):
         """What to say if this viewer has enough songs waiting, or None. (The user can have made that text empty.)"""
-        most = self.plugin.settings["per_viewer"]
-        if self._free(message) or message.get("paid") or not most:
+        most = most_waiting(self.plugin.settings, message["roles"])
+        if most is None or message.get("paid"):
             return None
         self.tidy()
         if sum(r["user_id"] == message["user_id"] and not r.get("paid") for r in self.open + self._links) < most:
@@ -343,6 +359,9 @@ class Requests:
             return self.say("playing_now", song)
         if self.plugin.blocked.refuses(song):
             return self.say("blocked", song)
+        minutes = 0 if self._free(message) else self.plugin.played.wait(song)
+        if minutes:
+            return self.say("played_lately", song, minutes=minutes)
         if self._too_long(song, message):
             return self.say("too_long", song, minutes=self.plugin.settings["longest"])
         return None
