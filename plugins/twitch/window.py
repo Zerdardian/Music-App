@@ -19,6 +19,7 @@ SKIP_VIEWERS = (0, 1, 2, 3, 4, 5, 7, 10, 15, 20, 30, 50)      # 0 = only mods ca
 LONGEST = (4, 5, 6, 8, 10, 15, 30, 0)      # minutes
 ANNOUNCE = {"live": "Only while I'm live", "always": "Always", "off": "Off"}
 PICK = ("Pick the best one", "Ask which one")
+MORE_LINES = ("Pick one at random", "Send all of them")
 LINKS = {"music": "Only music", "all": "Any video", "off": "Off"}
 PLACES = ("At the end", "Before my own songs")
 STEPS = (
@@ -582,14 +583,21 @@ class TwitchWindow:
         bottom.pack(side="bottom", fill="x")
         box = tk.Frame(bottom, bg=self.colors["PANEL"])
         box.pack(fill="x")
-        self.text_box = self._text(box, 2, "PANEL", "FG")
+        self.text_box = self._text(box, 4, "PANEL", "FG")
+        self.text_box.tag_configure("line", lmargin2=16, spacing3=2)      # (where the next text starts)
         self.text_box.pack(fill="x", padx=8, pady=5)
-        self.text_box.bind("<KeyRelease>", lambda e: self._show_example())
-        self.text_box.bind("<Return>", lambda e: (self._keep_text(), "break")[1])
+        self.text_box.bind("<KeyRelease>", lambda e: self._typed())
+        self.text_box.bind("<ButtonRelease-1>", lambda e: self._show_example())
         self.text_box.bind("<Tab>", lambda e: (self.way_box.focus_set(), "break")[1])
         self.text_box.bind("<FocusOut>", lambda e: self._keep_text())
         self.words = self._text(bottom, 2, "BG", "MUTED")
         self.words.configure(state="disabled", cursor="arrow", takefocus=0)
+        self.lines_row = ttk.Frame(bottom)
+        self.lines_row.pack(fill="x", pady=(6, 0))
+        ttk.Label(self.lines_row, style="Muted.TLabel", text="Press Enter for another text: each line is one."
+                  ).pack(side="left")
+        self.lines_box = ttk.Combobox(self.lines_row, state="readonly", width=21, values=MORE_LINES)
+        self.lines_box.bind("<<ComboboxSelected>>", self._on_lines)
         self.words.pack(fill="x", pady=(6, 0))
         self.example = self._text(bottom, 2, "BG", "FG")
         self.example.configure(state="disabled", cursor="arrow", takefocus=0)
@@ -618,6 +626,7 @@ class TwitchWindow:
             for key, *_ in entries:
                 table.insert("." + group, "end", iid=key, text=texts.TEXTS[key].when)
         self.editing = None                 # the id of the text in the box
+        self._keep_soon = None
         self._show_texts()
         table.bind("<<TreeviewSelect>>", lambda e: self._edit_text())
         table.selection_set("added")
@@ -685,7 +694,9 @@ class TwitchWindow:
         own = self.plugin.texts
         for key, text in texts.TEXTS.items():
             way = own.way(key)
-            self.texts.item(key, values=(own.text(key) or "(nothing)", "" if text.part else
+            lines = own.lines(key)
+            more = f"{'＋' if own.sends_all(key) else '⤮'} {len(lines)}   " if len(lines) > 1 else ""
+            self.texts.item(key, values=(more + lines[0] or "(nothing)", "" if text.part else
                                          texts.WAYS[way or own.sent_as(key)] if way or key in texts.ON_ITS_OWN else "–"),
                             tags=("changed",) if own.changed(key) else ())
 
@@ -717,7 +728,10 @@ class TwitchWindow:
         if text is None or text.part:
             self.way_label.pack_forget()
             self.way_box.pack_forget()
+            self.lines_box.pack_forget()
         else:
+            self.lines_box.pack(side="right")
+            self.lines_box.current(1 if self.plugin.texts.sends_all(chosen) else 0)
             self.way_label.pack(side="left", padx=(0, 12))
             self.way_box.pack(side="left")
             self.way_box.current(("", *texts.WAYS).index(self.plugin.texts.way(chosen)))
@@ -730,6 +744,29 @@ class TwitchWindow:
 
     def _typed_text(self):
         return self.text_box.get("1.0", "end-1c")
+
+    def _typed(self):
+        self._show_example()
+        if self._keep_soon is not None:
+            self.win.after_cancel(self._keep_soon)
+        self._keep_soon = self.win.after(800, lambda: self._keep_text(tidy=False))
+
+    def _line(self):
+        """(the text where the cursor is, its number from 0, how many there are). Empty lines don't count."""
+        lines = self._typed_text().split("\n")
+        at = int(self.text_box.index("insert").split(".")[0]) - 1
+        full = [i for i, line in enumerate(lines) if line.strip()]
+        if not full:
+            return "", 0, 0
+        near = min(full, key=lambda i: (abs(i - at), i))
+        return lines[near], full.index(near), len(full)
+
+    def _on_lines(self, event=None):
+        self._keep_text()
+        self.plugin.texts.change(self.editing, sends_all=self.lines_box.current() == 1)
+        self.lines_box.selection_clear()
+        self._show_texts()
+        self._show_example()
 
     def _show_example(self):
         key, own = self.editing, self.plugin.texts
@@ -744,6 +781,9 @@ class TwitchWindow:
             self._fill(self.example)
             return
         self._show_test()
+        self.text_box.tag_add("line", "1.0", "end")
+        line, number, count = self._line()
+        self.lines_box.state(["!disabled" if count > 1 else "disabled"])
         wrong = texts.unknown(key, typed)
         way = own.sent_as(key)
         if wrong:
@@ -753,8 +793,13 @@ class TwitchWindow:
         elif way == "none" and not text.part:
             said = "Nothing is sent."
         else:
-            said = ("@Ann " if way == "mention" and not text.part else "") + own.example(key, typed)
-            self._fill(self.example, ("In chat:  ", "muted"), (said,))
+            everything = own.sends_all(key)
+            said = ("@Ann " if way == "mention" and not text.part and not (everything and number) else "") + \
+                own.example(key, line)
+            if everything and number >= texts.MOST_AT_ONCE:
+                said = f"This one isn't sent: {texts.MOST_AT_ONCE} messages after each other is the most."
+            self._fill(self.example, (f"In chat ({number + 1} of {count}):  " if count > 1 else "In chat:  ", "muted"),
+                       (said,))
             self.example.tag_configure("muted", foreground=self.colors["MUTED"])
             return
         self._fill(self.example, (said,))
@@ -769,7 +814,7 @@ class TwitchWindow:
     def _test_text(self):
         """Say the example in the real chat."""
         self._keep_text()
-        said = self.plugin.test(self.editing)
+        said = self.plugin.test(self.editing, self._line()[1])
         if not said:
             return
         self._fill(self.example, ("Sent:  ", "muted"), (said,))
@@ -785,17 +830,24 @@ class TwitchWindow:
     def test_failed(self, why):
         self._fill(self.example, (f"The test wasn't sent: {why}",))
 
-    def _keep_text(self):
+    def _keep_text(self, tidy=True):
+        """Save what's in the box. tidy: also show it the way it's saved (not while the user types)."""
+        if self._keep_soon is not None:
+            self.win.after_cancel(self._keep_soon)
+            self._keep_soon = None
         key = self.editing
         if key not in texts.TEXTS or self._typed_text() == self.plugin.texts.text(key):
             return
         self.plugin.texts.change(key, self._typed_text())
         kept = self.plugin.texts.text(key)
-        if kept != self._typed_text():
+        if tidy and kept != self._typed_text():
+            number = self._line()[1]
             self.text_box.delete("1.0", "end")
             self.text_box.insert("1.0", kept)
+            self.text_box.mark_set("insert", f"{number + 1}.end")
         self._show_texts()
-        self._show_example()
+        if tidy:
+            self._show_example()
 
     def _on_way(self, event=None):
         self.plugin.texts.change(self.editing, way=("", *texts.WAYS)[self.way_box.current()])

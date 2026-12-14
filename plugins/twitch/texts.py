@@ -1,13 +1,17 @@
 """What the plugin says in chat. The user can change every text, and how it's sent.
 
-In a text, {words in braces} are filled in. Empty texts aren't sent. Some texts are only a part of another one:
+A message can have more texts, each on a line of its own: one of them is picked at random, or they're all sent after
+each other. In a text, {words in braces} are filled in. Empty texts aren't sent. Some texts are only a part of another one:
 those have no way of sending of their own.
 """
 
+import random
 import re
 
 FIELD = re.compile(r"\{(\w+)\}")
 LONGEST = 400               # characters of a text (a chat message has 500 at most)
+MOST = 30                   # texts for one message
+MOST_AT_ONCE = 5            # that are sent after each other
 
 # how a message is sent -> what it's called
 WAYS = {"reply": "A reply", "message": "A normal message", "mention": "With @name in front",
@@ -111,12 +115,12 @@ ON_ITS_OWN = ("new_song",)
 
 
 class Said(str):
-    """A text for in chat that remembers which one it is."""
+    """A text for in chat that remembers which one it is. With more lines, each one is a message."""
     key = ""
 
     @classmethod
     def made(cls, text, key):
-        said = cls(" ".join(text.split()))
+        said = cls("\n".join(filter(None, (" ".join(line.split()) for line in text.split("\n")))))
         said.key = key
         return said
 
@@ -131,21 +135,38 @@ def unknown(key, text):
 
 
 def fill(text, values):
-    return FIELD.sub(lambda m: str(values[m[1]]) if m[1] in values else m[0], text)
+    # (On one line, also if a song has a strange title: a line is a message.)
+    return FIELD.sub(lambda m: re.sub(r"\s+", " ", str(values[m[1]])) if m[1] in values else m[0], text)
 
 
 class Texts:
-    """The texts with the user's changes. (Those are in the plugin's settings: {id: {"text", "as"}}.)"""
+    """The texts with the user's changes. (Those are in the plugin's settings: {id: {"text", "as", "all"}}.)"""
 
     def __init__(self, plugin):
         self.plugin = plugin
+        self._last = {}             # id -> the line that was picked last time
 
     def _own(self, key):
         saved = self.plugin.settings["texts"]
         own = saved.get(key) if isinstance(saved, dict) else None
         return own if isinstance(own, dict) else {}
 
+    def lines(self, key):
+        return self.text(key).split("\n")
+
+    def sends_all(self, key):
+        """Are all its texts sent, instead of one of them?"""
+        return self._own(key).get("all") is True and not TEXTS[key].part
+
+    def _pick(self, key):
+        """One of the texts, and not the same one twice in a row. (With only two they would just take turns.)"""
+        lines = self.lines(key)
+        others = [line for line in lines if line != self._last.get(key)]
+        self._last[key] = random.choice(others if len(others) > 1 else lines)
+        return self._last[key]
+
     def text(self, key):
+        """All of it, with the texts on lines of their own."""
         own = self._own(key).get("text")
         return own if isinstance(own, str) else TEXTS[key].standard
 
@@ -164,18 +185,23 @@ class Texts:
     def changed(self, key):
         return bool(self._own(key))
 
-    def change(self, key, text=None, way=None):
-        """text, way: what it's from now on (None: stays as it is, "" as a way: as all the others)."""
+    def change(self, key, text=None, way=None, sends_all=None):
+        """What it's from now on (None: stays as it is, "" as a way: as all the others)."""
         own = dict(self._own(key))
         if text is not None:
-            text = re.sub(r"\s+", " ", text)[:LONGEST]
-            own["text"] = text if TEXTS[key].part else text.strip()      # (a part can need a space before it)
+            lines = [re.sub(r"\s+", " ", line)[:LONGEST] for line in text.split("\n") if line.strip()][:MOST]
+            own["text"] = "\n".join(line if TEXTS[key].part else line.strip() for line in lines)
+            # (A part can need a space before it.)
             if own["text"] == TEXTS[key].standard:
                 del own["text"]
         if way is not None:
             own["as"] = way
             if not way:
                 del own["as"]
+        if sends_all is not None:
+            own["all"] = sends_all
+            if not sends_all:
+                del own["all"]
         saved = self.plugin.settings["texts"]
         texts = {k: v for k, v in (saved if isinstance(saved, dict) else {}).items() if k != key}
         self.plugin.change(texts={**texts, **({key: own} if own else {})})
@@ -185,23 +211,26 @@ class Texts:
         self.plugin.change(texts={k: v for k, v in (saved if isinstance(saved, dict) else {}).items() if k not in keys})
 
     def part(self, key, **values):
-        return fill(self.text(key), values)
+        return fill(self._pick(key), values)
 
     def say(self, key, song=None, **values):
         """The text, ready to send."""
         if song is not None:
             values = {**song_values(song), **values}
-        return Said.made(fill(self.text(key), values), key)
+        lines = self.lines(key)[:MOST_AT_ONCE] if self.sends_all(key) else [self._pick(key)]
+        return Said.made("\n".join(fill(line, values) for line in lines), key)
 
     def example(self, key, text, user="Ann"):
-        """What it looks like in chat."""
+        """What one text looks like in chat. (With the first text of the parts in it, so it doesn't keep changing.)"""
+        def part(key, **values):
+            return fill(self.lines(key)[0], values)
         example = {**EXAMPLE, "user": user}
-        values = {**example, "place": self.part("place_other", **example),
-                  "requested": self.part("new_song_requested" if key == "new_song" else "requested", **example),
-                  "choices": ", ".join(self.part("choice", command=f"!sr {n}", song=song, user=user) for n, song in (
+        values = {**example, "place": part("place_other", **example),
+                  "requested": part("new_song_requested" if key == "new_song" else "requested", **example),
+                  "choices": ", ".join(part("choice", command=f"!sr {n}", song=song, user=user) for n, song in (
                       (2, "Get Lucky (Remix) by Daft Punk"), (3, "Get Lucky by Halestorm"))),
-                  "songs": "1. Get Lucky by Daft Punk, 2. Hurt by Johnny Cash", "more": self.part("queue_more", **example),
-                  "yours": self.part("queue_yours", **example)}
+                  "songs": "1. Get Lucky by Daft Punk, 2. Hurt by Johnny Cash", "more": part("queue_more", **example),
+                  "yours": part("queue_yours", **example)}
         if key == "choice":
             values["command"] = "!sr 2"
         return " ".join(fill(text, {k: v for k, v in values.items() if k in TEXTS[key].fields}).split())

@@ -23,7 +23,7 @@ from .chat import Chat
 from .points import Points
 from .questions import LONGEST as LONGEST_QUESTION, MOST as MOST_QUESTIONS, STANDARD, Questions, useful
 from .requests import Requests, named
-from .texts import ON_ITS_OWN, TEXTS, Said, Texts, fill
+from .texts import MOST_AT_ONCE, ON_ITS_OWN, TEXTS, Said, Texts, fill
 from .window import TwitchWindow
 
 # The commands: id -> (standard name, what it does). Names and on/off can be changed.
@@ -67,7 +67,7 @@ class Twitch:
         self.account = Account(api.data_dir)
         self.settings = {**DEFAULTS, **api.load_settings({})}
         self.texts = Texts(self)
-        self._said = deque(maxlen=30)           # what we sent: never answer ourselves
+        self._said = deque(maxlen=60)           # what we sent: never answer ourselves
         self.announce_problem = ""              # why the last announcement was sent as a normal message
         self.role = None                        # of the account in the chat, see Chat.role(); None = not known yet
         self.role_problem = ""                  # why we couldn't find out
@@ -404,19 +404,23 @@ class Twitch:
         """Say it in chat, the way that the user chose for this text. Returns what was said, or ""."""
         way = self.texts.sent_as(getattr(said, "key", ""))
         text = fill(str(said), {"user": user or self.settings["channel"] or self.account.name})
-        if not text or way == "none" or self.chat is None:
+        lines = [line for line in text.split("\n") if line.strip()]
+        if not lines or way == "none" or self.chat is None:
             return ""
         if user and (way == "mention" or way == "reply" and not reply_to):
-            text = f"@{user} {text}"
-        self._said.append(text[:MOST_SENT])
-        self.chat.send(text, reply_to if way == "reply" else None,
-                       self.settings["announce_color"] if way == "announce" and self.role != "" else "")
-        return text
+            lines[0] = f"@{user} {lines[0]}"
+        for line in lines:
+            self._said.append(line[:MOST_SENT])
+            self.chat.send(line, reply_to if way == "reply" else None,
+                           self.settings["announce_color"] if way == "announce" and self.role != "" else "")
+        return "  /  ".join(lines)
 
-    def test(self, key):
-        """Send an example of this text. Returns what was said ("" if it isn't sent)."""
+    def test(self, key, line):
+        """Send an example of one of its texts (or of all, if it does that). Returns what was said ("": nothing)."""
         streamer = self.settings["channel"] or self.account.name
-        said = self.send(Said.made(self.texts.example(key, self.texts.text(key), streamer), key),
+        lines = self.texts.lines(key)
+        lines = lines[:MOST_AT_ONCE] if self.texts.sends_all(key) else [lines[min(line, len(lines) - 1)]]
+        said = self.send(Said.made("\n".join(self.texts.example(key, text, streamer) for text in lines), key),
                          "" if key in ON_ITS_OWN else streamer)
         self._tested = time.monotonic()
         self.note("", "(a test)", said or "(nothing was said)")

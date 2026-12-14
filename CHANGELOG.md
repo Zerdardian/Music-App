@@ -178,6 +178,8 @@ wasn't kept.
 **1.2.0** (2026-12-14)
 - Change everything that's said in chat, on the new Messages page. Words like `{song}` and `{user}` are
   filled in, and an example shows what it looks like. An empty text isn't sent.
+- A message can have more than one text: press Enter and type another. One of them is picked at random, or
+  they're all sent after each other.
 - Choose how messages are sent: as a reply, as a normal message, with @name in front, as an
   announcement in a colour, or not at all. For everything at once, or for one message. Announcements
   need a new login, and the account that answers has to be the streamer or a moderator. The player checks
