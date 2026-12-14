@@ -278,7 +278,7 @@ class Twitch:
         self._show()
 
     def connect(self):
-        self.disconnect(show=False, hide=False)
+        self.disconnect(show=False, pause=False)
         self.role, self.role_problem, self.announce_problem = None, "", ""      # (can be another channel)
         self._told_role = False
         self.state, self.detail = "connecting", ""
@@ -292,10 +292,10 @@ class Twitch:
             self.second_chat.start()
         self._show()
 
-    def disconnect(self, show=True, hide=True):
-        """hide: also take the rewards off the channel (not if we connect again right away)."""
-        if hide:
-            self.points.hide()
+    def disconnect(self, show=True, pause=True):
+        """pause: also pause the rewards (not if we connect again right away)."""
+        if pause:
+            self.points.pause()
         for chat in (self.chat, self.second_chat):
             if chat is not None:
                 chat.stop()
@@ -306,13 +306,13 @@ class Twitch:
             self._show()
 
     def log_out(self):
-        hiding = self.points.hide()             # (before its login is gone)
+        pausing = self.points.pause()            # (before its login is gone)
         accounts = [self.account, self.second]
         self.disconnect(show=False)
 
         def work():
-            if hiding is not None:
-                hiding.join()
+            if pausing is not None:
+                pausing.join()
             for revoke in [account.log_out() for account in accounts]:
                 try:
                     revoke()

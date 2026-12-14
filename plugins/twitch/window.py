@@ -513,7 +513,7 @@ class TwitchWindow:
         # A link is fine too, like https://www.twitch.tv/name
         name = self.channel_entry.get().strip().rstrip("/").rpartition("/")[2].lstrip("@#").lower()
         self.win.focus_set()
-        self.plugin.points.hide()           # (from the channel we leave)
+        self.plugin.points.pause()          # (from the channel we leave)
         self.plugin.change(channel="" if name == self.plugin.account.name else name)
         if self.plugin.state == "off":
             self.refresh()
@@ -1088,13 +1088,13 @@ class TwitchWindow:
             for entry in (name, cost):
                 for event in ("<Return>", "<FocusOut>"):
                     entry.bind(event, lambda e, k=key: self._edit_reward(k))
-            ttk.Label(page, text=texts[key], style="Muted.TLabel", wraplength=WIDTH, justify="left").pack(
+            ttk.Label(page, text=texts[key], style="Muted.TLabel", wraplength=WIDTH - 28, justify="left").pack(
                 anchor="w", padx=(28, 0), pady=(4, 12))
             self.reward_rows[key] = (var, name, cost)
         ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
-                  text="The player makes these rewards on your channel when you tick them. They're hidden there while "
-                       "the player is closed or not connected. While requests are closed, the song reward is paused: "
-                       "viewers see it, but can't use it.\n\n"
+                  text="The player makes these rewards on your channel when you tick them. They're paused while the "
+                       "player is closed or not connected, and the song reward also while requests are closed: viewers "
+                       "see them, but can't use them. Untick a reward to take it off your channel.\n\n"
                        "If a song can't be found or isn't allowed, or there's nothing to skip, viewers get their "
                        "points back by themselves. Channel points only work for Twitch Affiliates and Partners."
                   ).pack(anchor="w", pady=(6, 0))

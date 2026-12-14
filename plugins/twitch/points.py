@@ -1,8 +1,9 @@
 """Channel points: two rewards on the user's channel, to request a song and to skip one.
 
 Twitch only lets the app that made a reward give points back, so the plugin makes the rewards
-itself, once the user turns them on. They're hidden on Twitch while the plugin isn't running,
-and the song reward is paused while requests are closed: viewers see it, but can't use it. Each use is marked as done, or given
+itself, once the user turns them on. They're paused on Twitch while the plugin isn't running,
+and the song reward also while requests are closed: viewers see it, but can't use it. (Not hidden:
+Twitch shows a reward that comes back as a new one, each time.) Each use is marked as done, or given
 back if it didn't work out.
 
 This needs the login of the channel itself: the chat's login if that's the same account, or
@@ -36,6 +37,8 @@ class Points:
         self.problem = ""
         self._busy = False
         self._again = None       # rewards to push in the next round, if one is needed
+        self._stopped = False    # paused by pause()
+        self._theirs = set()     # rewards that the streamer paused on Twitch
         self._seen = deque(maxlen=500)      # ids of uses that were handled
 
     # ------------------------------------------------------------ settings
@@ -91,7 +94,7 @@ class Points:
         self._show()
 
     def connected(self):
-        self.ready, self.problem = True, ""
+        self.ready, self.problem, self._stopped = True, "", False
         self.sync()
 
     def refused(self, text):
@@ -132,12 +135,13 @@ class Points:
                         change["is_enabled"] = reward["visible"]
                     # (If the streamer paused it on Twitch, it stays that way.)
                     paused = found.get("is_paused", False)
-                    if reward["closed"] and not paused or paused and reward["paused"] and not reward["closed"]:
+                    theirs = paused and not reward["paused"] and not reward["closed"]
+                    if paused != reward["closed"] and not theirs:
                         change["is_paused"] = reward["closed"]
                     if change:
                         found = account.api("PATCH", PATH, {**channel, "id": found["id"]}, change)["data"][0]
                 result[key] = {"id": found["id"], "title": found["title"], "cost": found["cost"],
-                               "paused": reward["closed"]}
+                               "paused": reward["closed"], "theirs": found.get("is_paused", False) and not reward["closed"]}
                 # What was used while we weren't connected:
                 for use in account.api("GET", PATH + "/redemptions", {
                         **channel, "reward_id": found["id"], "status": "UNFULFILLED", "first": 50})["data"]:
@@ -149,6 +153,8 @@ class Points:
             if error is None:
                 self.problem = ""
                 for key, values in answer[0].items():
+                    (self._theirs.add if values.pop("theirs") else self._theirs.discard)(key)
+                    values["paused"] = values["paused"] or self._stopped      # (stopped in the meantime)
                     if not (self._again and key in self._again):      # (changed again in the meantime)
                         self._store(key, **values)
                     else:
@@ -178,23 +184,26 @@ class Points:
             self.problem = f"Twitch says: {text}"
         self.api.log(f"channel points: {text or type(error).__name__}")
 
-    def hide(self):
-        """Take the rewards off the channel, so nobody pays while the plugin isn't running.
+    def pause(self):
+        """Pause the rewards, so nobody pays while the plugin isn't running. The next start opens them again.
         (Not a daemon thread: when the player closes, this still gets to finish.)"""
         account = self.plugin.own_account()
-        ids = [self.reward(key)["id"] for key in REWARDS if self._visible(key) and self.reward(key)["id"]]
-        if not (self.ready and ids):
+        keys = [key for key in REWARDS if self._visible(key) and self.reward(key)["id"] and key not in self._theirs]
+        if not (self.ready and keys):
             return None
-        self.ready = False
+        self.ready, self._stopped = False, True
+        ids = [self.reward(key)["id"] for key in keys]
+        for key in keys:
+            self._store(key, paused=True)        # (by us, so we also open them again)
 
         def work():
             for reward in ids:
                 try:
                     account.api("PATCH", PATH, {"broadcaster_id": account.user_id, "id": reward},
-                                {"is_enabled": False}, timeout=5)
+                                {"is_paused": True}, timeout=5)
                 except (Offline, LoginNeeded, TwitchError):
                     pass                     # what's used in the meantime is given back at the next start
-        thread = threading.Thread(target=work, name="plugin-twitch-hide")
+        thread = threading.Thread(target=work, name="plugin-twitch-pause")
         thread.start()
         return thread
 
