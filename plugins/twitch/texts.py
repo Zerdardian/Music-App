@@ -52,6 +52,7 @@ GROUPS = (
          ("song", "title", "artist")))),
     ("Requests that don't work", (
         ("closed", "Requests are closed", "Song requests are closed right now.", ()),
+        ("viewer_blocked", "The viewer is blocked", "You can't request songs here.", ()),
         ("not_allowed", "They can't use !sr", "Only {who} can request songs.", ("who",)),
         ("not_allowed_points", "They can't, with points", "Only {who} can request songs with channel points.", ("who",)),
         ("how", "Nothing was typed", "Type {command} and then the artist and title of a song.", ("command",)),

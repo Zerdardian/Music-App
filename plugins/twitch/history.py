@@ -32,7 +32,7 @@ class History:
     def __init__(self, plugin):
         self.plugin, self.api = plugin, plugin.api
         self._path = os.path.join(self.api.data_dir, "history.json")
-        self.entries = []        # dicts: asked, path, title, artist, user, paid, state, heard; the newest last
+        self.entries = []        # dicts: asked, path, title, artist, user, user_id, paid, state, heard; the newest last
         try:
             with open(self._path, encoding="utf-8") as f:
                 self.entries = [e for e in json.load(f) if isinstance(e["asked"], (int, float)) and all(
@@ -69,7 +69,7 @@ class History:
         if entry is None:
             entry = {"asked": request["asked"], "state": WAITING}
             self.entries = [*self.entries[1 - MOST:], entry]
-        entry.update({k: request[k] for k in ("path", "title", "artist", "user")}, paid=bool(request.get("paid")))
+        entry.update({k: request[k] for k in ("path", "title", "artist", "user", "user_id")}, paid=bool(request.get("paid")))
         self._changed()
 
     def happened(self, request, state, heard=None):

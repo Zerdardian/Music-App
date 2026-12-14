@@ -146,6 +146,8 @@ class Requests:
         who = self.plugin.settings["points_who" if paid else "sr_who"]
         if not self.plugin.settings["requests"]:
             answer(self.say("closed"), False)
+        elif self.plugin.blocked.refuses_viewer(message["user_id"]):
+            answer(self.say("viewer_blocked"), False)
         elif not allowed(who, message.get("badges", message["roles"])):
             answer(self.say("not_allowed_points" if paid else "not_allowed", who=SAID[who]), False)
         elif choice is not None:
@@ -372,6 +374,8 @@ class Requests:
 
     def _put(self, song, message, downloaded=False):
         """Put this song in Up next, if it's allowed. downloaded: only for this request. Returns (what to say, did it work?)."""
+        if self.plugin.blocked.refuses_viewer(message["user_id"]):     # (during a search or a download)
+            return self.say("viewer_blocked"), False
         too_many = self._too_many(message)
         if too_many is not None:
             return too_many, False

@@ -13,7 +13,7 @@ from .played import AFTER
 from .points import LONGEST_NAME, MOST_POINTS, REWARDS
 from .viewers import SAME, WHO
 
-PAGES = ("Requests", "Request history", "Connection", "Commands", "Request rules", "Who can request", "Blocked songs", "Questions", "Messages", "Channel points")
+PAGES = ("Requests", "Request history", "Connection", "Commands", "Request rules", "Who can request", "Blocked", "Questions", "Messages", "Channel points")
 REQUESTS, HISTORY, CONNECTION, COMMANDS, RULES, VIEWERS, BLOCKED, QUESTIONS, MESSAGES, POINTS = range(10)
 CONSOLE_URL = "https://dev.twitch.tv/console/apps/create"
 WIDTH = 575                # of longer texts
@@ -114,6 +114,11 @@ class TwitchWindow:
         entry.pack(fill="x", expand=True, padx=8, pady=5)
         return box, entry
 
+    def _menu(self):
+        colors = self.colors
+        return tk.Menu(self.win, tearoff=False, bg=colors["PANEL"], fg=colors["FG"], activebackground=colors["TRACK_BG"],
+                       activeforeground=colors["FG"], disabledforeground=colors["MUTED"])
+
     @staticmethod
     def _heading(parent, text, first=False):
         ttk.Label(parent, text=text, style="Section.TLabel").pack(anchor="w", pady=(0 if first else 18, 6))
@@ -152,6 +157,7 @@ class TwitchWindow:
                                         ("artist", "ARTIST", 150, True), ("user", "REQUESTED BY", 140, False),
                                         ("time", "TIME", 65, False)], 8, "extended")
         self.table.bind("<Delete>", lambda e: self._remove_requests())
+        self.table.bind("<Button-3>", self._on_request_right_click)
 
     def refresh_requests(self):
         chosen = set(self.table.selection())
@@ -187,6 +193,19 @@ class TwitchWindow:
         self.plugin.points.sync()           # its reward is hidden while requests are closed
         self._requests_text()
 
+    def _on_request_right_click(self, event):
+        row = self.table.identify_row(event.y)
+        request = next((r for r in self.plugin.requests.open if r["path"] == row), None)
+        if request is None:
+            return
+        if row not in self.table.selection():
+            self.table.selection_set(row)
+        menu = self._menu()
+        menu.add_command(label="Remove", command=self._remove_requests)
+        menu.add_separator()
+        self.plugin.blocked.add_viewer_items(menu, request["user_id"], request["user"])
+        menu.tk_popup(event.x_root, event.y_root)
+
     def _remove_requests(self):
         chosen = self.table.selection()
         if chosen:
@@ -217,6 +236,7 @@ class TwitchWindow:
         table.tag_configure("gone", foreground=self.colors["MUTED"])
         table.bind("<<TreeviewSelect>>", lambda e: self._history_chosen())
         table.bind("<Button-1>", self._on_history_press)
+        table.bind("<Button-3>", self._on_history_right_click)
         for event in ("<<TreeviewOpen>>", "<<TreeviewClose>>"):      # (a double click, or the arrow keys)
             table.bind(event, lambda e: self.win.after_idle(self._history_arrows))
         self._history_rows = {}             # row -> its request
@@ -269,6 +289,21 @@ class TwitchWindow:
         self._history_arrows()
         return "break"
 
+    def _on_history_right_click(self, event):
+        row = self.history_table.identify_row(event.y)
+        if not row:
+            return
+        if row not in self.history_table.selection():
+            self.history_table.selection_set(row)
+            self._history_chosen()              # (the event for this comes later)
+        menu, entry = self._menu(), self._history_rows.get(row)
+        menu.add_command(label="Add to Up next", command=self._history_up_next,
+                         state="normal" if self._history_songs() else "disabled")
+        if entry is not None and entry.get("user_id"):
+            menu.add_separator()
+            self.plugin.blocked.add_viewer_items(menu, entry["user_id"], entry["user"])
+        menu.tk_popup(event.x_root, event.y_root)
+
     def _history_songs(self):
         """The songs that are chosen (with a day: all of them), the oldest first, if the player still has them."""
         chosen = set(self.history_table.selection())
@@ -289,9 +324,7 @@ class TwitchWindow:
 
     def _history_menu(self):
         """Which playlist? A new one gets the name of today."""
-        button, colors = self.history_buttons[0], self.colors
-        menu = tk.Menu(self.win, tearoff=False, bg=colors["PANEL"], fg=colors["FG"], activebackground=colors["TRACK_BG"],
-                       activeforeground=colors["FG"])
+        button, menu = self.history_buttons[0], self._menu()
         names, today = self.api.playlists(), time.localtime()
         new = f"Requests {today.tm_mday} {time.strftime('%B', today)}"
         if new not in names:
@@ -599,12 +632,13 @@ class TwitchWindow:
                   text="Others get their points back. The numbers above don't count for requests with channel points."
                   ).pack(anchor="w", pady=(6, 0))
 
-    # ------------------------------------------------------------ Blocked songs
+    # ------------------------------------------------------------ Blocked songs and viewers
     def _build_blocked(self, page):
         ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
                   text="Viewers can't request these, also not with a link or with channel points. To add a song, album "
                        "or artist, right-click it in the player and choose “Not for song requests”. An artist that "
-                       "isn't in your library can be typed here."
+                       "isn't in your library can be typed here.\n\nTo block a viewer, right-click one of their songs on the "
+                       "page Requests or Request history, or in the Song requests block."
                   ).pack(anchor="w", pady=(0, 12))
         row = ttk.Frame(page)
         row.pack(fill="x", pady=(0, 12))
@@ -627,6 +661,8 @@ class TwitchWindow:
         self._blocked_rules = {}
         table = self.blocked_list
         table.delete(*table.get_children())
+        for user_id, name in reversed(self.plugin.blocked.viewers):
+            self._blocked_rules[table.insert("", "end", text=name, values=("", "Viewer"))] = ("viewer", user_id, name)
         for rule in reversed(self.plugin.blocked.rules):          # the newest one at the top
             row = table.insert("", "end", text=named(rule),
                                values=(rule[3] if rule[0] == "song" else "", KINDS[rule[0]]))
@@ -641,8 +677,11 @@ class TwitchWindow:
 
     def _allow(self):
         chosen = [self._blocked_rules[row] for row in self.blocked_list.selection()]
-        if chosen:
-            self.plugin.blocked.change(chosen, False)
+        songs = [rule for rule in chosen if rule[0] != "viewer"]
+        for _, user_id, name in (rule for rule in chosen if rule[0] == "viewer"):
+            self.plugin.blocked.change_viewer(user_id, name, False)
+        if songs:
+            self.plugin.blocked.change(songs, False)
 
     # ------------------------------------------------------------ Questions
     def _build_questions(self, page):

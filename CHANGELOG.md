@@ -186,7 +186,10 @@ wasn't kept.
   was played, skipped or taken out. Search in it, and put songs, or a whole day, in Up next or in a playlist.
   It starts with this version, keeps the last 3000 requests, and is only on your own computer.
 - “Skip and block” in the Song requests block, next to “Skip this song”: it skips the request that's
-  playing, and nobody can request that song again. It's on the Blocked songs page, to allow it again.
+  playing, and nobody can request that song again. It's on the Blocked page, to allow it again.
+- Block a viewer: right-click one of their songs on the Requests or Request history page, or in the Song
+  requests block. They're told that they can't request songs, and points they used are given back.
+  The page Blocked songs is now called Blocked, and has the viewers too.
 
 **1.2.0** (2026-12-14)
 - Change everything that's said in chat, on the new Messages page. Words like `{song}` and `{user}` are

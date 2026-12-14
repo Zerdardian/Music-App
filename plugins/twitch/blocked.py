@@ -1,8 +1,9 @@
-"""Songs that viewers can't request. The user chooses them in the right-click menu of a song, album or artist.
+"""Songs that viewers can't request, and viewers who can't request songs. The user chooses them in the right-click menu of a song, album or artist.
 
 What's blocked is remembered by name, not by file: so it's also blocked if there are more copies of a song, if the
 files move, or if somebody requests it with a link. The settings have a list of
     ["song", title, artist, album]    (without an album: whatever album it's on)    ["album", album, its artist]    ["artist", name]
+Viewers are in a list of their own, by their Twitch id (a name can be changed): [id, name].
 """
 
 KINDS = {"song": "Song", "album": "Album", "artist": "Artist"}
@@ -82,6 +83,40 @@ class Blocked:
         self._read()
         if self.plugin.window is not None:
             self.plugin.window.refresh_blocked()
+
+    # ------------------------------------------------------------ viewers
+    @property
+    def viewers(self):
+        saved = self.plugin.settings["blocked_viewers"]
+        return [v for v in saved if isinstance(v, list) and len(v) == 2 and all(isinstance(t, str) for t in v)
+                ] if isinstance(saved, list) else []
+
+    def refuses_viewer(self, user_id):
+        return any(v[0] == user_id for v in self.viewers)
+
+    def change_viewer(self, user_id, name, on):
+        """This viewer can't request songs any more, or can again. What's waiting stays."""
+        self.plugin.change(blocked_viewers=[v for v in self.viewers if v[0] != user_id] + ([[user_id, name]] if on else []))
+        if self.plugin.window is not None:
+            self.plugin.window.refresh_blocked()
+
+    def add_viewer_items(self, menu, user_id, name):
+        """For the right-click menu of a request."""
+        short = _short(name)
+
+        def change(on, remove=()):
+            self.change_viewer(user_id, name, on)
+            if remove:
+                self.plugin.requests.remove(remove)
+            self.api.flash(f"{short} can't request songs now" if on else f"{short} can request songs again")
+        if self.refuses_viewer(user_id):
+            menu.add_command(label=f"Let {short} request songs again", command=lambda: change(False))
+            return
+        menu.add_command(label=f"Block {short} from requesting songs", command=lambda: change(True))
+        waiting = [r["path"] for r in self.plugin.requests.open if r["user_id"] == user_id]
+        if waiting:
+            what = "the song that's" if len(waiting) == 1 else f"the {len(waiting)} songs that are"
+            menu.add_command(label=f"Block {short}, and take out {what} waiting", command=lambda: change(True, waiting))
 
     # ------------------------------------------------------------ the right-click menu
     def menu(self, paths, kind, name):

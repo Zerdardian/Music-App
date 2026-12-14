@@ -132,10 +132,13 @@ class RequestsBlock:
                  "user": tk.Label(row, font=fonts["small"], anchor="w", bd=0, padx=0, pady=0),
                  "remove": tk.Button(row, text="✕", font=fonts["small"], relief="flat", bd=0, padx=0, pady=0,
                                      highlightthickness=0, takefocus=0, cursor="hand2")}
+        for name in ("row", "cover", "title", "user"):
+            parts[name].bind("<Button-3>", lambda e: self._on_right_click(e, parts["path"]))
         return parts
 
     def _fill(self, parts, request, width, height, lines, low, colors):
         path, title, user, paid = request
+        parts["path"] = path
         bg = self.block.bg
         parts["row"].configure(bg=bg)
         parts["line"].configure(bg=colors["TRACK_BG"])
@@ -180,6 +183,15 @@ class RequestsBlock:
                 self._covers[path] = image and ImageTk.PhotoImage(image.convert("RGB"), master=self.block.frame)
             self.api.run_in_background(lambda: self.api.cover(path, COVER), done)
         return self._covers.get(path) is not None
+
+    def _on_right_click(self, event, path):
+        request = next((r for r in self.plugin.requests.open if r["path"] == path), None)
+        if request is not None:
+            menu = tk.Menu(self.block.frame, tearoff=False)
+            menu.add_command(label="Remove", command=lambda: self._remove(path))
+            menu.add_separator()
+            self.plugin.blocked.add_viewer_items(menu, request["user_id"], request["user"])
+            menu.tk_popup(event.x_root, event.y_root)
 
     # ------------------------------------------------------------ the buttons
     def _remove(self, path):
