@@ -539,7 +539,7 @@ class Twitch:
 
     def take_requests(self, on):
         self.change(requests=on)
-        self.points.sync()                      # its reward is hidden while requests are closed
+        self.points.sync()                      # its reward is paused while requests are closed
         if self.window is not None:
             self.window.refresh_open()
 

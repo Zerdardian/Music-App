@@ -193,6 +193,8 @@ wasn't kept.
 - New commands: `!last` tells which song played before this one, and `!when` tells viewers when their own
   song plays. With `!requests on` and `!requests off`, you and your mods open and close song requests from
   chat. Turn them off or give them another name on the Commands page.
+- While song requests are closed, the channel points reward is paused, instead of hidden: viewers still see
+  it, but can't use it.
 
 **1.2.0** (2026-12-14)
 - Change everything that's said in chat, on the new Messages page. Words like `{song}` and `{user}` are

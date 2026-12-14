@@ -1,8 +1,8 @@
 """Channel points: two rewards on the user's channel, to request a song and to skip one.
 
 Twitch only lets the app that made a reward give points back, so the plugin makes the rewards
-itself, once the user turns them on. They're hidden on Twitch while the plugin isn't running
-(and the song reward also while requests are closed). Each use is marked as done, or given
+itself, once the user turns them on. They're hidden on Twitch while the plugin isn't running,
+and the song reward is paused while requests are closed: viewers see it, but can't use it. Each use is marked as done, or given
 back if it didn't work out.
 
 This needs the login of the channel itself: the chat's login if that's the same account, or
@@ -41,7 +41,7 @@ class Points:
     # ------------------------------------------------------------ settings
     def reward(self, key):
         name, cost, _, _ = REWARDS[key]
-        return {"on": False, "title": name, "cost": cost, "id": "", **self.plugin.settings["rewards"].get(key, {})}
+        return {"on": False, "title": name, "cost": cost, "id": "", "paused": False, **self.plugin.settings["rewards"].get(key, {})}
 
     def _store(self, key, **values):
         self.plugin.change(rewards={**self.plugin.settings["rewards"], key: {**self.reward(key), **values}})
@@ -80,7 +80,10 @@ class Points:
 
     # ------------------------------------------------------------ the rewards on Twitch
     def _visible(self, key):
-        return self.reward(key)["on"] and (key != "song" or self.plugin.settings["requests"])
+        return self.reward(key)["on"]
+
+    def _closed(self, key):
+        return key == "song" and not self.plugin.settings["requests"]
 
     def lost(self):
         """The connection is gone."""
@@ -105,7 +108,7 @@ class Points:
             return
         self._busy, self._again = True, None
         account, push = self.plugin.own_account(), set(push)
-        rewards = {key: {**self.reward(key), "visible": self._visible(key)} for key in REWARDS}
+        rewards = {key: {**self.reward(key), "visible": self._visible(key), "closed": self._closed(key)} for key in REWARDS}
 
         def work():
             channel = {"broadcaster_id": account.user_id}
@@ -116,7 +119,7 @@ class Points:
                 found = next((r for r in there if r["id"] == reward["id"]), None) \
                     or next((r for r in there if r["title"].casefold() == reward["title"].casefold()), None)
                 if found is None:
-                    if not reward["visible"]:
+                    if not reward["visible"] or reward["closed"]:      # (a new one can't be paused right away)
                         continue
                     found = account.api("POST", PATH, channel, {
                         "title": reward["title"], "cost": reward["cost"], "prompt": about, "is_enabled": True,
@@ -127,9 +130,14 @@ class Points:
                         change = {k: reward[k] for k in ("title", "cost") if found[k] != reward[k]}
                     if found["is_enabled"] != reward["visible"]:
                         change["is_enabled"] = reward["visible"]
+                    # (If the streamer paused it on Twitch, it stays that way.)
+                    paused = found.get("is_paused", False)
+                    if reward["closed"] and not paused or paused and reward["paused"] and not reward["closed"]:
+                        change["is_paused"] = reward["closed"]
                     if change:
                         found = account.api("PATCH", PATH, {**channel, "id": found["id"]}, change)["data"][0]
-                result[key] = {"id": found["id"], "title": found["title"], "cost": found["cost"]}
+                result[key] = {"id": found["id"], "title": found["title"], "cost": found["cost"],
+                               "paused": reward["closed"]}
                 # What was used while we weren't connected:
                 for use in account.api("GET", PATH + "/redemptions", {
                         **channel, "reward_id": found["id"], "status": "UNFULFILLED", "first": 50})["data"]:
@@ -144,7 +152,7 @@ class Points:
                     if not (self._again and key in self._again):      # (changed again in the meantime)
                         self._store(key, **values)
                     else:
-                        self._store(key, id=values["id"])
+                        self._store(key, id=values["id"], paused=values["paused"])
                 for use in answer[1]:
                     self.used(use)
             else:
