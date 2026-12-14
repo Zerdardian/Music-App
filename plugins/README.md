@@ -73,6 +73,7 @@ def deactivate(api):      # optional
 | `api.playlists()` | The names of the playlists (app 1.2.4 or newer). |
 | `api.get_playlist(name)` / `api.save_playlist(name, paths)` | A playlist's song paths (`None`: no such playlist), or make or change one (app 1.2.2 or newer). |
 | `api.add_songs(paths)` | Adds music files to the library, for example ones the plugin just downloaded. |
+| `api.recycle_songs(paths)` | Moves the files of these songs to the Recycle Bin and takes them out of the library. Returns the paths that are gone; the song that's playing stays. Be careful with it (app 1.18.1 or newer). |
 | `api.current_song()` / `api.play(path)` | Returns the song that's playing (a dict, also with `playing` and `position`, or `None`), or plays a song from the library. |
 | `api.song(path)` / `api.next_song()` | One song from the library (a dict, or `None`), or skips to the next song (app 1.2.9 or newer). |
 | `api.cover(path, size)` / `api.cover_color(image)` | A song's cover as a PIL image (or `None`), and a clear colour from it. Use these in `run_in_background` (app 1.2.10 or newer). |
@@ -81,7 +82,7 @@ def deactivate(api):      # optional
 | `api.save_cover(paths, picture, progress, done)` | Puts a PIL image in songs that have no cover, a few at a time; `None` takes it out again. After putting a `cover.jpg` in a folder yourself: `api.folder_cover_changed(folder)` (app 1.17.0 or newer). |
 | `api.up_next()` / `api.add_to_up_next(paths, at=None)` / `api.remove_from_up_next(paths)` | The songs waiting in Up next; adding some (at the end, or at place `at`); taking some out (app 1.2.8 or newer). |
 | `api.mark_requested({path: name}, logo=None)` | Shows which songs in Up next were requested, in an extra column: the logo (a square PIL image), with who requested it when the mouse is on it. Without a logo, the name is in the column. Replaces what the plugin showed before (app 1.6.1 or newer). |
-| `api.on(event, callback)` | Events: `"song_started"` (`callback(song)`), `"library_changed"`, `"app_closing"`. |
+| `api.on(event, callback)` | Events: `"song_started"` (`callback(song)`), `"song_skipped"` (`callback(song)`: the user went to the next song, and `song["heard"]` is after how many seconds; app 1.18.1 or newer), `"library_changed"`, `"app_closing"`. |
 | `api.share(name, value)` / `api.shared(plugin_id, name, default=None)` | Lets other plugins read a value, and reads one that another plugin shares (`default` if that plugin is off). The Twitch plugin shares `"request"`: `{"path", "user", "picture"}` (the picture: PNG bytes or `None`) of the requested song that's playing, or `None`. The YouTube plugin shares `"ask"`, a function that gets the song behind a link, see `youtube/asked.py` (app 1.2.11 or newer). |
 | `api.run_in_background(work, done)` | Runs slow `work()` on its own thread, then `done(result, error)` on the app's thread. |
 | `api.after(ms, callback)` | Runs `callback()` later, on the app's thread. |

@@ -540,6 +540,7 @@ class MusicApp:
         self._fade_next = 0.0       # crossfade: the next song fades in over this many seconds
         self._broken = set()        # songs that couldn't be played, since the last one that could
         self._played_last = None    # the song that played before those
+        self._leaving = None        # (song, after how many seconds), if the user is skipping it
         self._skip_with = None      # next or previous, if the song being loaded may be skipped
         self._plan = []             # in shuffle: the songs chosen to come next
         self._plan_for = None       # from which list, and how many songs that had
@@ -2750,6 +2751,21 @@ class MusicApp:
         self._update_now_playing()
         self._save_state()
 
+    def recycle_songs(self, paths):
+        """Songs to the Recycle Bin, and out of the library (not the one that's playing). Returns the ones that
+        are gone."""
+        paths = [p for p in dict.fromkeys(paths) if p in self._known and p != self.player.current]
+        if not paths:
+            return []
+        gone = set(to_recycle_bin(paths))
+        gone = [p for p in paths if p in gone or not os.path.exists(p)]
+        if gone:
+            self.up_next[:] = [p for p in self.up_next if p not in gone]
+            self._rebuild_in_place(lambda: self._remove_from_library(gone, remember=False))
+            self._refresh_settings()
+            self.plugins.emit("library_changed")
+        return gone
+
     # ---------------------------------------------------------- duplicates
     def open_duplicates(self, parent=None):
         if self.duplicates_window is not None:
@@ -3102,8 +3118,18 @@ class MusicApp:
         """The next song. Ones that can't be played are skipped."""
         if self._wait_for_list(self._next_auto if auto else self.next):
             return
+        if not auto:
+            self._leave_song()
+        elif not self._broken:
+            self._leaving = None
         while self._skipping() and not self._play_next(auto):
             pass
+
+    def _leave_song(self):
+        """The user skips the song that's playing: for plugins, see _new_song_started."""
+        listen, path = self._listen, self.player.current
+        self._leaving = None if path is None or listen is None or listen[0] != path else \
+            (path, max(listen[1], self.player.position))
 
     def _play_next(self, auto):
         """True: a song plays, or there's nothing more to play. False: it can't be played."""
@@ -3183,6 +3209,12 @@ class MusicApp:
         """A song was just loaded: reset the per-song state, and get the volume
         levelling of this song and the next one ready."""
         self._log_listen()
+        leaving, self._leaving = self._leaving, None
+        if leaving is not None and leaving[0] != path and self.plugins.enabled:
+            m = self.meta.get(leaving[0], {})
+            self.plugins.emit("song_skipped", {"path": leaving[0], "title": m.get("title", ""),
+                                               "artist": m.get("artist", ""), "album": m.get("album", ""),
+                                               "length": m.get("length", 0), "heard": leaving[1]})
         self._listen = [path, 0.0, False, False, time.time()]
         if self._doubles_later:
             self._doubles_later, self._doubles_due = False, True
@@ -3532,6 +3564,7 @@ class MusicApp:
         playing an album, the album after it (shuffle on: a random one)."""
         if self._wait_for_list(self.next_album):
             return
+        self._leave_song()
         current = self.player.current
         src = self.queue_src
         album = self.track_album.get(current) if current else None

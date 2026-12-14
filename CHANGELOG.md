@@ -13,7 +13,9 @@ wasn't kept.
 - The block Up next has a scroll bar when there are more songs than fit: at the side of the list, or
   below the row of covers. - 1.18.1
 - For makers of plugins: `add_song_menu()` adds a menu of its own to the right-click menu of songs, albums
-  and artists, `artist_names()` splits the artists of a song, and songs have their `album_artist`. - 1.18.1
+  and artists, `artist_names()` splits the artists of a song, and songs have their `album_artist`. The event
+  `song_skipped` tells when the user skips a song, and `recycle_songs()` moves songs to the Recycle
+  Bin. - 1.18.1
 - Fixed: a change of a setting could get lost if another program, such as a virus scanner, was just
   looking at that file. - 1.18.1
 - The Twitch and YouTube plugins have a block for your own layout: the song requests with a button to
@@ -188,6 +190,10 @@ wasn't kept.
 - Blocked songs: right-click a song, album or artist and choose “Not for song requests”, and viewers can't
   request it anymore, also not with a link or with channel points. They're together on a new page, where
   you can also block an artist that isn't in your library. Needs Music Player 1.18.1.
+- Songs that were downloaded for a request and then skipped can be deleted again, or deleted and blocked.
+  Choose that on the Request rules page, and how soon it has to be skipped, such as within a minute. They
+  go to the Recycle Bin. Songs you had already, favourites and songs in a playlist always stay.
+- Fixed: the explanations didn't fit in the smallest window.
 - `!sr` also finds songs by the name of the game or album, such as `!sr mario kart rainbow road`.
 
 **1.1.0** (2026-12-14)

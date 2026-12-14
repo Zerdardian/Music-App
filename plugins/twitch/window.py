@@ -6,12 +6,13 @@ from tkinter import messagebox, ttk
 
 from . import texts
 from .blocked import KINDS, named
+from .cleanup import ACTIONS, WITHIN
 from .points import LONGEST_NAME, MOST_POINTS, REWARDS
 
 PAGES = ("Requests", "Connection", "Commands", "Request rules", "Blocked songs", "Questions", "Messages", "Channel points")
 REQUESTS, CONNECTION, COMMANDS, RULES, BLOCKED, QUESTIONS, MESSAGES, POINTS = range(8)
 CONSOLE_URL = "https://dev.twitch.tv/console/apps/create"
-WIDTH = 620                # of longer texts
+WIDTH = 575                # of longer texts
 COOLDOWNS = (0, 5, 10, 15, 30, 60)
 PER_VIEWER = (1, 2, 3, 5, 10, 0)
 SKIP_MODS = (1, 2, 3, 4, 5)
@@ -409,6 +410,17 @@ class TwitchWindow:
         self._choice(page, "skip_mods", "Mods needed to skip a song", SKIP_MODS, [str(n) for n in SKIP_MODS])
         self._choice(page, "skip_viewers", "Viewers needed to skip a song", SKIP_VIEWERS,
                      [str(n) if n else "0 (only mods)" for n in SKIP_VIEWERS])
+        self._choice(page, "skipped", "If a song that was downloaded for a request is skipped", list(ACTIONS),
+                     list(ACTIONS.values()), self._show_within)
+        self._choice(page, "skipped_within", "Only if it's skipped within", list(WITHIN), list(WITHIN.values()))
+        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
+                  text="It goes to the Recycle Bin, 10 seconds after the skip. Songs you had already always stay, and so "
+                       "do your favourites and songs in a playlist.").pack(anchor="w")
+        self._show_within()
+
+    def _show_within(self):
+        keeps = self.plugin.settings["skipped"] == "keep"
+        self.choices["skipped_within"].configure(state="disabled" if keeps else "readonly")
 
     def _choice(self, page, setting, label, values, texts, then=None):
         """A line with a setting to choose from a list."""

@@ -171,6 +171,7 @@ class Requests:
                 answer(self.say("blocked", value), False)
                 return
             if what == "found":
+                link["new"] = value.get("new", False)
                 # (With points there's only one answer: the points are kept or given back then.)
                 if not paid and self.plugin.settings["tell_download"]:
                     answer(self.say("downloading", value), True)
@@ -178,7 +179,7 @@ class Requests:
             self._links.remove(link)
             song = self.api.song(value) if what == "ready" else None
             if song is not None:
-                answer(*self._put(song, message))
+                answer(*self._put(song, message, downloaded=link.get("new", False)))
             else:
                 answer(self._why(value) if what == "failed" else self.say("gone"), False)
         # (through after: not anymore if this plugin has been turned off meanwhile)
@@ -316,7 +317,7 @@ class Requests:
         self.open.remove(old)
         self.api.remove_from_up_next([old["path"]])
         self.api.add_to_up_next([song["path"]], place)
-        self.open.append({**old, "path": song["path"], "title": song["title"], "artist": song["artist"]})
+        self.open.append({**old, "path": song["path"], "title": song["title"], "artist": song["artist"], "downloaded": False})
         choice["path"] = song["path"]
         self.tidy()
         self._changed()
@@ -346,8 +347,8 @@ class Requests:
             return self.say("too_long", song, minutes=self.plugin.settings["longest"])
         return None
 
-    def _put(self, song, message):
-        """Put this song in Up next, if it's allowed. Returns (what to say, did it work?)."""
+    def _put(self, song, message, downloaded=False):
+        """Put this song in Up next, if it's allowed. downloaded: only for this request. Returns (what to say, did it work?)."""
         too_many = self._too_many(message)
         if too_many is not None:
             return too_many, False
@@ -374,7 +375,7 @@ class Requests:
             self.open.remove(listed)
         self.open.append({**listed, "paid": True} if listed is not None else {"path": song["path"], "title": song["title"], "artist": song["artist"],
                           "user": message["user"], "user_id": message["user_id"], "time": time.strftime("%H:%M"),
-                          "asked": time.time(), "paid": paid})
+                          "asked": time.time(), "paid": paid, "downloaded": downloaded})
         self.tidy()
         self._changed()
         self.pictures.get(message["user_id"])      # so it's there when the song starts

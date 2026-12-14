@@ -20,6 +20,7 @@ from .account import Account, LoginNeeded, Offline, TwitchError, WrongAccount
 from .block import RequestsBlock
 from .blocked import Blocked
 from .chat import Chat
+from .cleanup import Cleanup
 from .points import Points
 from .questions import LONGEST as LONGEST_QUESTION, MOST as MOST_QUESTIONS, STANDARD, Questions, useful
 from .requests import Requests, named
@@ -53,6 +54,8 @@ DEFAULTS = {"client_id": "", "channel": "", "connect": True, "cooldown": 5, "com
             "texts": {},            # what the user changed in what's said in chat, see texts.py
             "send_as": "reply",     # how messages are sent: one of texts.WAYS
             "announce_color": "primary",
+            "skipped": "keep",      # a song that was downloaded for a request and is skipped: see cleanup.ACTIONS
+            "skipped_within": 60,   # only if it's skipped within this many seconds; 0 = always
             "blocked": [],          # what viewers can't request, see blocked.py
             "rewards": {},          # channel points, see points.py
             "first": False}         # requests go before the user's own songs in Up next
@@ -91,6 +94,7 @@ class Twitch:
         self._events = queue.Queue()
         self.blocked = Blocked(self)
         self.requests = Requests(self)
+        self.cleanup = Cleanup(self)
         self.points = Points(self)
         self._poll()
         self._tidy()

@@ -2,7 +2,7 @@
 
 What's blocked is remembered by name, not by file: so it's also blocked if there are more copies of a song, if the
 files move, or if somebody requests it with a link. The settings have a list of
-    ["song", title, artist, album]    ["album", album, its artist]    ["artist", name]
+    ["song", title, artist, album]    (without an album: whatever album it's on)    ["album", album, its artist]    ["artist", name]
 """
 
 KINDS = {"song": "Song", "album": "Album", "artist": "Artist"}
@@ -56,12 +56,16 @@ class Blocked:
     def has(self, rule):
         return (rule[0], *map(same, rule[1:])) in self._rules
 
+    def _blocks_song(self, song):
+        rule = about_song(song)
+        return self.has(rule) or self.has([*rule[:3], ""])       # (without an album: on all of them)
+
     def refuses(self, song):
         """Is this song blocked, or its album or an artist? song: a dict from the api, or with only a title and
         artist. Also fine in another thread."""
         if not self._rules:
             return False
-        if self.has(about_song(song)) or song.get("album") and self.has(about_album(song)):
+        if self._blocks_song(song) or song.get("album") and self.has(about_album(song)):
             return True
         if not self._artists:
             return False
@@ -86,11 +90,11 @@ class Blocked:
             return []                           # (requests aren't used)
         items = []
 
-        def add(text, rules, what):
-            on = all(self.has(r) for r in rules)
+        def add(text, rules, what, on=None, also=()):
+            on = all(self.has(r) for r in rules) if on is None else on
 
             def click():
-                self.change(rules, not on)
+                self.change([*rules, *also] if on else rules, not on)
                 self.api.flash(f"Viewers can request {what} again" if on else f"Viewers can't request {what} now")
             items.append((text, on, click))
 
@@ -104,7 +108,8 @@ class Blocked:
         if kind == "songs":
             one = len(songs) == 1
             add("This song" if one else f"These {len(songs)} songs", [about_song(s) for s in songs],
-                f"“{_short(songs[0]['title'])}”" if one else f"these {len(songs)} songs")
+                f"“{_short(songs[0]['title'])}”" if one else f"these {len(songs)} songs",
+                all(map(self._blocks_song, songs)), [[*about_song(s)[:3], ""] for s in songs])
         albums, artists = {}, {}
         for song in songs[:MOST_LOOKED_AT]:
             if song["album"]:

@@ -41,7 +41,7 @@ from .core.tags import prepare_cover
 from .core.themes import DEFAULT_THEME, accent_from_cover
 from .ui import fonts
 
-EVENTS = ("song_started", "library_changed", "app_closing")
+EVENTS = ("song_started", "song_skipped", "library_changed", "app_closing")
 _ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
 
 
@@ -192,6 +192,11 @@ class PluginAPI:
                 app._save_excluded()
             app.scan(iter(paths))
         return len(paths)
+
+    def recycle_songs(self, paths):
+        """Move these songs' files to the Recycle Bin and take them out of the library. The song that's playing
+        stays. Returns the paths that are gone (a file can be in use). Only for songs the user doesn't want!"""
+        return self._app.recycle_songs([os.path.normpath(p) for p in paths])
 
     def current_song(self):
         """The song that's playing (or paused) as a dict, or None."""
