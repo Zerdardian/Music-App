@@ -26,7 +26,7 @@ from .window import TwitchWindow
 
 # The commands: id -> (standard name, what it does). Names and on/off can be changed.
 COMMANDS = {"song": ("!song", "Tells which song is playing"),
-            "sr": ("!sr", "Requests a song:  !sr artist title"),
+            "sr": ("!sr", "Requests a song:  !sr artist title, or a link"),
             "queue": ("!queue", "Tells which songs are up next"),
             "wrongsong": ("!wrongsong", "Takes back the viewer's last request"),
             "skip": ("!skip", "Skips the song that's playing, or votes for it")}
@@ -39,6 +39,7 @@ DEFAULTS = {"client_id": "", "channel": "", "connect": True, "cooldown": 5, "com
             "requests": True,       # taking requests
             "per_viewer": 2,        # waiting requests of one viewer; 0 = no limit
             "pick": True,           # if more songs fit a request: take the best one (False: ask which one)
+            "links": "music",       # links to YouTube and Spotify: "music" (only songs), "all" (any video) or "off"
             "longest": 8,           # minutes; 0 = no limit
             "skip_mods": 1,         # how many mods it takes to skip a song
             "skip_viewers": 1,      # and how many viewers; 0 = viewers can't skip

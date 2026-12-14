@@ -177,7 +177,11 @@ wasn't kept.
   you can try a message, add your own questions, remove some, or turn it off.
 - If more songs fit a request, it picks the best one instead of only asking: one of your favourites,
   or else what you play the most. The answer names the others, and the viewer can choose one of those
-  by its number, such as `!sr 2`. You can also let it ask first, on the Commands page.
+  by its number, such as `!sr 2`. You can also let it ask first, on the Request rules page.
+- `!sr` also takes links to a song on YouTube or Spotify. If you have the song, it goes in Up next right
+  away. Otherwise the YouTube plugin downloads it first. Choose on the Request rules page whether
+  that's only for music, for any video, or off.
+- A page Request rules in the window, with the settings for requests and skipping.
 - Fixed: a song requested with channel points could get the name of someone who asked for it before,
   if you had taken that request out of Up next.
 
@@ -196,6 +200,8 @@ wasn't kept.
 **1.1.0** (2026-12-14)
 - A block for your own layout: every download with a bar, how many are done, and “Try again” when one
   failed. A long list scrolls. Needs Music Player 1.18.0.
+- Downloads songs that viewers request with a link to YouTube or Spotify, together with the Twitch
+  plugin.
 
 **1.0.0** (2026-12-12)
 - Searches YouTube Music and YouTube, and downloads songs, albums and playlists as MP3 with details

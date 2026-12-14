@@ -6,8 +6,8 @@ from tkinter import messagebox, ttk
 
 from .points import LONGEST_NAME, MOST_POINTS, REWARDS
 
-PAGES = ("Requests", "Connection", "Commands", "Questions", "Channel points")
-REQUESTS, CONNECTION, COMMANDS, QUESTIONS, POINTS = range(5)
+PAGES = ("Requests", "Connection", "Commands", "Request rules", "Questions", "Channel points")
+REQUESTS, CONNECTION, COMMANDS, RULES, QUESTIONS, POINTS = range(6)
 CONSOLE_URL = "https://dev.twitch.tv/console/apps/create"
 WIDTH = 620                # of longer texts
 COOLDOWNS = (0, 5, 10, 15, 30, 60)
@@ -17,6 +17,7 @@ SKIP_VIEWERS = (0, 1, 2, 3, 4, 5, 7, 10, 15, 20, 30, 50)      # 0 = only mods ca
 LONGEST = (4, 5, 6, 8, 10, 15, 30, 0)      # minutes
 ANNOUNCE = {"live": "Only while I'm live", "always": "Always", "off": "Off"}
 PICK = ("Pick the best one", "Ask which one")
+LINKS = {"music": "Only music", "all": "Any video", "off": "Off"}
 PLACES = ("At the end", "Before my own songs")
 STEPS = (
     "Open Twitch's developer site and log in. Twitch may ask you to turn on two-factor login first.",
@@ -66,6 +67,7 @@ class TwitchWindow:
         self._build_requests(self.pages[REQUESTS])
         self._build_connection(self.pages[CONNECTION])
         self._build_commands(self.pages[COMMANDS])
+        self._build_rules(self.pages[RULES])
         self._build_questions(self.pages[QUESTIONS])
         self._build_points(self.pages[POINTS])
         self.refresh()
@@ -370,7 +372,16 @@ class TwitchWindow:
         ttk.Frame(page, height=8).pack()
         self._choice(page, "announce", "Tell chat when a new song starts", list(ANNOUNCE), list(ANNOUNCE.values()))
 
-        self._heading(page, "SONG REQUESTS AND SKIPPING")
+        self._heading(page, "AGAINST SPAM")
+        self._choice(page, "cooldown", "Wait between two answers to the same command", COOLDOWNS,
+                     [f"{n} seconds" if n else "Off" for n in COOLDOWNS])
+        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
+                  text="For song requests, this counts for each viewer separately. You and your mods have no limits "
+                       "and always get an answer. Your own skip always works right away.").pack(anchor="w", pady=(6, 0))
+
+    # ------------------------------------------------------------ Request rules
+    def _build_rules(self, page):
+        self._heading(page, "SONG REQUESTS", first=True)
         self._choice(page, "per_viewer", "Waiting songs per viewer", PER_VIEWER,
                      [str(n) if n else "No limit" for n in PER_VIEWER])
         self._choice(page, "pick", "If more songs fit a request", (True, False), PICK)
@@ -378,18 +389,17 @@ class TwitchWindow:
                   text="The best one is one of your favourites, or else what you play the most. Either way, viewers can "
                        f"choose another one from the answer by its number, such as {self.plugin.command('sr')[1]} 2."
                   ).pack(anchor="w", pady=(0, 8))
+        self._choice(page, "links", "Links to YouTube and Spotify", list(LINKS), list(LINKS.values()))
+        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
+                  text="A song that isn't in your library yet is downloaded first. That needs the YouTube plugin, with "
+                       "a download folder. “Only music” takes nothing but songs that are on YouTube Music."
+                  ).pack(anchor="w", pady=(0, 8))
         self._choice(page, "longest", "Longest song", LONGEST, [f"{n} minutes" if n else "No limit" for n in LONGEST])
         self._choice(page, "first", "Place in Up next", (False, True), PLACES)
+        self._heading(page, "SKIPPING")
         self._choice(page, "skip_mods", "Mods needed to skip a song", SKIP_MODS, [str(n) for n in SKIP_MODS])
         self._choice(page, "skip_viewers", "Viewers needed to skip a song", SKIP_VIEWERS,
                      [str(n) if n else "0 (only mods)" for n in SKIP_VIEWERS])
-
-        self._heading(page, "AGAINST SPAM")
-        self._choice(page, "cooldown", "Wait between two answers to the same command", COOLDOWNS,
-                     [f"{n} seconds" if n else "Off" for n in COOLDOWNS])
-        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
-                  text="For song requests, this counts for each viewer separately. You and your mods have no limits "
-                       "and always get an answer. Your own skip always works right away.").pack(anchor="w", pady=(6, 0))
 
     def _choice(self, page, setting, label, values, texts):
         """A line with a setting to choose from a list."""

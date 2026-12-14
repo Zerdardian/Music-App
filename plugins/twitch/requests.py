@@ -15,6 +15,7 @@ from .pictures import Pictures
 
 _LINK = re.compile(r"https?://|www\.|\b(?:youtu\.be|youtube\.com|spotify\.com)\b", re.IGNORECASE)
 _NUMBER = re.compile(r"\s*#?([1-9])\s*")
+MOST_LINKS = 10          # songs from a link being looked up or downloaded at the same time
 MOST_WAITING = 50        # requests being looked up at the same time
 CHOOSE_FOR = 180         # seconds that a viewer can choose another song by its number
 
@@ -33,6 +34,7 @@ class Requests:
         self._index = None       # search.Index of the library; made when needed
         self._version = 0        # goes up when the library changes
         self._choices = {}       # user_id -> {"songs" that fitted, "path" of the one that was added, "time", "used"}
+        self._links = []         # songs from a link that aren't there yet: {"user_id", "paid", "asked", "request"}
         self._queue = []         # (text, message, answer) still to look up
         self._busy = False
         self._path = os.path.join(self.api.data_dir, "requests.json")
@@ -110,13 +112,17 @@ class Requests:
     def take_back(self, message):
         """Remove this viewer's last request. Returns what to say."""
         self.tidy()
-        own = [r for r in self.open if r["user_id"] == message["user_id"]]
+        own = [r for r in self.open + self._links if r["user_id"] == message["user_id"]]
         if own and all(r.get("paid") for r in own):
             return "Songs you requested with channel points can't be taken back."
         own = [r for r in own if not r.get("paid")]
         if not own:
             return "You have no songs waiting."
         last = max(own, key=lambda r: r.get("asked", 0))
+        if last in self._links:
+            self._links.remove(last)
+            last["request"].cancel()
+            return "Removed the song from your link."
         self.remove([last["path"]])
         return f"Removed {named(last)}."
 
@@ -131,15 +137,49 @@ class Requests:
         elif not search.words(text):
             answer("Type the artist and title of a song." if message.get("paid") else
                    f"Type {self.plugin.command('sr')[1]} and then the artist and title of a song.", False)
-        elif _LINK.search(text):
-            answer("Links don't work here. Type the artist and title of the song.", False)
         elif self._too_many(message):
             answer(self._too_many(message), False)
+        elif _LINK.search(text):
+            self._ask_link(text, message, answer)
         elif len(self._queue) >= MOST_WAITING:
             answer("Too many requests at once. Try again in a moment.", False)
         else:
             self._queue.append((text, message, answer))
             self._next()
+
+    def _ask_link(self, text, message, answer):
+        """A link to YouTube or Spotify: the YouTube plugin finds the song, and downloads it if it isn't there yet."""
+        links, longest = self.plugin.settings["links"], self.plugin.settings["longest"]
+        ask = self.api.shared("youtube", "ask")        # (None if that plugin is off)
+        if links == "off" or ask is None:
+            answer("Links don't work here. Type the artist and title of the song.", False)
+            return
+        if len(self._links) >= MOST_LINKS:
+            answer("Too many requests at once. Try again in a moment.", False)
+            return
+        paid = bool(message.get("paid"))
+        link = {"user_id": message["user_id"], "paid": paid, "asked": time.time(), "request": None}
+
+        def tell(what, value):
+            if what == "found":
+                if not paid:                # (with points there's one answer: the points are kept or given back then)
+                    answer(f"Downloading {named(value)}. It's in the queue in a moment.", True)
+                return
+            if link in self._links:
+                self._links.remove(link)
+            song = self.api.song(value) if what == "ready" else None
+            if song is not None:
+                answer(*self._put(song, message))
+            else:
+                answer(value if what == "failed" else "I can't find that song any more.", False)
+        # (through after: not anymore if this plugin has been turned off meanwhile)
+        request = ask(text, lambda what, value: self.api.after(0, lambda: tell(what, value)), links == "music",
+                      0 if self._free(message) else longest * 60)
+        if request is None:
+            answer("Only links to a song on YouTube or Spotify work here.", False)
+        else:
+            link["request"] = request
+            self._links.append(link)
 
     def _next(self):
         """Searching happens in the background, one at a time."""
@@ -176,7 +216,7 @@ class Requests:
         if self._free(message) or message.get("paid") or not most:
             return ""
         self.tidy()
-        if sum(r["user_id"] == message["user_id"] and not r.get("paid") for r in self.open) < most:
+        if sum(r["user_id"] == message["user_id"] and not r.get("paid") for r in self.open + self._links) < most:
             return ""
         if most == 1:
             return "You already have a song waiting. You can request another one once it has played."
