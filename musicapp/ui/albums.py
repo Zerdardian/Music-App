@@ -61,6 +61,8 @@ class AlbumGrid(tk.Frame):
         self._hover = None
         self._polling = False
         self._layout_job = None
+        self._shortened = {}             # (text, font) -> the text as it fits, see _short()
+        self._short_for = None
         self.empty_text = "No albums yet"
 
         self.canvas.bind("<Configure>", lambda e: self._schedule_layout())
@@ -148,6 +150,14 @@ class AlbumGrid(tk.Frame):
         self._load_visible()
 
     # ------------------------------------------------------------ layout
+    def _short(self, text, font, room):
+        """short(), remembered: measuring every name takes long, and while a library is loading the
+        grid is drawn over and over."""
+        key = text, font.name
+        if key not in self._shortened:
+            self._shortened[key] = short(text, font, room)
+        return self._shortened[key]
+
     def _schedule_layout(self):
         if self._layout_job is not None:
             self.after_cancel(self._layout_job)
@@ -177,6 +187,10 @@ class AlbumGrid(tk.Frame):
             self.cover = cover
             self._photos.clear()         # made again from the pictures
             self._placeholder = None
+        look = self.wall, cover, *(f.actual(what) for f in (title_font, sub_font) for what in ("family", "size"))
+        if look != self._short_for:
+            self._shortened.clear()
+            self._short_for = look
         if not self.albums:
             c.create_text(width // 2, 80, text=self.empty_text, fill=self._muted, font=LIST)
             c.configure(scrollregion=(0, 0, width, 160))
@@ -190,10 +204,10 @@ class AlbumGrid(tk.Frame):
             for i, album in enumerate(self.albums):
                 x, y = self._cell_xy(i)
                 self._image_items[i] = c.create_image(x, y, image=self._placeholder, anchor="nw")
-                c.create_text(x, y + cover + 8, anchor="nw", text=short(album["title"], title_font, cover + 10),
+                c.create_text(x, y + cover + 8, anchor="nw", text=self._short(album["title"], title_font, cover + 10),
                               fill=self._fg, font=LIST_BOLD)
                 c.create_text(x, y + cover + 10 + title_h, anchor="nw",
-                              text=short(self._subtitle(album), sub_font, cover + 10), fill=self._muted, font=SMALL)
+                              text=self._short(self._subtitle(album), sub_font, cover + 10), fill=self._muted, font=SMALL)
         rows = (len(self.albums) + self._cols - 1) // self._cols
         c.configure(scrollregion=(0, 0, width, self._pad + rows * self._cell_h))
         # Hover overlay: a play button, moved onto whichever cover the mouse is over. In a wall the cover gets
@@ -217,7 +231,7 @@ class AlbumGrid(tk.Frame):
             x, y = self._cell_xy(i)
             c.create_rectangle(x, y, x + cover - 1, y + cover - 1, fill=square, outline=self._bg)
             c.create_text(x + cover // 2, y + cover // 2, width=cover - 16, justify="center", fill=text, font=SMALL,
-                          text=short(album["title"], title_font, min(3, lines) * (cover - 16) * 0.8))
+                          text=self._short(album["title"], title_font, min(3, lines) * (cover - 16) * 0.8))
             self._image_items[i] = c.create_image(x, y, anchor="nw")
 
     def _cell_xy(self, i):

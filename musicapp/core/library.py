@@ -138,13 +138,20 @@ class Loader:
     def _load(self, path):
         if path in self._seen:
             return None
+        row = self.read(path)
+        if row is not None:
+            self._seen.add(path)
+        return row
+
+    def read(self, path):
+        """One song's row, or None if there's no such song. The window uses this too, for a song that
+        can't wait for its turn: it still gets its turn after that."""
         try:
             stat = os.stat(path)
         except OSError:
             return None  # file is gone
         if not stat.st_size:
             return None  # empty, for example from a download that broke off
-        self._seen.add(path)
 
         entry = self.cache.get(path, stat)
         if entry is not None:

@@ -551,6 +551,8 @@ class MusicApp:
         self._logos = {}            # id of a plugin's logo -> (PhotoImage, the logo)
         self._history_lists = {}    # Recently added / played, Most played: the list as it was when opened
         self._resume = None         # song from last time, waiting for it to load
+        self._early = None          # that song, while it's ready but the list it's in isn't loaded yet
+        self._held = []             # next and previous, pressed in that time
         self._ticks = 0
         self.up_next = []           # songs to play before the list carries on
         self._playing_queued = False  # the current song came from Up next
@@ -598,6 +600,7 @@ class MusicApp:
         self.plugins.start_enabled()
         if self.plugins.paused:
             self.no_plugins_label.pack(side="bottom", fill="x", after=self.status_label)
+        self._resume_early()        # (after the plugins: they want to know about the song too)
         if self.plugins.refused:
             names = ", ".join(short(name, 30) for name in self.plugins.refused)
             root.after(1500, lambda: self._flash(f"Not started: {names}. See Settings › Plugins", 15000))
@@ -2436,6 +2439,7 @@ class MusicApp:
         deadline = time.perf_counter() + POLL_BUDGET
         rows = []
         gen = self.loader.generation
+        finished = False
         while len(rows) < MAX_ROWS_PER_POLL and time.perf_counter() < deadline:
             try:
                 item = self.loader.results.get_nowait()
@@ -2445,12 +2449,17 @@ class MusicApp:
                 continue  # result of a cancelled scan
             if item[0] == "done":
                 self.loader.pending = max(0, self.loader.pending - 1)
+                finished = True         # (at start-up the saved library comes first)
             else:
                 rows.append(item[2:])
         if rows:
             self._scan_added += self._insert_rows(rows)
             if self._resume:
                 self._try_resume()
+        if self._early is not None:
+            self._refresh_highlight()
+            if finished or self._list_loaded():
+                self._list_ready()
 
         known = self._startup_known
         if self.scanning:
@@ -2503,6 +2512,64 @@ class MusicApp:
         for dropped in waiting:
             self._place_songs(*dropped)
 
+    def _resume_early(self):
+        """Last time's song first: in a large library it takes seconds before it's its turn. Until then the
+        player doesn't know what's next in the list: see _wait_for_list()."""
+        path = os.path.normpath(self._resume["path"]) if self._resume else None
+        if path not in (self._startup_known or ()):
+            return
+        for song in [path] + [p for p in self.up_next if p in self._startup_known][:20]:
+            row = self.loader.read(song)
+            if row is not None:
+                _path, self.meta[song], key, thumb = row
+                self.track_album[song] = key
+                if thumb is not None:
+                    self.covers.add_thumb(key, thumb)
+        if path in self.meta:
+            self._early = path
+            self._try_resume()
+            if self.player.current != path:
+                self._early = None
+
+    def _wait_for_list(self, action=None):
+        """Is the song from last time still the only one that's ready? Then action is done once the
+        songs around it are there too."""
+        if self._early is None or self.player.current != self._early:
+            return False
+        if action is not None and (action != self._next_auto or action not in self._held):
+            self._held.append(action)
+        return True
+
+    def _list_loaded(self):
+        """Is what comes after last time's song known, before the whole library is loaded?"""
+        return (self.queue_src is LIBRARY and self._early in self._known and self.library[-1] != self._early
+                and all(p in self.meta or p not in self._startup_known for p in self.up_next))
+
+    def _list_ready(self):
+        path, self._early = self._early, None
+        held, self._held = self._held, []
+        if self.player.current != path:
+            return                      # the user already started something else
+        self._find_in_list(path)
+        if not self.tree.selection():
+            self._select_song(path)
+        if self.levelling.get():
+            self._measure_soon(self._upcoming())
+        self._update_now_playing()
+        for action in held:
+            action()
+
+    def _find_in_list(self, path):
+        queue_list = self._queue()
+        if path in queue_list and not self._playing_queued:
+            self._queue_pos = queue_list.index(path)
+
+    def _select_song(self, path):
+        if self.tree.exists(path):
+            self.tree.selection_set(path)
+            self.tree.focus(path)
+            self.tree.see(path)
+
     def _try_resume(self):
         """Get last time's song ready at the same spot, once it has loaded."""
         saved = self._resume
@@ -2513,7 +2580,7 @@ class MusicApp:
         if self.player.current is not None:
             return  # the user already started something else
         source = view_from_json(saved.get("source"))
-        if source in GRIDS or source == QUEUE or not self._valid_view(source):
+        if source in GRIDS or source == QUEUE or (self._early is None and not self._valid_view(source)):
             source = LIBRARY
         try:
             self.player.cue(path, float(saved.get("position") or 0),
@@ -2522,15 +2589,10 @@ class MusicApp:
             return  # file can't be opened any more
         self.queue_src = source
         self._playing_queued = bool(saved.get("queued"))
-        if self._playing_queued and "queue_pos" in saved:
+        if "queue_pos" in saved:
             self._queue_pos = int(saved["queue_pos"])
-        queue_list = self._queue()
-        if path in queue_list and not self._playing_queued:
-            self._queue_pos = queue_list.index(path)
-        if self.tree.exists(path):
-            self.tree.selection_set(path)
-            self.tree.focus(path)
-            self.tree.see(path)
+        self._find_in_list(path)
+        self._select_song(path)
         self._new_song_started(path)
         # Started by Windows: not if the user wants to press play first, or if the chosen output isn't
         # there (the music would surprise everyone on another one).
@@ -2835,7 +2897,8 @@ class MusicApp:
         self.loader.cancel()
         self._after_scan = []
         self._unloaded_saved = []
-        self._resume = None
+        self._resume = self._early = None
+        self._held = []
         self._rebuild_rows()
         self._update_now_playing()
         self._save_state()
@@ -2843,6 +2906,8 @@ class MusicApp:
     # ------------------------------------------------------------ playback
     def _queue(self):
         """The list the music is playing from (All music, an album or a playlist)."""
+        if self._wait_for_list():
+            return []
         if self.queue_src in GRIDS or self.queue_src == QUEUE or not self._valid_view(self.queue_src):
             self.queue_src = LIBRARY
         return self._view_paths(self.queue_src)
@@ -2976,6 +3041,8 @@ class MusicApp:
 
     def next(self, auto=False):
         """The next song. Ones that can't be played are skipped."""
+        if self._wait_for_list(self._next_auto if auto else self.next):
+            return
         while self._skipping() and not self._play_next(auto):
             pass
 
@@ -3014,6 +3081,8 @@ class MusicApp:
         """The song that will play after this one (None: the music will stop),
         without changing anything."""
         current = self.player.current
+        if self._wait_for_list():
+            return None
         if self.repeat.get() == "one" and current:
             return current
         for path in self.up_next:
@@ -3384,6 +3453,8 @@ class MusicApp:
     def next_album(self):
         """Skip to the next album: in a list, its next song from another album;
         playing an album, the album after it (shuffle on: a random one)."""
+        if self._wait_for_list(self.next_album):
+            return
         current = self.player.current
         src = self.queue_src
         album = self.track_album.get(current) if current else None
@@ -3526,12 +3597,14 @@ class MusicApp:
         self._flash("Sleep timer: music paused. Good night!", 8000)
 
     def previous(self):
-        queue_list = self._queue()
-        if not queue_list:
-            return
         # Like most players: restart the song if we're more than 3s in.
         if self.player.current and self.player.position > 3:
             self.player.restart()
+            return
+        if self._wait_for_list(self.previous):
+            return
+        queue_list = self._queue()
+        if not queue_list:
             return
         if self._playing_queued:
             # Back from an Up next song: return to the list's song before it.

@@ -9,7 +9,11 @@ wasn't kept.
 
 ## Music Player
 
-### 1.17.2 (2026-12-14)
+### 1.17.3 (2026-12-14)
+- The song from last time is ready as soon as the window is there, also in a large library: it doesn't
+  wait for the other songs anymore. Press next or previous while those are still loading, and it
+  happens as soon as the player knows which song that is. - 1.17.3
+- A large library loads faster when the player opens on Albums or Artists. - 1.17.3
 - Settings › Plugins has two tabs: the plugins that come with the player, and the ones you downloaded.
   The player looks at the files of a plugin, so a changed copy of one of its own is with the
   downloaded ones. A red dot on a tab means that a plugin stopped, or that its files have
