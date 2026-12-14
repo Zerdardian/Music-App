@@ -11,6 +11,7 @@ wasn't kept.
 
 ### 1.18.2 (2026-12-14)
 - New versions of the Twitch and YouTube plugins, see below. - 1.18.2
+- Fixed: a double click on a plugin in the sidebar could open another plugin too. - 1.18.2
 
 ### 1.18.1 (2026-12-14)
 - The block Up next has a scroll bar when there are more songs than fit: at the side of the list, or

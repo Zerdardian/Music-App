@@ -998,7 +998,14 @@ class MusicApp:
         self.plugin_head = ttk.Label(side, text="PLUGINS", style="SideHead.TLabel", font=fonts.SIDE_HEAD,
                                      padding=(16, 18, 16, 4))
         self.nav_plugins = tk.Listbox(side, height=1, **box_opts)
-        self.nav_plugins.bind("<<ListboxSelect>>", self._on_plugin_nav)
+        # These open a window, so only for a whole click on one of them. (By itself the list also chooses another one
+        # while the mouse is dragged, and it thinks so if a window opens in the middle of a double click.)
+        for event, action in (("<Button-1>", self._on_plugin_press), ("<ButtonRelease-1>", self._on_plugin_release),
+                              ("<Double-Button-1>", None), ("<Triple-Button-1>", None), ("<B1-Motion>", None),
+                              ("<B1-Leave>", None), ("<B1-Enter>", None)):
+            self.nav_plugins.bind(event, lambda e, do=action: (do and do(e), "break")[1])
+        self.nav_plugins.bind("<Return>", lambda e: self._open_plugin_item(self.nav_plugins.index("active")))
+        self._plugin_pressed = None
         self._plugin_nav_items = []
         self.side_scroll.bind_wheel()
 
@@ -3857,11 +3864,26 @@ class MusicApp:
         if self.settings_window is not None:
             self.settings_window.plugins_changed()
 
-    def _on_plugin_nav(self, event):
-        sel = self.nav_plugins.curselection()
+    def _plugin_item_at(self, event):
+        box = self.nav_plugins
+        inside = 0 <= event.x < box.winfo_width() and 0 <= event.y < box.winfo_height()
+        return box.nearest(event.y) if inside and self._plugin_nav_items else None
+
+    def _on_plugin_press(self, event):
+        self._plugin_pressed = item = self._plugin_item_at(event)
+        if item is not None:
+            self.nav_plugins.selection_set(item)
+
+    def _on_plugin_release(self, event):
+        pressed, self._plugin_pressed = self._plugin_pressed, None
         self.nav_plugins.selection_clear(0, "end")      # an action, not a place to stay
-        if sel and sel[0] < len(self._plugin_nav_items):
-            info, _label, callback = self._plugin_nav_items[sel[0]]
+        if pressed is not None and pressed == self._plugin_item_at(event):
+            self._open_plugin_item(pressed)
+
+    def _open_plugin_item(self, item):
+        self.nav_plugins.selection_clear(0, "end")
+        if item < len(self._plugin_nav_items):
+            info, _label, callback = self._plugin_nav_items[item]
             self.plugins.guard(info, callback)
 
     def open_plugins_folder(self):
