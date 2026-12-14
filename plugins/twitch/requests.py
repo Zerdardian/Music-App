@@ -12,6 +12,7 @@ import time
 from . import search
 from .logo import logo
 from .pictures import Pictures
+from .texts import TEXTS, Said, song_values
 
 _LINK = re.compile(r"https?://|www\.|\b(?:youtu\.be|youtube\.com|spotify\.com)\b", re.IGNORECASE)
 _NUMBER = re.compile(r"\s*#?([1-9])\s*")
@@ -21,13 +22,14 @@ CHOOSE_FOR = 180         # seconds that a viewer can choose another song by its 
 
 
 def named(song):
-    return f"{song['title']} by {song['artist']}" if song["artist"] else song["title"]
+    return song_values(song)["song"]
 
 
 class Requests:
     def __init__(self, plugin):
         self.plugin = plugin
         self.api = plugin.api
+        self.say = plugin.texts.say
         self.open = []           # dicts: path, title, artist, user, user_id, time, asked (in seconds), paid (with points)
         self.current = None      # the one that's playing now
         self._logo = logo()      # for Up next
@@ -114,35 +116,35 @@ class Requests:
         self.tidy()
         own = [r for r in self.open + self._links if r["user_id"] == message["user_id"]]
         if own and all(r.get("paid") for r in own):
-            return "Songs you requested with channel points can't be taken back."
+            return self.say("paid_stays")
         own = [r for r in own if not r.get("paid")]
         if not own:
-            return "You have no songs waiting."
+            return self.say("none_waiting")
         last = max(own, key=lambda r: r.get("asked", 0))
         if last in self._links:
             self._links.remove(last)
             last["request"].cancel()
-            return "Removed the song from your link."
+            return self.say("removed_link")
         self.remove([last["path"]])
-        return f"Removed {named(last)}."
+        return self.say("removed", last)
 
     # ------------------------------------------------------------ a request from chat
     def ask(self, text, message, answer):
         """Look for a song and put it in Up next; then answer(what to say, did it work?)."""
         choice, number = self._choice(text, message["user_id"])
         if not self.plugin.settings["requests"]:
-            answer("Song requests are closed right now.", False)
+            answer(self.say("closed"), False)
         elif choice is not None:
             answer(*self._choose(choice, number, message))
         elif not search.words(text):
-            answer("Type the artist and title of a song." if message.get("paid") else
-                   f"Type {self.plugin.command('sr')[1]} and then the artist and title of a song.", False)
-        elif self._too_many(message):
-            answer(self._too_many(message), False)
+            answer(self.say("how_points") if message.get("paid") else
+                   self.say("how", command=self.plugin.command("sr")[1]), False)
+        elif (too_many := self._too_many(message)) is not None:
+            answer(too_many, False)
         elif _LINK.search(text):
             self._ask_link(text, message, answer)
         elif len(self._queue) >= MOST_WAITING:
-            answer("Too many requests at once. Try again in a moment.", False)
+            answer(self.say("busy"), False)
         else:
             self._queue.append((text, message, answer))
             self._next()
@@ -152,10 +154,10 @@ class Requests:
         links, longest = self.plugin.settings["links"], self.plugin.settings["longest"]
         ask = self.api.shared("youtube", "ask")        # (None if that plugin is off)
         if links == "off" or ask is None:
-            answer("Links don't work here. Type the artist and title of the song.", False)
+            answer(self.say("no_links"), False)
             return
         if len(self._links) >= MOST_LINKS:
-            answer("Too many requests at once. Try again in a moment.", False)
+            answer(self.say("busy"), False)
             return
         paid = bool(message.get("paid"))
         link = {"user_id": message["user_id"], "paid": paid, "asked": time.time(), "request": None}
@@ -164,7 +166,7 @@ class Requests:
             if what == "found":
                 # (With points there's only one answer: the points are kept or given back then.)
                 if not paid and self.plugin.settings["tell_download"]:
-                    answer(f"Downloading {named(value)}. It's in the queue in a moment.", True)
+                    answer(self.say("downloading", value), True)
                 return
             if link in self._links:
                 self._links.remove(link)
@@ -172,15 +174,22 @@ class Requests:
             if song is not None:
                 answer(*self._put(song, message))
             else:
-                answer(value if what == "failed" else "I can't find that song any more.", False)
+                answer(self._why(value) if what == "failed" else self.say("gone"), False)
         # (through after: not anymore if this plugin has been turned off meanwhile)
         request = ask(text, lambda what, value: self.api.after(0, lambda: tell(what, value)), links == "music",
                       0 if self._free(message) else longest * 60)
         if request is None:
-            answer("Only links to a song on YouTube or Spotify work here.", False)
+            answer(self.say("other_link"), False)
         else:
             link["request"] = request
             self._links.append(link)
+
+    def _why(self, why):
+        """What the YouTube plugin said is wrong with a link."""
+        code = getattr(why, "code", "")
+        if code == "too_long":
+            return self.say("too_long", {"title": why.title, "artist": why.artist}, minutes=self.plugin.settings["longest"])
+        return self.say("link_" + code) if "link_" + code in TEXTS else Said(why)
 
     def _next(self):
         """Searching happens in the background, one at a time."""
@@ -199,7 +208,7 @@ class Requests:
         def done(result, error):
             self._busy = False
             if error is not None:
-                answer("Something went wrong with that request.", False)
+                answer(self.say("went_wrong"), False)
             else:
                 if version == self._version:
                     self._index = result[0]
@@ -213,15 +222,16 @@ class Requests:
         return bool(message["roles"] & {"broadcaster", "moderator"})
 
     def _too_many(self, message):
+        """What to say if this viewer has enough songs waiting, or None. (The user can have made that text empty.)"""
         most = self.plugin.settings["per_viewer"]
         if self._free(message) or message.get("paid") or not most:
-            return ""
+            return None
         self.tidy()
         if sum(r["user_id"] == message["user_id"] and not r.get("paid") for r in self.open + self._links) < most:
-            return ""
+            return None
         if most == 1:
-            return "You already have a song waiting. You can request another one once it has played."
-        return f"You already have {most} songs waiting. You can request another one once one of them has played."
+            return self.say("one_waiting")
+        return self.say("more_waiting", number=most)
 
     def _decide(self, found, message):
         """Put the song in Up next if it's allowed. Returns (what to say, did it work?)."""
@@ -229,22 +239,25 @@ class Requests:
         songs = found.songs or [found.song]
         if songs[0] is None:
             if found.artist:
-                return f"Which song by {found.artist}? Type the title too.", False
-            return "I can't find that song. Check the spelling, or try another one.", False
+                return self.say("only_artist", artist=found.artist), False
+            return self.say("not_found"), False
         songs = [s for s in songs if not self._too_long(s, message)] or songs[:1]
         self._choices.pop(message["user_id"], None)
         if len(songs) == 1:
             return self._put(songs[0], message)
         too_many = self._too_many(message)         # (they can ask twice in a row)
-        if too_many:
+        if too_many is not None:
             return too_many, False
         pick = self.plugin.settings["pick"]
-        said, ok = self._put(songs[0], message) if pick else ("", False)
+        said, ok = self._put(songs[0], message) if pick else (None, False)
         now = time.monotonic()
         self._choices = {user: c for user, c in self._choices.items() if now - c["time"] < CHOOSE_FOR}
         self._choices[message["user_id"]] = {"songs": songs, "path": songs[0]["path"] if ok else None, "time": now,
                                              "used": False}
-        return (said + " Not that one? " if pick else "Which one? ") + self._offer(songs, pick), ok
+        choices = self._offer(songs, pick)
+        if not pick:
+            return self.say("which_song", choices=choices), False
+        return said.then(self.plugin.texts.part("other_songs", choices=choices, user=message["user"])), ok
 
     def _rank(self, song):
         """The streamer's favourites first, then what they play the most."""
@@ -260,8 +273,8 @@ class Requests:
                  for s, t in zip(songs, titles)]
         on, command = self.plugin.command("sr")
         command = command + " " if on else ""      # (with channel points only: the number alone, as another request)
-        return ", ".join(f"{command}{i} for {n}"
-                         for i, n in enumerate(names, 1) if i > 1 or not pick) + "."
+        return ", ".join(self.plugin.texts.part("choice", command=f"{command}{i}", song=n)
+                         for i, n in enumerate(names, 1) if i > 1 or not pick)
 
     def _choice(self, text, user):
         """(what this viewer can choose from, the number they typed), or (None, 0) if it isn't a choice."""
@@ -281,7 +294,7 @@ class Requests:
         choice["used"] = True
         song = self.api.song(choice["songs"][number - 1]["path"])
         if song is None:
-            return "I can't find that song any more.", False
+            return self.say("gone"), False
         self.tidy()
         old = next((r for r in self.open if r["path"] == choice["path"] and r["user_id"] == message["user_id"]), None)
         if old is None:                            # nothing was added yet, or it has played already
@@ -291,7 +304,7 @@ class Requests:
             return said, ok
         waiting = self.api.up_next()
         problem = self._refuse(song, message, waiting)
-        if problem:
+        if problem is not None:
             return problem, False
         place = waiting.index(old["path"])
         self.open.remove(old)
@@ -302,31 +315,33 @@ class Requests:
         self.tidy()
         self._changed()
         # (if this was with channel points again, they get those back: it's no new request)
-        return f"Changed it to {named(song)}. {self._place(song)}", not message.get("paid")
+        return self._placed("changed", song), not message.get("paid")
 
-    def _place(self, song):
-        place = self.api.up_next().index(song["path"]) + 1
-        return "It's up next!" if place == 1 else f"It's number {place} in the queue."
+    def _placed(self, key, song):
+        """What to say about a song that has its place in the queue now."""
+        number = self.api.up_next().index(song["path"]) + 1
+        place = self.plugin.texts.part("place_first" if number == 1 else "place_other", number=number)
+        return self.say(key, song, place=place, number=number)
 
     def _too_long(self, song, message):
         longest = self.plugin.settings["longest"]
         return bool(longest and song["length"] > longest * 60 and not self._free(message))
 
     def _refuse(self, song, message, waiting):
-        """Why this song can't be added, or ""."""
+        """What to say if this song can't be added, or None."""
         if song["path"] in waiting:
-            return f"{named(song)} is already waiting, at number {waiting.index(song['path']) + 1}."
+            return self.say("in_queue", song, number=waiting.index(song["path"]) + 1)
         current = self.api.current_song()
         if current is not None and current["path"] == song["path"]:
-            return f"{named(song)} is playing right now!"
+            return self.say("playing_now", song)
         if self._too_long(song, message):
-            return f"{named(song)} is too long: {self.plugin.settings['longest']} minutes at most."
-        return ""
+            return self.say("too_long", song, minutes=self.plugin.settings["longest"])
+        return None
 
     def _put(self, song, message):
         """Put this song in Up next, if it's allowed. Returns (what to say, did it work?)."""
         too_many = self._too_many(message)
-        if too_many:
+        if too_many is not None:
             return too_many, False
         self.tidy()
         waiting = self.api.up_next()
@@ -334,7 +349,7 @@ class Requests:
         listed = next((r for r in self.open if r["path"] == song["path"]), None)
         moves = paid and song["path"] in waiting[1:] and not (listed and listed.get("paid"))     # to the front
         problem = self._refuse(song, message, [] if moves else waiting)
-        if problem:
+        if problem is not None:
             return problem, False
         at = None
         if paid:                                   # at the front, after others with points
@@ -346,7 +361,7 @@ class Requests:
             asked = {r["path"] for r in self.open}
             at = max((i + 1 for i, path in enumerate(waiting) if path in asked), default=0)
         if not self.api.add_to_up_next([song["path"]], at):
-            return "I can't find that song any more.", False
+            return self.say("gone"), False
         if listed is not None:                     # it waited already, and moves up
             self.open.remove(listed)
         self.open.append({**listed, "paid": True} if listed is not None else {"path": song["path"], "title": song["title"], "artist": song["artist"],
@@ -355,4 +370,4 @@ class Requests:
         self.tidy()
         self._changed()
         self.pictures.get(message["user_id"])      # so it's there when the song starts
-        return f"{'Moved up' if listed is not None else 'Added'} {named(song)}. {self._place(song)}", True
+        return self._placed("added" if listed is None else "moved", song), True

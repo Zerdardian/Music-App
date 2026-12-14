@@ -34,6 +34,7 @@ from collections import Counter
 from . import __version__
 from .core import trust
 from .core.artists import split_names
+from .core.jsonfile import replace
 from .core.layouts import BLOCK_PLACES, BLOCK_SIZE
 from .core.recycle import to_recycle_bin
 from .core.tags import prepare_cover
@@ -390,7 +391,7 @@ class PluginAPI:
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(settings, f, indent=1, ensure_ascii=False)
-        os.replace(tmp, path)
+        replace(tmp, path)
 
     def log(self, message):
         """A line in today's file in data/logs/plugins."""

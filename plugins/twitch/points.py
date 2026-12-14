@@ -204,9 +204,9 @@ class Points:
         def answer(text, ok=True):
             self._finish(key, use, message, text, ok)
         if not self.reward(key)["on"]:
-            answer("That reward is turned off.", False)
+            answer(self.plugin.texts.say("reward_off"), False)
         elif self._age(use) > LATE:
-            answer("The music player wasn't running when you used that.", False)
+            answer(self.plugin.texts.say("reward_late"), False)
         elif key == "song":
             self.plugin.requests.ask(typed, message, answer)
         else:
@@ -237,11 +237,10 @@ class Points:
         def done(_, error):
             said = text
             if not ok:
-                said += " You got your points back." if error is None else \
-                    " Giving your points back didn't work, please ask the streamer."
+                said = said.then(self.plugin.texts.part("points_back" if error is None else "points_stuck"))
             if error is not None:
                 self.api.log(f"channel points: a use couldn't be {'finished' if ok else 'given back'}: {error}")
-            self.plugin.say(f"@{message['user']} {said}")
+            said = self.plugin.send(said, message["user"]) or "(nothing was said)"
             typed = f": {message['text']}" if message["text"] else ""
             self.plugin.note(message["user"], f"★ {self.reward(key)['title']}{typed}", said)
         self.api.run_in_background(work, done)

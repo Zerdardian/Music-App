@@ -10,11 +10,12 @@ from tkinter import font as tkfont
 
 from PIL import Image, ImageDraw, ImageTk
 
+from .blockscroll import ROOM, BlockScroll
 from .fonts import LIST, SMALL
 
 LOOK_AGAIN = 300            # milliseconds
 COVER = 34                  # in the list
-LEAST_COVER, MOST_COVER = 44, 220       # in the row of covers
+LEAST_COVER, MOST_COVER = 58, 220       # in the row of covers
 COLUMN = 230                # pixels for a song in a low list below the songs: there are more next to each other
 GAP = 12                    # between covers in a row
 COMING = 50                 # songs of the list that's playing, at most
@@ -29,8 +30,7 @@ class NextBlock:
         self.app, self.block = app, block
         self.cells = []         # what's drawn: {"path", "queued", "box": (x0, y0, x1, y1), "cover": box, "cross": box}
         self.row_of_covers = False
-        self.offset = 0         # pixels scrolled
-        self._most = 0          # pixels it can scroll
+        self.scroll = None      # (made below)
         self._step = 60         # and at a time, with the mouse wheel
         self._mouse = None      # (x, y) on the canvas
         self._pressed = None    # (cell, x, y, the part of it)
@@ -45,14 +45,28 @@ class NextBlock:
         canvas = self.canvas = tk.Canvas(block.frame, bg=block.bg, bd=0, highlightthickness=0, takefocus=0)
         canvas.next_block = self            # (songs can be dropped on it, see dragdrop.py)
         canvas.pack(fill="both", expand=True)
+        self.scroll = BlockScroll(block.frame, self.draw)
         for event, call in (("<Motion>", self._move), ("<Leave>", self._leave), ("<Button-1>", self._press),
                             ("<B1-Motion>", self._dragged), ("<ButtonRelease-1>", self._release),
                             ("<Double-Button-1>", self._double), ("<MouseWheel>", self._wheel),
                             ("<Configure>", lambda e: self.draw())):
             canvas.bind(event, call)
+        try:
+            canvas.bind("<TouchpadScroll>", self._touchpad)
+        except tk.TclError:
+            pass                        # Tk 8 doesn't have it
         canvas.bind("<Destroy>", lambda e: self._wanted.put(None))
         threading.Thread(target=self._read_covers, daemon=True, name="up-next-covers").start()
         self._look()
+
+    @property
+    def offset(self):
+        """Pixels scrolled."""
+        return self.scroll.offset
+
+    @property
+    def _most(self):
+        return self.scroll.most
 
     def _look(self):
         """The songs, the size, the font and the theme can all change at any time."""
@@ -99,13 +113,25 @@ class NextBlock:
         canvas.configure(bg=self.block.bg)
         cover = min(MOST_COVER, height - sum(lines) - 5)
         self.row_of_covers = self.block.place == "below" and cover >= LEAST_COVER
-        places, heading, size = self._arrange(songs, coming, width, height, lines, cover)
-        end = max((box[2 if self.row_of_covers else 3] for _path, _queued, box in places), default=0)
-        if heading is not None and not self.row_of_covers:
-            end = max(end, heading + self._heading_height(songs))
-        self._most = max(0, end - (width if self.row_of_covers else height))
-        self._step = 60 if self.row_of_covers or self.block.place != "below" else size[0]
-        self.offset = min(self.offset, self._most)
+        sideways, room = self.row_of_covers, (width, height)
+        for _ in range(2):
+            places, heading, size = self._arrange(songs, coming, *room, lines, cover)
+            end = max((box[2 if sideways else 3] for _path, _queued, box in places), default=0)
+            if heading is not None and not sideways:
+                end = max(end, heading + self._heading_height(songs))
+            self._step = 60 if sideways or self.block.place != "below" else size[0]
+            left = self.scroll.fit(0, 0, width, height, end, self._step, sideways)
+            if left == (height if sideways else width) or room != (width, height):
+                break
+            if sideways:                # the bar takes some room
+                cover -= ROOM
+                room = (width, left)
+            else:
+                room = (left, height)
+        if sideways:
+            height = room[1]
+        else:
+            width = room[0]
         aside, up = (self.offset, 0) if self.row_of_covers else (0, self.offset)
         self.cells = [{"path": path, "queued": queued, "box": (x0 - aside, y0 - up, x1 - aside, y1 - up)}
                       for path, queued, (x0, y0, x1, y1) in places
@@ -433,8 +459,12 @@ class NextBlock:
 
     def _scroll(self, pixels):
         """Returns True if it moved."""
-        before, self.offset = self.offset, max(0, min(self._most, self.offset + int(pixels)))
-        return self.offset != before
+        return self.scroll.move(pixels)
+
+    def _touchpad(self, event):
+        if not self.scroll.touchpad(event) and self.block.place == "sidebar":
+            self.app.side_scroll.touchpad(event)
+        return "break"
 
     def _wheel(self, event):
         if self._scroll(-event.delta / 120 * self._step):

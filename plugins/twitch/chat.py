@@ -5,6 +5,7 @@ Two threads do the work; what happens is put in `events` as (this Chat, ...), fo
                               itself), "login" (log in again) or "error"
     "chat", message           a dict, see _message()
     "problem", text           a message couldn't be sent
+    "announced", text         an announcement was sent (text: ""), or why it became a normal message
     "points_ready"            from now on Twitch tells when channel points are used
     "points_refused", text    it doesn't
     "points", use             a reward was used: a dict from Twitch
@@ -54,8 +55,9 @@ class Chat:
     def stop(self):
         self._stop.set()
 
-    def send(self, text, reply_to=None):
-        self._outbox.put((text, reply_to))
+    def send(self, text, reply_to=None, color=""):
+        """reply_to: the id of a message. color: make it an announcement (see texts.COLORS)."""
+        self._outbox.put((text, reply_to, color))
 
     def is_live(self):
         """Is the channel streaming now? (Asks Twitch, so not for the app's thread.)"""
@@ -228,16 +230,37 @@ class Chat:
                 "user": event["chatter_user_name"] or event["chatter_user_login"], "roles": roles}
 
     # ------------------------------------------------------------ sending
+    def _announce(self, text, color):
+        """Returns False if that doesn't work: then it has to be sent as a normal message."""
+        problem = ""
+        if not self.account.can_announce:       # (without asking: Twitch would say that the login isn't right)
+            problem = "Log in again to allow announcements."
+        else:
+            try:
+                self.account.api("POST", "chat/announcements", {
+                    "broadcaster_id": self._channel_id, "moderator_id": self.account.user_id},
+                    {"message": text, "color": color})
+            except (TwitchError, LoginNeeded) as exc:
+                problem = f"Twitch doesn't allow it. Is {self.account.name} a moderator of this channel?" \
+                    if not isinstance(exc, TwitchError) or exc.status in (401, 403) else f"Twitch says: {exc}"
+            except Exception as exc:
+                problem = str(exc) or type(exc).__name__
+        if not self._stop.is_set():
+            self.events.put((self, "announced", problem))
+        return not problem
+
     def _send_all(self):
         while not self._stop.is_set():
             try:
-                text, reply_to = self._outbox.get(timeout=0.5)
+                text, reply_to, color = self._outbox.get(timeout=0.5)
             except queue.Empty:
                 continue
             if self._channel_id is None:
                 continue
             if len(text) > LONGEST:
                 text = text[:LONGEST - 1] + "…"
+            if color and self._announce(text, color):
+                continue
             body = {"broadcaster_id": self._channel_id, "sender_id": self.account.user_id, "message": text}
             if reply_to:
                 body["reply_parent_message_id"] = reply_to

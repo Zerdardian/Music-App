@@ -4,10 +4,11 @@ import tkinter as tk
 import webbrowser
 from tkinter import messagebox, ttk
 
+from . import texts
 from .points import LONGEST_NAME, MOST_POINTS, REWARDS
 
-PAGES = ("Requests", "Connection", "Commands", "Request rules", "Questions", "Channel points")
-REQUESTS, CONNECTION, COMMANDS, RULES, QUESTIONS, POINTS = range(6)
+PAGES = ("Requests", "Connection", "Commands", "Request rules", "Questions", "Messages", "Channel points")
+REQUESTS, CONNECTION, COMMANDS, RULES, QUESTIONS, MESSAGES, POINTS = range(7)
 CONSOLE_URL = "https://dev.twitch.tv/console/apps/create"
 WIDTH = 620                # of longer texts
 COOLDOWNS = (0, 5, 10, 15, 30, 60)
@@ -69,6 +70,7 @@ class TwitchWindow:
         self._build_commands(self.pages[COMMANDS])
         self._build_rules(self.pages[RULES])
         self._build_questions(self.pages[QUESTIONS])
+        self._build_messages(self.pages[MESSAGES])
         self._build_points(self.pages[POINTS])
         self.refresh()
         self.refresh_recent()
@@ -278,6 +280,7 @@ class TwitchWindow:
 
         self._requests_text()
         self.refresh_points()
+        self.refresh_messages()
         channel = plugin.settings["channel"] or plugin.account.name
         self.status_label.configure(text={
             "connected": f"●  Connected to {channel}'s chat",
@@ -402,7 +405,7 @@ class TwitchWindow:
         self._choice(page, "skip_viewers", "Viewers needed to skip a song", SKIP_VIEWERS,
                      [str(n) if n else "0 (only mods)" for n in SKIP_VIEWERS])
 
-    def _choice(self, page, setting, label, values, texts):
+    def _choice(self, page, setting, label, values, texts, then=None):
         """A line with a setting to choose from a list."""
         row = ttk.Frame(page)
         row.pack(fill="x", pady=(0, 6))
@@ -415,6 +418,8 @@ class TwitchWindow:
         def chosen(event=None):
             self.plugin.change(**{setting: values[box.current()]})
             box.selection_clear()
+            if then is not None:
+                then()
         box.bind("<<ComboboxSelected>>", chosen)
         self.choices[setting] = box
 
@@ -512,6 +517,203 @@ class TwitchWindow:
         self._show_questions()
         self._try_question()
 
+    # ------------------------------------------------------------ Messages
+    def _build_messages(self, page):
+        self._choice(page, "send_as", "Send messages as", list(texts.WAYS), list(texts.WAYS.values()), self._new_way)
+        self.color_row = ttk.Frame(page)
+        self.color_row.pack(fill="x")
+        self._choice(self.color_row, "announce_color", "Colour of announcements", list(texts.COLORS),
+                     list(texts.COLORS.values()))
+        self.announce_row = ttk.Frame(self.color_row)
+        self.announce_label = ttk.Label(self.announce_row, wraplength=WIDTH - 130, justify="left")
+        self.announce_label.pack(side="left")
+        self.announce_button = ttk.Button(self.announce_row, text="Log in again", takefocus=0, command=self._messages_login)
+
+        bottom = ttk.Frame(page, padding=(0, 12, 0, 0))
+        bottom.pack(side="bottom", fill="x")
+        box = tk.Frame(bottom, bg=self.colors["PANEL"])
+        box.pack(fill="x")
+        self.text_box = self._text(box, 2, "PANEL", "FG")
+        self.text_box.pack(fill="x", padx=8, pady=5)
+        self.text_box.bind("<KeyRelease>", lambda e: self._show_example())
+        self.text_box.bind("<Return>", lambda e: (self._keep_text(), "break")[1])
+        self.text_box.bind("<Tab>", lambda e: (self.way_box.focus_set(), "break")[1])
+        self.text_box.bind("<FocusOut>", lambda e: self._keep_text())
+        self.words = self._text(bottom, 2, "BG", "MUTED")
+        self.words.configure(state="disabled", cursor="arrow", takefocus=0)
+        self.words.pack(fill="x", pady=(6, 0))
+        self.example = self._text(bottom, 2, "BG", "FG")
+        self.example.configure(state="disabled", cursor="arrow", takefocus=0)
+        self.example.pack(fill="x", pady=(4, 8))
+        row = ttk.Frame(bottom)
+        row.pack(fill="x")
+        self.way_label = ttk.Label(row, text="Send this one as")
+        self.way_label.pack(side="left", padx=(0, 12))
+        self.way_box = ttk.Combobox(row, state="readonly", width=21, values=("The same as the rest", *texts.WAYS.values()))
+        self.way_box.pack(side="left")
+        self.way_box.bind("<<ComboboxSelected>>", self._on_way)
+        self.standard_text_button = ttk.Button(row, takefocus=0, command=self._standard_text)
+        self.standard_text_button.pack(side="right")
+
+        holder = ttk.Frame(page, padding=(0, 6, 0, 0))
+        holder.pack(fill="both", expand=True)
+        table = self.texts = self._table(holder, [("when", "MESSAGE", 220, False), ("text", "TEXT", 290, True),
+                                                  ("as", "SENT AS", 130, False)], 6, "browse")
+        table.tag_configure("changed", foreground=self.colors["ACCENT"])
+        table.tag_configure("group", foreground=self.colors["MUTED"], font=("Segoe UI", 9, "bold"))
+        for group, entries in texts.GROUPS:
+            table.insert("", "end", iid="." + group, text=group.upper(), open=True, tags=("group",))
+            for key, *_ in entries:
+                table.insert("." + group, "end", iid=key, text=texts.TEXTS[key].when)
+        self.editing = None                 # the id of the text in the box
+        self._show_texts()
+        table.bind("<<TreeviewSelect>>", lambda e: self._edit_text())
+        table.selection_set("added")
+        table.see("added")
+        self._edit_text()
+
+    def _text(self, parent, height, background, color):
+        colors = self.colors
+        return tk.Text(parent, height=height, width=20, wrap="word", bg=colors[background], fg=colors[color],
+                       insertbackground=colors["FG"], selectbackground=colors["TRACK_BG"], selectforeground=colors["FG"],
+                       relief="flat", borderwidth=0, highlightthickness=0, font=("Segoe UI", 10))
+
+    @staticmethod
+    def _fill(box, *parts):
+        box.configure(state="normal")
+        box.delete("1.0", "end")
+        for text, *tags in parts:
+            box.insert("end", text, tags)
+        box.configure(state="disabled")
+
+    def refresh_messages(self):
+        """Announcements: their colour, and what they still need."""
+        plugin = self.plugin
+        if not plugin.announces:
+            self.color_row.pack_forget()
+            return
+        self.color_row.pack(fill="x", before=self.texts.master.master)
+        allowed = plugin.account.can_announce
+        problem = plugin.announce_problem if allowed else \
+            "Twitch has to allow announcements: log in again, with the account that answers in chat. " \
+            "Until then, they're sent as normal messages."
+        self.announce_label.configure(text=problem or "The account that answers has to be a moderator of your channel.",
+                                      style="TLabel" if problem else "Muted.TLabel")
+        self.announce_row.pack(fill="x", pady=(0, 6))
+        if allowed or not plugin.account.ready:
+            self.announce_button.pack_forget()
+        else:
+            self.announce_button.pack(side="right")
+
+    def _messages_login(self):
+        self.plugin.log_in(self.plugin.settings["client_id"])
+
+    def _new_way(self):
+        self._show_texts()
+        self._show_example()
+        self.refresh_messages()
+
+    def _show_texts(self):
+        own = self.plugin.texts
+        for key, text in texts.TEXTS.items():
+            way = own.way(key)
+            self.texts.item(key, values=(own.text(key) or "(nothing)", "" if text.part else
+                                         texts.WAYS[way or own.sent_as(key)] if way or key in texts.ON_ITS_OWN else "–"),
+                            tags=("changed",) if own.changed(key) else ())
+
+    def _edit_text(self):
+        """Put the chosen text in the box."""
+        chosen = self.texts.selection()
+        chosen = chosen[0] if chosen else ""
+        if chosen == self.editing:
+            return
+        self._keep_text()
+        self.editing = chosen
+        text = texts.TEXTS.get(chosen)
+        self.text_box.configure(state="normal")
+        self.text_box.delete("1.0", "end")
+        if text is None:                    # a group
+            self.text_box.configure(state="disabled")
+            self._fill(self.words, ("Choose a message to change it.",))
+        else:
+            self.text_box.insert("1.0", self.plugin.texts.text(chosen))
+            parts = [("Click to add:  ",)]
+            for name in text.fields:
+                parts += [("{%s}" % name, "word", name), (("" if texts.FIELDS[name] == name else " " + texts.FIELDS[name]) + "    ",)]
+            self._fill(self.words, *parts)
+            self.words.tag_configure("word", foreground=self.colors["ACCENT"])
+            self.words.tag_bind("word", "<Enter>", lambda e: self.words.configure(cursor="hand2"))
+            self.words.tag_bind("word", "<Leave>", lambda e: self.words.configure(cursor="arrow"))
+            for name in text.fields:
+                self.words.tag_bind(name, "<Button-1>", lambda e, n=name: self._add_word(n))
+        if text is None or text.part:
+            self.way_label.pack_forget()
+            self.way_box.pack_forget()
+        else:
+            self.way_label.pack(side="left", padx=(0, 12))
+            self.way_box.pack(side="left")
+            self.way_box.current(("", *texts.WAYS).index(self.plugin.texts.way(chosen)))
+        self._show_example()
+
+    def _add_word(self, name):
+        self.text_box.insert("insert", "{%s}" % name)
+        self.text_box.focus_set()
+        self._show_example()
+
+    def _typed_text(self):
+        return self.text_box.get("1.0", "end-1c")
+
+    def _show_example(self):
+        key, own = self.editing, self.plugin.texts
+        text = texts.TEXTS.get(key)
+        keys = [k for k in texts.TEXTS if "." + texts.TEXTS[k].group == key] if text is None else [key]
+        self.standard_text_button.configure(text="Standard texts back" if text is None else "Standard text back")
+        typed = self._typed_text()
+        changed = any(own.changed(k) for k in keys) or text is not None and typed != own.text(key)
+        self.standard_text_button.state(["!disabled" if changed else "disabled"])
+        if text is None:
+            self._fill(self.example)
+            return
+        wrong = texts.unknown(key, typed)
+        way = own.sent_as(key)
+        if wrong:
+            said = f"{{{wrong[0]}}} can't be used here: chat would see it just like that."
+        elif not typed.strip():
+            said = "Empty: this part is left out." if text.part else "Empty: nothing is sent."
+        elif way == "none" and not text.part:
+            said = "Nothing is sent."
+        else:
+            said = ("@Ann " if way == "mention" and not text.part else "") + own.example(key, typed)
+            self._fill(self.example, ("In chat:  ", "muted"), (said,))
+            self.example.tag_configure("muted", foreground=self.colors["MUTED"])
+            return
+        self._fill(self.example, (said,))
+
+    def _keep_text(self):
+        key = self.editing
+        if key not in texts.TEXTS or self._typed_text() == self.plugin.texts.text(key):
+            return
+        self.plugin.texts.change(key, self._typed_text())
+        kept = self.plugin.texts.text(key)
+        if kept != self._typed_text():
+            self.text_box.delete("1.0", "end")
+            self.text_box.insert("1.0", kept)
+        self._show_texts()
+        self._show_example()
+
+    def _on_way(self, event=None):
+        self.plugin.texts.change(self.editing, way=("", *texts.WAYS)[self.way_box.current()])
+        self.way_box.selection_clear()
+        self._new_way()
+
+    def _standard_text(self):
+        key = self.editing
+        keys = [key] if key in texts.TEXTS else [k for k, t in texts.TEXTS.items() if "." + t.group == key]
+        self.editing = None                 # (what's in the box isn't kept)
+        self.plugin.texts.reset(keys)
+        self._edit_text()
+        self._new_way()
+
     # ------------------------------------------------------------ Channel points
     def _build_points(self, page):
         self._heading(page, "STATUS", first=True)
@@ -608,5 +810,6 @@ class TwitchWindow:
             self._rename(key)
         for key in self.reward_rows:
             self._edit_reward(key)
+        self._keep_text()
         self.plugin.window = None
         self.win.destroy()

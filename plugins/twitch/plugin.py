@@ -22,6 +22,7 @@ from .chat import Chat
 from .points import Points
 from .questions import LONGEST as LONGEST_QUESTION, MOST as MOST_QUESTIONS, STANDARD, Questions, useful
 from .requests import Requests, named
+from .texts import TEXTS, Said, Texts, fill
 from .window import TwitchWindow
 
 # The commands: id -> (standard name, what it does). Names and on/off can be changed.
@@ -34,6 +35,7 @@ MODS = {"broadcaster", "moderator"}
 PER_VIEWER = {"sr", "wrongsong", "skip"}     # for these, the waiting time counts for each viewer separately
 QUEUE_SHOWN = 3          # songs in the answer to !queue
 ANNOUNCE_AFTER = 4       # seconds a song has to play before chat hears about it
+MOST_SENT = 480          # characters to compare with what comes back: Twitch cuts off a long message
 SKIP_AGAIN = 5           # seconds before !skip works again
 DEFAULTS = {"client_id": "", "channel": "", "connect": True, "cooldown": 5, "commands": {},
             "requests": True,       # taking requests
@@ -46,6 +48,9 @@ DEFAULTS = {"client_id": "", "channel": "", "connect": True, "cooldown": 5, "com
             "skip_viewers": 1,      # and how many viewers; 0 = viewers can't skip
             "announce": "live",     # tell chat about each new song: "live" (only while streaming), "always" or "off"
             "questions": {},        # {"on", "own": the user's sentences, "without": the standard ones taken out}
+            "texts": {},            # what the user changed in what's said in chat, see texts.py
+            "send_as": "reply",     # how messages are sent: one of texts.WAYS
+            "announce_color": "primary",
             "rewards": {},          # channel points, see points.py
             "first": False}         # requests go before the user's own songs in Up next
 
@@ -58,6 +63,9 @@ class Twitch:
         self.window = None
         self.account = Account(api.data_dir)
         self.settings = {**DEFAULTS, **api.load_settings({})}
+        self.texts = Texts(self)
+        self._said = deque(maxlen=30)           # what we sent: never answer ourselves
+        self.announce_problem = ""              # why the last announcement was sent as a normal message
         self.second = Account(api.data_dir, "channel.dat")    # the channel itself, if a bot does the chat
         self.chat = None
         self.second_chat = None                 # its connection, for channel points
@@ -153,7 +161,8 @@ class Twitch:
         def work():
             return account.log_in(
                 client_id, lambda code, link: self._events.put((attempt, "code", code, link)),
-                lambda: attempt != self._login, self.settings["channel"] if second else "")
+                lambda: attempt != self._login, self.settings["channel"] if second else "",
+                announce=not second and self.announces)
 
         def done(approved, error):
             if attempt != self._login:
@@ -181,6 +190,11 @@ class Twitch:
                 self.window.show_points()
         self.api.run_in_background(work, done)
         self._show()
+
+    @property
+    def announces(self):
+        """Did the user choose announcements somewhere?"""
+        return "announce" in (self.settings["send_as"], *(self.texts.way(key) for key in TEXTS))
 
     def cancel_login(self):
         self._login += 1
@@ -269,6 +283,12 @@ class Twitch:
                 self._new_status(*values)
             elif kind == "chat":
                 self._chat_message(*values)
+            elif kind == "announced":
+                if values[0] and values[0] != self.announce_problem:
+                    self.api.log(f"an announcement was sent as a normal message: {values[0]}")
+                self.announce_problem = values[0]
+                if self.window is not None:
+                    self.window.refresh_messages()
             elif kind == "problem":
                 self.api.log(f"a message wasn't sent: {values[0]}")
                 self.note("", "", f"Not sent: {values[0]}")
@@ -293,16 +313,16 @@ class Twitch:
             return
         self._announced = path
         request = self.requests.current
-        by = f", requested by @{request['user']}" if request and request["path"] == path else ""
-        text = f"Now playing: {named(song)}{by}"
+        user = request["user"] if request and request["path"] == path else ""
+        text = self.texts.say("new_song", song, requested=user and self.texts.part("new_song_requested", user=user))
         if when == "always":
-            chat.send(text)
+            self.send(text)
             return
 
         def done(live, error):
             now = self.api.current_song()
             if live and chat is self.chat and now is not None and now["path"] == path:
-                chat.send(text)
+                self.send(text)
         self.api.run_in_background(chat.is_live, done)
 
     def _new_status(self, state, text):
@@ -321,9 +341,18 @@ class Twitch:
             self.api.notify("Twitch isn't connected", message)
         self._show()
 
-    def say(self, text):
-        if self.chat is not None:
-            self.chat.send(text)
+    def send(self, said, user="", reply_to=None):
+        """Say it in chat, the way that the user chose for this text. Returns what was said, or ""."""
+        way = self.texts.sent_as(getattr(said, "key", ""))
+        text = fill(str(said), {"user": user or self.settings["channel"] or self.account.name})
+        if not text or way == "none" or self.chat is None:
+            return ""
+        if user and (way == "mention" or way == "reply" and not reply_to):
+            text = f"@{user} {text}"
+        self._said.append(text[:MOST_SENT])
+        self.chat.send(text, reply_to if way == "reply" else None,
+                       self.settings["announce_color"] if way == "announce" else "")
+        return text
 
     def note(self, user, typed, answer):
         self.recent.appendleft((time.strftime("%H:%M"), user, typed, answer))
@@ -334,6 +363,8 @@ class Twitch:
         typed = message["text"].split(None, 1)
         if not typed:
             return
+        if message["user_id"] == self.account.user_id and any(message["text"].endswith(said) for said in self._said):
+            return                              # (a text can start with a command, or look like a question)
         for key in COMMANDS:
             on, name = self.command(key)
             if on and typed[0].casefold() == name.casefold():
@@ -358,20 +389,20 @@ class Twitch:
         self._answered[counts_for] = now
 
         def answer(text, ok=True):
-            if self.chat is not None:
-                self.chat.send(text, message["id"])
-            self.note(message["user"], message["text"], text)
+            said = self.send(text, message["user"], message["id"])
+            self.note(message["user"], message["text"], said or "(nothing was said)")
         getattr(self, "do_" + key)(message, typed[1] if len(typed) > 1 else "", answer)
 
     # ------------------------------------------------------------ commands
     def do_song(self, message, rest, answer):
         song = self.api.current_song()
         if song is None:
-            answer("Nothing is playing right now.")
+            answer(self.texts.say("nothing_playing"))
             return
         request = self.requests.current
-        by = f", requested by {request['user']}" if request and request["path"] == song["path"] else ""
-        answer(f"{'Now playing' if song['playing'] else 'Paused'}: {named(song)}{by}")
+        user = request["user"] if request and request["path"] == song["path"] else ""
+        answer(self.texts.say("song_playing" if song["playing"] else "song_paused", song,
+                              requested=user and self.texts.part("requested", user=user)))
 
     def do_sr(self, message, rest, answer):
         self.requests.ask(rest, message, answer)
@@ -380,19 +411,17 @@ class Twitch:
         waiting = self.api.up_next()
         if not waiting:
             on, name = self.command("sr")
-            answer("No songs are waiting." +
-                   (f" Request one with {name}!" if on and self.settings["requests"] else ""))
+            answer(self.texts.say("queue_empty", command=name) if on and self.settings["requests"] else
+                   self.texts.say("queue_empty_closed"))
             return
         songs = [named(self.api.song(path)) for path in waiting[:QUEUE_SHOWN]]
-        text = "Up next: " + ", ".join(f"{i}. {s if len(s) <= 90 else s[:89] + '…'}" for i, s in enumerate(songs, 1))
-        if len(waiting) > QUEUE_SHOWN:
-            text += f", and {len(waiting) - QUEUE_SHOWN} more"
+        text = ", ".join(f"{i}. {s if len(s) <= 90 else s[:89] + '…'}" for i, s in enumerate(songs, 1))
+        more = self.texts.part("queue_more", number=len(waiting) - QUEUE_SHOWN) if len(waiting) > QUEUE_SHOWN else ""
         # Their own songs further on:
         own = [str(i) for i, path in enumerate(waiting, 1) if i > QUEUE_SHOWN and any(
             r["path"] == path and r["user_id"] == message["user_id"] for r in self.requests.open)]
-        if own:
-            text += f". Yours: number {' and '.join(own[:5])}"
-        answer(text + ".")
+        yours = self.texts.part("queue_yours", numbers=" and ".join(own[:5])) if own else ""
+        answer(self.texts.say("queue", songs=text, more=more, yours=yours))
 
     def do_wrongsong(self, message, rest, answer):
         answer(self.requests.take_back(message))
@@ -408,8 +437,9 @@ class Twitch:
         need_mods, need_viewers = self.settings["skip_mods"], self.settings["skip_viewers"]
         if "broadcaster" not in message["roles"] and mods < need_mods \
                 and not (need_viewers and everyone >= need_viewers):
-            count = f"{mods} of {need_mods} mods" if mod else f"{everyone} of {need_viewers} votes"
-            answer(("You already voted. " if again else "") + f"{count} to skip {named(song)}.")
+            said = self.texts.say("votes_mods", song, votes=mods, needed=need_mods) if mod else \
+                self.texts.say("votes", song, votes=everyone, needed=need_viewers)
+            answer(Said.made(f"{self.texts.part('voted')} {said}", said.key) if again else said)
             return
         self.skip_now(answer)
 
@@ -417,11 +447,11 @@ class Twitch:
         """The song that's playing, or None (and an answer) if it can't be skipped."""
         song = None
         if time.monotonic() - self._skipped < SKIP_AGAIN:     # two people with the same idea
-            answer("That song was just skipped already.", False)
+            answer(self.texts.say("just_skipped"), False)
         else:
             song = self.api.current_song()
             if song is None:
-                answer("Nothing is playing right now.", False)
+                answer(self.texts.say("nothing_playing"), False)
         return song
 
     def skip_now(self, answer):
@@ -430,7 +460,7 @@ class Twitch:
             self._skipped = time.monotonic()
             self._votes.clear()
             self.api.next_song()
-            answer(f"Skipped {named(song)}.")
+            answer(self.texts.say("skipped", song))
 
     def skip_by_hand(self):
         """The button in the player: no waiting time, and nothing to say in chat."""

@@ -1,8 +1,8 @@
 """Finding the song a viewer means in the library: "gorilaz feel good ink", "feel good
 inc by gorillaz" and "feel good" all find Feel Good Inc.
 
-Every word that was typed has to be in the title or the artist (exactly, as the start of a
-word, or with a typo). The best is the song whose title is explained the most by those words.
+Every word that was typed has to be in the title, the artist or the album (exactly, as the start
+of a word, or with a typo): "mario kart main theme" finds the Main Theme of that game. The best is the song whose title is explained the most by those words.
 """
 
 import difflib
@@ -15,6 +15,7 @@ _LOOSE = {"by", "the", "a", "an", "and", "of", "from", "feat", "ft", "featuring"
           "song", "official", "video", "audio", "lyrics", "lyric", "music", "hd", "x"}
 _FEAT = re.compile(r"[(\[]?\s*\b(?:feat\.?|ft\.?|featuring)\s+([^)\]]*)[)\]]?", re.IGNORECASE)
 _REMASTER = re.compile(r"\s*(?:[(\[][^)\]]*remaster[^)\]]*[)\]]|-\s+[^-]*\bremaster\w*\b.*$)", re.IGNORECASE)
+ALBUM = 0.7              # how much a word counts that's only in the album's name
 CLOSE = 0.06             # songs whose scores differ less than this are equally good
 
 
@@ -34,9 +35,10 @@ class Found:
 
 class Index:
     def __init__(self, songs):
-        """songs: dicts with at least title and artist."""
+        """songs: dicts with at least title and artist, and maybe album."""
         self.songs = songs
-        self.titles, self.artists = [], []        # per song: a set of words
+        self.titles, self.artists, self.albums = [], [], []       # per song: a set of words
+        self.in_album = defaultdict(set)          # word -> numbers of the songs with it in the album's name
         self.places = defaultdict(set)            # word -> numbers of the songs it's in
         self.names = {}                           # an artist's words, joined -> the name
         for i, song in enumerate(songs):
@@ -48,22 +50,27 @@ class Index:
             self.artists.append(artist)
             for word in title | artist:
                 self.places[word].add(i)
+            self.albums.append(set(words(song.get("album"))))
+            for word in self.albums[-1]:
+                self.in_album[word].add(i)
             self.names.setdefault("".join(words(song["artist"])), song["artist"])
-        self.by_length = defaultdict(list)
-        for word in self.places:
-            self.by_length[len(word)].append(word)
+        self.by_length, self.album_lengths = defaultdict(list), defaultdict(list)
+        for places, by_length in ((self.places, self.by_length), (self.in_album, self.album_lengths)):
+            for word in places:
+                by_length[len(word)].append(word)
 
-    def _alike(self, word):
+    @staticmethod
+    def _alike(word, places, by_length):
         """{word in the library: how alike (0-1)} for one typed word."""
-        alike = {word: 1.0} if word in self.places else {}
+        alike = {word: 1.0} if word in places else {}
         if len(word) >= 3 or not word.isascii():
-            for length, others in self.by_length.items():
+            for length, others in by_length.items():
                 if length > len(word):
                     for other in others:
                         if other.startswith(word):
                             alike[other] = 0.9
-        if word not in self.places and len(word) >= 4 and not word.isdigit():
-            near = [w for n in range(len(word) - 2, len(word) + 3) for w in self.by_length.get(n, ())]
+        if word not in places and len(word) >= 4 and not word.isdigit():
+            near = [w for n in range(len(word) - 2, len(word) + 3) for w in by_length.get(n, ())]
             for other in difflib.get_close_matches(word, near, n=6, cutoff=0.75):
                 alike.setdefault(other, 0.8 * difflib.SequenceMatcher(None, word, other).ratio())
         return alike
@@ -74,7 +81,8 @@ class Index:
         needed = [w for w in typed if w not in _LOOSE] or typed
         if not needed:
             return Found()
-        alike = {w: self._alike(w) for w in typed}
+        alike = {w: self._alike(w, self.places, self.by_length) for w in typed}
+        albums = {w: self._alike(w, self.in_album, self.album_lengths) for w in needed}
         # Someone may write a name in one word or in more: "daftpunk", "ac dc".
         for first, second in zip(typed, typed[1:]):
             if first + second in self.places:
@@ -82,14 +90,15 @@ class Index:
                     alike[word].setdefault(first + second, 0.9)
         hits = defaultdict(int)
         for word in needed:
-            for i in {i for other in alike[word] for i in self.places[other]}:
+            for i in {i for other in alike[word] for i in self.places[other]} | \
+                    {i for other in albums[word] for i in self.in_album[other]}:
                 hits[i] += 1
         # All words, or all but one of a longer request.
         least = len(needed) - (1 if len(needed) >= 4 else 0)
         scored = []
         for i, count in hits.items():
             if count >= least:
-                score = self._score(i, typed, needed, alike)
+                score = self._score(i, typed, needed, alike, albums)
                 if score is not None:
                     scored.append((score, i))
         name = self.names.get("".join(typed))
@@ -102,17 +111,21 @@ class Index:
         close = [i for score, i in scored if score >= best - CLOSE]
         if rank is not None:
             close.sort(key=lambda i: rank(self.songs[i]))      # (the rest stays in order)
+        # (Was a word only in the album's name? Then that's what tells the songs apart: all those games.)
+        by_album = any(not any(other in self.titles[close[0]] or other in self.artists[close[0]] for other in alike[w])
+                       for w in needed)
         chosen = []
         for i in close:
             if len(chosen) == 4:
                 break
-            if not any(self._same(i, other) for other in chosen):
+            if not any(self._same(i, other) and not (by_album and self.albums[i] != self.albums[other])
+                       for other in chosen):
                 chosen.append(i)
         if len(chosen) == 1:
             return Found(self.songs[chosen[0]])
         return Found(songs=[self.songs[i] for i in chosen])
 
-    def _score(self, i, typed, needed, alike):
+    def _score(self, i, typed, needed, alike, albums):
         """How well song i fits, or None if nothing of its title was typed."""
         title, artist = self.titles[i], self.artists[i]
         explained, quality, in_artist = {}, 0, False
@@ -125,7 +138,8 @@ class Index:
             if by and word in needed:
                 in_artist = True
             if word in needed:
-                quality += max([v for v, _ in in_title] + by, default=0)
+                value = max([v for v, _ in in_title] + by, default=0)
+                quality += value or ALBUM * max((v for w, v in albums[word].items() if w in self.albums[i]), default=0)
         covered = sum(explained.values()) / len(title)
         if covered < 0.99 and not any(o in explained for w in needed for o in alike[w]):
             return None

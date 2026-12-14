@@ -19,6 +19,7 @@ from ctypes import wintypes
 LOGIN_URL = "https://id.twitch.tv/oauth2"
 API_URL = "https://api.twitch.tv/helix"
 POINTS = "channel:manage:redemptions"         # channel points
+ANNOUNCE = "moderator:manage:announcements"   # only asked for if the user wants announcements
 SCOPES = f"user:read:chat user:write:chat {POINTS}"      # read chat, and send messages
 
 
@@ -131,6 +132,10 @@ class Account:
     def can_points(self):
         return POINTS in self._login.get("scopes", ())
 
+    @property
+    def can_announce(self):
+        return ANNOUNCE in self._login.get("scopes", ())
+
     def _keep(self, login):
         self._login = login
         os.makedirs(os.path.dirname(self._path), exist_ok=True)
@@ -145,10 +150,12 @@ class Account:
         except OSError:
             pass
 
-    def log_in(self, client_id, show_code, cancelled, must_be=""):
+    def log_in(self, client_id, show_code, cancelled, must_be="", announce=False):
         """Ask for a code, show_code(code, link), and wait until it's approved. True if it
-        was; False when cancelled() or when the code ran out. must_be: the only account that's fine."""
-        code = request("POST", LOGIN_URL + "/device", {"client_id": client_id, "scopes": SCOPES})
+        was; False when cancelled() or when the code ran out. must_be: the only account that's fine.
+        announce: also ask if it may send announcements."""
+        scopes = f"{SCOPES} {ANNOUNCE}" if announce else SCOPES
+        code = request("POST", LOGIN_URL + "/device", {"client_id": client_id, "scopes": scopes})
         show_code(code["user_code"], code["verification_uri"])
         wait, end = max(1, code.get("interval", 5)), time.monotonic() + code.get("expires_in", 1800)
         while True:
@@ -161,7 +168,7 @@ class Account:
                 return False
             try:
                 token = request("POST", LOGIN_URL + "/token", {
-                    "client_id": client_id, "scopes": SCOPES, "device_code": code["device_code"],
+                    "client_id": client_id, "scopes": scopes, "device_code": code["device_code"],
                     "grant_type": "urn:ietf:params:oauth:grant-type:device_code"})
                 break
             except Offline:

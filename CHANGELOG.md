@@ -9,7 +9,11 @@ wasn't kept.
 
 ## Music Player
 
-### 1.18.0 (2026-12-14)
+### 1.18.1 (2026-12-14)
+- The block Up next has a scroll bar when there are more songs than fit: at the side of the list, or
+  below the row of covers. - 1.18.1
+- Fixed: a change of a setting could get lost if another program, such as a virus scanner, was just
+  looking at that file. - 1.18.1
 - The Twitch and YouTube plugins have a block for your own layout: the song requests with a button to
   skip, and the downloads with how far they are. Put them in the player's window with Settings ›
   Layout › Edit layout. - 1.18.0
@@ -169,6 +173,14 @@ wasn't kept.
 - The song that's playing as a wide bar, a card or only text, with colours from the cover. - 0.1.0
 
 ### Twitch
+**1.2.0** (2026-12-14)
+- Change everything that's said in chat, on the new Messages page. Words like `{song}` and `{user}` are
+  filled in, and an example shows what it looks like. An empty text isn't sent.
+- Choose how messages are sent: as a reply, as a normal message, with @name in front, as an
+  announcement in a colour, or not at all. For everything at once, or for one message. Announcements
+  need a new login, and the account that answers has to be a moderator of your channel.
+- `!sr` also finds songs by the name of the game or album, such as `!sr mario kart rainbow road`.
+
 **1.1.0** (2026-12-14)
 - A block for your own layout: the requests that are waiting with who asked for them, ✕ to remove one,
   and “Skip this song”. A long list scrolls. Needs Music Player 1.18.0.
@@ -198,6 +210,9 @@ wasn't kept.
 - A chat message for each new song - 1.0.0
 
 ### YouTube downloader
+**1.1.1** (2026-12-14)
+- The Twitch plugin can say in your own words why a requested link doesn't work.
+
 **1.1.0** (2026-12-14)
 - A block for your own layout: every download with a bar, how many are done, and “Try again” when one
   failed. A long list scrolls. Needs Music Player 1.18.0.

@@ -1,0 +1,211 @@
+"""What the plugin says in chat. The user can change every text, and how it's sent.
+
+In a text, {words in braces} are filled in. Empty texts aren't sent. Some texts are only a part of another one:
+those have no way of sending of their own.
+"""
+
+import re
+
+FIELD = re.compile(r"\{(\w+)\}")
+LONGEST = 400               # characters of a text (a chat message has 500 at most)
+
+# how a message is sent -> what it's called
+WAYS = {"reply": "A reply", "message": "A normal message", "mention": "With @name in front",
+        "announce": "An announcement", "none": "Not at all"}
+COLORS = {"primary": "Channel colour", "blue": "Blue", "green": "Green", "orange": "Orange", "purple": "Purple"}
+FIELDS = {
+    "song": "title and artist", "title": "title", "artist": "artist", "album": "album", "user": "the viewer",
+    "place": "“First in the queue” or “Further in the queue”", "number": "a number", "numbers": "numbers",
+    "requested": "“Who requested it”, if somebody did", "choices": "the other songs", "command": "the command to type",
+    "songs": "the first songs", "more": "“And more”, if there are more", "yours": "“The viewer's own”, if there are any",
+    "minutes": "minutes", "votes": "votes so far", "needed": "votes needed"}
+SONG = ("song", "title", "artist", "album")
+# An example of each, to show what a text looks like.
+EXAMPLE = {"song": "Get Lucky by Daft Punk", "title": "Get Lucky", "artist": "Daft Punk", "album": "Random Access Memories",
+           "user": "Ann", "number": "3", "numbers": "5 and 8", "minutes": "8", "votes": "2", "needed": "5",
+           "command": "!sr"}
+
+PART = "part"
+# (group, [(id, when it's sent, the text, the fields besides {user}, PART if it's a part of others)])
+GROUPS = (
+    ("Song", (
+        ("song_playing", "The song that's playing", "Now playing: {song}{requested}", (*SONG, "requested")),
+        ("song_paused", "The music is paused", "Paused: {song}{requested}", (*SONG, "requested")),
+        ("nothing_playing", "Nothing is playing", "Nothing is playing right now.", ()),
+        ("requested", "Who requested it", ", requested by {user}", (), PART),
+        ("new_song", "A new song starts", "Now playing: {song}{requested}", (*SONG, "requested")),
+        ("new_song_requested", "Who requested the new song", ", requested by @{user}", (), PART))),
+    ("Requests", (
+        ("added", "Added to the queue", "Added {song}. {place}", (*SONG, "place", "number")),
+        ("moved", "Moved up with channel points", "Moved up {song}. {place}", (*SONG, "place", "number")),
+        ("changed", "Another song chosen", "Changed it to {song}. {place}", (*SONG, "place", "number")),
+        ("place_first", "First in the queue", "It's up next!", (), PART),
+        ("place_other", "Further in the queue", "It's number {number} in the queue.", ("number",), PART),
+        ("other_songs", "Other songs that fit", "Not that one? {choices}.", ("choices",), PART),
+        ("which_song", "Asks which song", "Which one? {choices}.", ("choices",)),
+        ("choice", "One of those songs", "{command} for {song}", ("command", "song"), PART),
+        ("downloading", "A song is downloaded first", "Downloading {song}. It's in the queue in a moment.",
+         ("song", "title", "artist")))),
+    ("Requests that don't work", (
+        ("closed", "Requests are closed", "Song requests are closed right now.", ()),
+        ("how", "Nothing was typed", "Type {command} and then the artist and title of a song.", ("command",)),
+        ("how_points", "Nothing was typed, with points", "Type the artist and title of a song.", ()),
+        ("not_found", "The song isn't found", "I can't find that song. Check the spelling, or try another one.", ()),
+        ("only_artist", "Only an artist was typed", "Which song by {artist}? Type the title too.", ("artist",)),
+        ("one_waiting", "One song at a time",
+         "You already have a song waiting. You can request another one once it has played.", ()),
+        ("more_waiting", "Too many songs waiting", "You already have {number} songs waiting. You can request another "
+         "one once one of them has played.", ("number",)),
+        ("in_queue", "It's in the queue already", "{song} is already waiting, at number {number}.", (*SONG, "number")),
+        ("playing_now", "It's playing now", "{song} is playing right now!", SONG),
+        ("too_long", "It's too long", "{song} is too long: {minutes} minutes at most.", (*SONG, "minutes")),
+        ("gone", "The song is gone", "I can't find that song any more.", ()),
+        ("busy", "Too many at once", "Too many requests at once. Try again in a moment.", ()),
+        ("went_wrong", "Something went wrong", "Something went wrong with that request.", ()))),
+    ("Links", (
+        ("no_links", "Links are off", "Links don't work here. Type the artist and title of the song.", ()),
+        ("other_link", "Another website", "Only links to a song on YouTube or Spotify work here.", ()),
+        ("link_not_one", "Not a link to a song", "That isn't a link to one song.", ()),
+        ("link_whole", "An album or playlist", "That's a whole album or playlist. Send a link to one song.", ()),
+        ("link_not_music", "It isn't music", "That isn't a song on YouTube Music.", ()),
+        ("link_not_youtube", "From Spotify, not on YouTube", "That song isn't on YouTube.", ()),
+        ("link_not_spotify", "Not found on Spotify", "I can't find that song on Spotify.", ()),
+        ("link_live", "A live stream", "That's a live stream, or I can't see how long it is.", ()),
+        ("link_stopped", "The download was stopped", "The download was stopped.", ()))),
+    ("Queue", (
+        ("queue", "The songs in the queue", "Up next: {songs}{more}{yours}.", ("songs", "more", "yours")),
+        ("queue_more", "And more", ", and {number} more", ("number",), PART),
+        ("queue_yours", "The viewer's own", ". Yours: number {numbers}", ("numbers",), PART),
+        ("queue_empty", "The queue is empty", "No songs are waiting. Request one with {command}!", ("command",)),
+        ("queue_empty_closed", "Empty, and requests are closed", "No songs are waiting.", ()))),
+    ("Taking back", (
+        ("removed", "A request is taken back", "Removed {song}.", ("song", "title", "artist")),
+        ("removed_link", "A download is taken back", "Removed the song from your link.", ()),
+        ("none_waiting", "There's nothing to take back", "You have no songs waiting.", ()),
+        ("paid_stays", "Requested with points", "Songs you requested with channel points can't be taken back.", ()))),
+    ("Skipping", (
+        ("skipped", "The song is skipped", "Skipped {song}.", SONG),
+        ("votes", "A viewer votes", "{votes} of {needed} votes to skip {song}.", (*SONG, "votes", "needed")),
+        ("votes_mods", "A mod votes", "{votes} of {needed} mods to skip {song}.", (*SONG, "votes", "needed")),
+        ("voted", "Voted before (comes first)", "You already voted.", (), PART),
+        ("just_skipped", "Skipped just before", "That song was just skipped already.", ()))),
+    ("Channel points", (
+        ("points_back", "Points given back (added)", "You got your points back.", (), PART),
+        ("points_stuck", "Giving back didn't work (added)",
+         "Giving your points back didn't work, please ask the streamer.", (), PART),
+        ("reward_off", "The reward is off", "That reward is turned off.", ()),
+        ("reward_late", "The player was closed", "The music player wasn't running when you used that.", ()))),
+)
+
+
+class Text:
+    def __init__(self, key, group, when, standard, fields, part=""):
+        self.key, self.group, self.when, self.standard, self.part = key, group, when, standard, bool(part)
+        self.fields = (*fields, *(() if "user" in fields else ("user",)))
+
+
+TEXTS = {entry[0]: Text(entry[0], group, *entry[1:]) for group, entries in GROUPS for entry in entries}
+# How these are sent if the user chose nothing for them: nobody typed something to reply to.
+ON_ITS_OWN = ("new_song",)
+
+
+class Said(str):
+    """A text for in chat that remembers which one it is."""
+    key = ""
+
+    @classmethod
+    def made(cls, text, key):
+        said = cls(" ".join(text.split()))
+        said.key = key
+        return said
+
+    def then(self, text):
+        """With another text after it."""
+        return Said.made(f"{self} {text}", self.key)
+
+
+def unknown(key, text):
+    """The {words} in a text that aren't filled in there."""
+    return [name for name in dict.fromkeys(FIELD.findall(text)) if name not in TEXTS[key].fields]
+
+
+def fill(text, values):
+    return FIELD.sub(lambda m: str(values[m[1]]) if m[1] in values else m[0], text)
+
+
+class Texts:
+    """The texts with the user's changes. (Those are in the plugin's settings: {id: {"text", "as"}}.)"""
+
+    def __init__(self, plugin):
+        self.plugin = plugin
+
+    def _own(self, key):
+        saved = self.plugin.settings["texts"]
+        own = saved.get(key) if isinstance(saved, dict) else None
+        return own if isinstance(own, dict) else {}
+
+    def text(self, key):
+        own = self._own(key).get("text")
+        return own if isinstance(own, str) else TEXTS[key].standard
+
+    def way(self, key):
+        """How this one is sent; "" if it's as all the others."""
+        way = self._own(key).get("as")
+        return way if way in WAYS else ""
+
+    def sent_as(self, key):
+        if key in TEXTS and self.way(key):
+            return self.way(key)
+        way = self.plugin.settings["send_as"]
+        way = way if way in WAYS else "reply"
+        return "message" if key in ON_ITS_OWN and way in ("reply", "mention") else way
+
+    def changed(self, key):
+        return bool(self._own(key))
+
+    def change(self, key, text=None, way=None):
+        """text, way: what it's from now on (None: stays as it is, "" as a way: as all the others)."""
+        own = dict(self._own(key))
+        if text is not None:
+            text = re.sub(r"\s+", " ", text)[:LONGEST]
+            own["text"] = text if TEXTS[key].part else text.strip()      # (a part can need a space before it)
+            if own["text"] == TEXTS[key].standard:
+                del own["text"]
+        if way is not None:
+            own["as"] = way
+            if not way:
+                del own["as"]
+        saved = self.plugin.settings["texts"]
+        texts = {k: v for k, v in (saved if isinstance(saved, dict) else {}).items() if k != key}
+        self.plugin.change(texts={**texts, **({key: own} if own else {})})
+
+    def reset(self, keys):
+        saved = self.plugin.settings["texts"]
+        self.plugin.change(texts={k: v for k, v in (saved if isinstance(saved, dict) else {}).items() if k not in keys})
+
+    def part(self, key, **values):
+        return fill(self.text(key), values)
+
+    def say(self, key, song=None, **values):
+        """The text, ready to send."""
+        if song is not None:
+            values = {**song_values(song), **values}
+        return Said.made(fill(self.text(key), values), key)
+
+    def example(self, key, text):
+        """What it looks like in chat."""
+        values = {**EXAMPLE, "place": self.part("place_other", **EXAMPLE),
+                  "requested": self.part("new_song_requested" if key == "new_song" else "requested", **EXAMPLE),
+                  "choices": ", ".join(self.part("choice", command=f"!sr {n}", song=song, user="Ann") for n, song in (
+                      (2, "Get Lucky (Remix) by Daft Punk"), (3, "Get Lucky by Halestorm"))),
+                  "songs": "1. Get Lucky by Daft Punk, 2. Hurt by Johnny Cash", "more": self.part("queue_more", **EXAMPLE),
+                  "yours": self.part("queue_yours", **EXAMPLE)}
+        if key == "choice":
+            values["command"] = "!sr 2"
+        return " ".join(fill(text, {k: v for k, v in values.items() if k in TEXTS[key].fields}).split())
+
+
+def song_values(song):
+    title, artist = song["title"], song.get("artist") or ""
+    return {"song": f"{title} by {artist}" if artist else title, "title": title, "artist": artist or "an unknown artist",
+            "album": song.get("album") or ""}

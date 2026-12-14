@@ -781,6 +781,11 @@ class MusicApp:
         style.layout("Side.Vertical.TScrollbar", [("Vertical.Scrollbar.trough", {"sticky": "ns", "children": [
             ("Vertical.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])
         style.configure("Side.Vertical.TScrollbar", arrowsize=8, width=8)
+        style.layout("Side.Horizontal.TScrollbar", [("Horizontal.Scrollbar.trough", {"sticky": "we", "children": [
+            ("Horizontal.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])
+        style.configure("Side.Horizontal.TScrollbar", arrowsize=8, width=8, background=TRACK_BG, troughcolor=PANEL,
+                        bordercolor=PANEL, lightcolor=TRACK_BG, darkcolor=TRACK_BG, gripcount=0)
+        style.map("Side.Horizontal.TScrollbar", background=[("active", MUTED)])
         style.configure("Treeview", background=PANEL, fieldbackground=PANEL, foreground=FG,
                         borderwidth=0, rowheight=32, font=("Segoe UI", 10), indent=0)
         style.configure("Songs.Treeview", rowheight=self._row_height(), font=fonts.LIST)
