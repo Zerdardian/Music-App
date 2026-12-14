@@ -182,6 +182,9 @@ wasn't kept.
 
 ### Twitch
 **1.2.1** (2026-12-14)
+- A list of everything that was requested, on the new Request history page: who asked, when, and whether it
+  was played, skipped or taken out. Search in it, and put songs, or a whole day, in Up next or in a playlist.
+  It starts with this version, keeps the last 3000 requests, and is only on your own computer.
 - “Skip and block” in the Song requests block, next to “Skip this song”: it skips the request that's
   playing, and nobody can request that song again. It's on the Blocked songs page, to allow it again.
 

@@ -10,6 +10,7 @@ import re
 import time
 
 from . import search
+from .history import PLAYED, REMOVED
 from .logo import logo
 from .pictures import Pictures
 from .texts import TEXTS, song_values
@@ -93,6 +94,7 @@ class Requests:
                 self.current = request
                 self.open.remove(request)
                 self._changed()
+                self.plugin.history.happened(request, PLAYED)
                 break
         self._share()
 
@@ -112,6 +114,7 @@ class Requests:
             self.open = now
             self._changed()
         for request in gone:
+            self.plugin.history.happened(request, REMOVED)
             self.plugin.cleanup.dropped(request)
 
     def remove(self, paths):
@@ -334,6 +337,7 @@ class Requests:
         self.api.remove_from_up_next([old["path"]])
         self.api.add_to_up_next([song["path"]], place)
         self.open.append({**old, "path": song["path"], "title": song["title"], "artist": song["artist"], "downloaded": False})
+        self.plugin.history.asked(self.open[-1])
         choice["path"] = song["path"]
         self.tidy()
         self._changed()
@@ -395,6 +399,7 @@ class Requests:
         self.open.append({**listed, "paid": True} if listed is not None else {"path": song["path"], "title": song["title"], "artist": song["artist"],
                           "user": message["user"], "user_id": message["user_id"], "time": time.strftime("%H:%M"),
                           "asked": time.time(), "paid": paid, "downloaded": downloaded})
+        self.plugin.history.asked(self.open[-1])
         self.tidy()
         self._changed()
         self.pictures.get(message["user_id"])      # so it's there when the song starts

@@ -21,6 +21,7 @@ from .block import RequestsBlock
 from .blocked import Blocked, about_song
 from .chat import Chat
 from .cleanup import Cleanup
+from .history import History
 from .played import Played
 from .points import REWARDS, Points
 from .questions import LONGEST as LONGEST_QUESTION, MOST as MOST_QUESTIONS, STANDARD, Questions, useful
@@ -100,6 +101,7 @@ class Twitch:
         self._questions = None                  # what to listen for, see questions.py
         self._events = queue.Queue()
         self.blocked = Blocked(self)
+        self.history = History(self)
         self.played = Played(self)
         self.badges = Badges(api)
         self.requests = Requests(self)

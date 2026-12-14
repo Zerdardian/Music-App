@@ -1,5 +1,6 @@
 """The Twitch window: like Settings, with the pages in a sidebar on the left."""
 
+import time
 import tkinter as tk
 import webbrowser
 from tkinter import messagebox, ttk
@@ -7,12 +8,13 @@ from tkinter import messagebox, ttk
 from . import texts
 from .blocked import KINDS, named
 from .cleanup import ACTIONS, WITHIN
+from .history import day_name, result
 from .played import AFTER
 from .points import LONGEST_NAME, MOST_POINTS, REWARDS
 from .viewers import SAME, WHO
 
-PAGES = ("Requests", "Connection", "Commands", "Request rules", "Who can request", "Blocked songs", "Questions", "Messages", "Channel points")
-REQUESTS, CONNECTION, COMMANDS, RULES, VIEWERS, BLOCKED, QUESTIONS, MESSAGES, POINTS = range(9)
+PAGES = ("Requests", "Request history", "Connection", "Commands", "Request rules", "Who can request", "Blocked songs", "Questions", "Messages", "Channel points")
+REQUESTS, HISTORY, CONNECTION, COMMANDS, RULES, VIEWERS, BLOCKED, QUESTIONS, MESSAGES, POINTS = range(10)
 CONSOLE_URL = "https://dev.twitch.tv/console/apps/create"
 WIDTH = 575                # of longer texts
 COOLDOWNS = (0, 5, 10, 15, 30, 60)
@@ -71,6 +73,7 @@ class TwitchWindow:
         holder.pack(fill="both", expand=True)
         self.pages = [ttk.Frame(holder) for _ in PAGES]
         self._build_requests(self.pages[REQUESTS])
+        self._build_history(self.pages[HISTORY])
         self._build_connection(self.pages[CONNECTION])
         self._build_commands(self.pages[COMMANDS])
         self._build_rules(self.pages[RULES])
@@ -188,6 +191,129 @@ class TwitchWindow:
         chosen = self.table.selection()
         if chosen:
             self.plugin.requests.remove(chosen)
+
+    # ------------------------------------------------------------ Request history
+    def _build_history(self, page):
+        top = ttk.Frame(page)
+        top.pack(fill="x", pady=(0, 10))
+        ttk.Label(top, text="Search").pack(side="left", padx=(0, 12))
+        self.history_label = ttk.Label(top, style="Muted.TLabel")
+        self.history_label.pack(side="right", padx=(12, 0))
+        box, self.history_entry = self._entry(top, 34)
+        box.pack(side="left")
+        self.history_entry.bind("<KeyRelease>", lambda e: self.refresh_history())
+        bottom = ttk.Frame(page, padding=(0, 12, 0, 0))
+        bottom.pack(side="bottom", fill="x")
+        ttk.Button(bottom, text="Clear history…", takefocus=0, command=self._clear_history).pack(side="left")
+        self.history_buttons = [
+            ttk.Button(bottom, text="Add to playlist", takefocus=0, command=self._history_menu),
+            ttk.Button(bottom, text="Add to Up next", takefocus=0, command=self._history_up_next)]
+        for button, gap in zip(self.history_buttons, (0, 8)):
+            button.pack(side="right", padx=(0, gap))
+        table = self.history_table = self._table(page, [
+            ("time", "TIME", 125, False), ("title", "TITLE", 130, True), ("artist", "ARTIST", 90, True),
+            ("user", "REQUESTED BY", 100, True), ("result", "RESULT", 115, False)], 8, "extended")
+        table.tag_configure("day", foreground=self.colors["MUTED"], font=("Segoe UI", 9, "bold"))
+        table.tag_configure("gone", foreground=self.colors["MUTED"])
+        table.bind("<<TreeviewSelect>>", lambda e: self._history_chosen())
+        table.bind("<Button-1>", self._on_history_press)
+        for event in ("<<TreeviewOpen>>", "<<TreeviewClose>>"):      # (a double click, or the arrow keys)
+            table.bind(event, lambda e: self.win.after_idle(self._history_arrows))
+        self._history_rows = {}             # row -> its request
+        self._days_open = {}                # day -> open or closed, as the user left it
+        self._history_search = ""
+        self.refresh_history()
+
+    def refresh_history(self):
+        table, text = self.history_table, self.history_entry.get().strip()
+        rows = table.get_children()
+        chosen, top = set(table.selection()), table.yview()[0]
+        if not self._history_search:        # (while searching, every day is open)
+            self._days_open.update({row: bool(table.item(row, "open")) for row in rows})
+        searched, self._history_search = self._history_search, text
+        table.delete(*rows)
+        self._history_rows = {}
+        days, count = self.plugin.history.days(text), 0
+        for i, (day, entries) in enumerate(days):
+            row = f"day{day.isoformat()}"
+            table.insert("", "end", iid=row, text=f"▾  {day_name(day).upper()}", tags=("day",),
+                         open=bool(text) or self._days_open.get(row, i == 0),
+                         values=(f"{len(entries)} song{'' if len(entries) == 1 else 's'}",))
+            for entry in entries:
+                song = f"{row}/{entry['asked']}"
+                table.insert(row, "end", iid=song, text=time.strftime("%H:%M", time.localtime(entry["asked"])),
+                             values=(entry["title"], entry["artist"], ("★ " if entry.get("paid") else "") + entry["user"],
+                                     result(entry)), tags=() if self.api.song(entry["path"]) else ("gone",))
+                self._history_rows[song] = entry
+                count += 1
+        self._history_arrows()
+        table.selection_set([row for row in chosen if table.exists(row)])
+        table.yview_moveto(0 if text != searched else top)
+        self.history_label.configure(text=f"{count} request{'' if count == 1 else 's'}" if count else
+                                     "Nothing found" if text else "No requests yet")
+        self._history_chosen()
+
+    def _history_arrows(self):
+        """Is a day open or closed?"""
+        table = self.history_table
+        if table.winfo_exists():
+            for row in table.get_children():
+                table.item(row, text=("▾" if table.item(row, "open") else "▸") + table.item(row, "text")[1:])
+
+    def _on_history_press(self, event):
+        """The arrow of a day opens and closes it; next to it a click chooses the whole day."""
+        table, row = self.history_table, self.history_table.identify_row(event.y)
+        if event.x > 24 or row not in table.get_children():
+            return None
+        table.item(row, open=not table.item(row, "open"))
+        self._history_arrows()
+        return "break"
+
+    def _history_songs(self):
+        """The songs that are chosen (with a day: all of them), the oldest first, if the player still has them."""
+        chosen = set(self.history_table.selection())
+        paths = [entry["path"] for row, entry in reversed(self._history_rows.items())
+                 if chosen and (row in chosen or row.split("/")[0] in chosen)]
+        return [path for path in dict.fromkeys(paths) if self.api.song(path)]
+
+    def _history_chosen(self):
+        state = "!disabled" if self._history_songs() else "disabled"
+        for button in self.history_buttons:
+            button.state([state])
+
+    def _history_up_next(self):
+        paths = self._history_songs()
+        added = self.api.add_to_up_next(paths)
+        self.history_label.configure(text=f"{added} added to Up next" if added else
+                                     "That's in Up next already" if len(paths) == 1 else "Those are in Up next already")
+
+    def _history_menu(self):
+        """Which playlist? A new one gets the name of today."""
+        button, colors = self.history_buttons[0], self.colors
+        menu = tk.Menu(self.win, tearoff=False, bg=colors["PANEL"], fg=colors["FG"], activebackground=colors["TRACK_BG"],
+                       activeforeground=colors["FG"])
+        names, today = self.api.playlists(), time.localtime()
+        new = f"Requests {today.tm_mday} {time.strftime('%B', today)}"
+        if new not in names:
+            menu.add_command(label=f"New playlist “{new}”", command=lambda: self._to_playlist(new))
+            if names:
+                menu.add_separator()
+        for name in names:
+            menu.add_command(label=name, command=lambda n=name: self._to_playlist(n))
+        menu.tk_popup(button.winfo_rootx(), button.winfo_rooty() + button.winfo_height())
+
+    def _to_playlist(self, name):
+        there = self.api.get_playlist(name) or []
+        new = [p for p in self._history_songs() if p not in there]
+        if new:
+            self.api.save_playlist(name, there + new)
+        self.history_label.configure(text=f"{len(new)} added to “{name}”" if new else f"Already in “{name}”")
+
+    def _clear_history(self):
+        if self.plugin.history.entries and messagebox.askyesno(
+                "Clear history", "Forget all requests in this list? Songs that are still waiting stay in it, and "
+                "nothing happens to the songs themselves.", parent=self.win):
+            self.plugin.history.clear()
 
     # ------------------------------------------------------------ Connection
     def _build_connection(self, page):
