@@ -341,7 +341,11 @@ class SettingsWindow:
         app = self.app
         self._hint(page, "Where everything is in the player's window. It works together with every theme.",
                    indent=False)
-        self._section(page, "LAYOUT")
+        heading = ttk.Frame(page)
+        heading.pack(fill="x")
+        self._section(heading, "LAYOUT")
+        ttk.Button(heading, text="Open folder", style="Tab.TButton", command=app.open_layouts_folder).place(
+            relx=1, rely=1, y=-2, anchor="se")
         self.layout_list = ScrollingSide(page, app._palette["BG"], "TFrame")
         self.layout_cards = tk.Canvas(self.layout_list.page, highlightthickness=0, borderwidth=0, height=CARD_HEIGHT)
         self.layout_cards.pack(fill="x")
@@ -360,7 +364,8 @@ class SettingsWindow:
         self.rename_layout_btn.pack(side="left", padx=6)
         self.delete_layout_btn = ttk.Button(row, text="Delete", command=self._delete_layout)
         self.delete_layout_btn.pack(side="left")
-        ttk.Button(row, text="Open layouts folder", command=app.open_layouts_folder).pack(side="right")
+        ttk.Button(row, text="Export…", command=lambda: app.export_layout(self.win)).pack(side="right")
+        ttk.Button(row, text="Import…", command=self._import_layout).pack(side="right", padx=6)
         self.layout_hint = self._hint(bottom, indent=False)
         self.layout_hint.pack_configure(pady=(8, 0))
 
@@ -429,6 +434,18 @@ class SettingsWindow:
         self.app.delete_layout(self.win)
         self._look_for_layouts()
 
+    def _import_layout(self):
+        self.app.import_layout(self.win)
+        self._look_for_layouts()
+        self.win.update_idletasks()         # (there can be a row more now)
+        top = next((y for _x, y, name in self._layout_places if name == self.app.layout_id), 0)
+        canvas = self.layout_list.canvas
+        above = canvas.canvasy(0)
+        if top < above:
+            self.layout_list.scroll(top - above)
+        elif top + CARD_HEIGHT > above + canvas.winfo_height():
+            self.layout_list.scroll(top + CARD_HEIGHT - above - canvas.winfo_height())
+
     def _layout_at(self, event):
         return next((name for left, top, name in self._layout_places
                      if left <= event.x < left + CARD_WIDTH and top <= event.y < top + CARD_HEIGHT), None)
@@ -462,9 +479,15 @@ class SettingsWindow:
         mine = "file" in layouts.LAYOUTS[current]
         for button in (self.rename_layout_btn, self.delete_layout_btn):
             button.state(["!disabled"] if mine else ["disabled"])
+        off, gone = app.blocks_missing()
         if app.layout_problems:
             file, problem = app.layout_problems[0]
             text = f"{file} can't be used: {problem}."
+        elif off:
+            text = f"This layout also has blocks from {' and '.join(off)}. Turn {'it' if len(off) == 1 else 'them'} " \
+                   "on in Settings › Plugins to see those."
+        elif gone:
+            text = f"This layout also has blocks from a plugin you don't have: {', '.join(gone)}."
         elif mine:
             text = "This is your own layout. Edit layout… changes it."
         else:

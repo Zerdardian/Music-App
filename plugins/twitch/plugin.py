@@ -7,8 +7,9 @@
     pictures.py the profile pictures of viewers who request songs
     logo.py     the Twitch logo, for requested songs in Up next
     search.py   finding the song a viewer means
+    questions.py  questions such as "what song is this?", answered like !song
     block.py    the block with requests in the player's window
-    window.py   the window: Requests, Connection, Commands and Channel points
+    window.py   the window: Requests, Connection, Commands, Questions and Channel points
 """
 
 import queue
@@ -19,6 +20,7 @@ from .account import Account, Offline, TwitchError, WrongAccount
 from .block import RequestsBlock
 from .chat import Chat
 from .points import Points
+from .questions import LONGEST as LONGEST_QUESTION, MOST as MOST_QUESTIONS, STANDARD, Questions, useful
 from .requests import Requests, named
 from .window import TwitchWindow
 
@@ -40,6 +42,7 @@ DEFAULTS = {"client_id": "", "channel": "", "connect": True, "cooldown": 5, "com
             "skip_mods": 1,         # how many mods it takes to skip a song
             "skip_viewers": 1,      # and how many viewers; 0 = viewers can't skip
             "announce": "live",     # tell chat about each new song: "live" (only while streaming), "always" or "off"
+            "questions": {},        # {"on", "own": the user's sentences, "without": the standard ones taken out}
             "rewards": {},          # channel points, see points.py
             "first": False}         # requests go before the user's own songs in Up next
 
@@ -65,6 +68,7 @@ class Twitch:
         self._announced = None                  # the last song chat heard about
         api.on("song_started", self._song_started)
         self._answered = {}                     # (command id, viewer or "") -> when it was last answered
+        self._questions = None                  # what to listen for, see questions.py
         self._events = queue.Queue()
         self.requests = Requests(self)
         self.points = Points(self)
@@ -86,6 +90,40 @@ class Twitch:
     def change_command(self, key, **values):
         self.change(commands={**self.settings["commands"],
                               key: {**(self.settings["commands"].get(key) or {}), **values}})
+
+    def questions(self):
+        """(on, the user's own sentences, the standard ones that are used)."""
+        saved = self.settings["questions"]
+        without = saved.get("without", [])
+        return saved.get("on", True), saved.get("own", []), [text for text in STANDARD if text not in without]
+
+    def change_questions(self, **values):
+        self.change(questions={**self.settings["questions"], **values})
+        self._questions = None
+
+    def add_question(self, text):
+        """Returns what's wrong with it, or ""."""
+        text, own = " ".join(text.split())[:LONGEST_QUESTION], self.questions()[1]
+        if not useful(text):
+            return "Type a question first."
+        if text.startswith("!"):
+            return "That's a command. Those are on the Commands page."
+        if len(own) >= MOST_QUESTIONS:
+            return f"There can be {MOST_QUESTIONS} of your own."
+        self.change_questions(own=[*own, text])
+        return ""
+
+    def remove_questions(self, texts):
+        _on, own, standard = self.questions()
+        self.change_questions(own=[text for text in own if text not in texts],
+                              without=[text for text in STANDARD if text not in standard or text in texts])
+
+    def is_question(self, text):
+        """Does this chat message ask which song is playing?"""
+        if self._questions is None:
+            _on, own, standard = self.questions()
+            self._questions = Questions([*own, *standard])
+        return self._questions.asked(text, {self.settings["channel"].casefold(), self.account.name.casefold()} - {""})
 
     # ------------------------------------------------------------ connecting
     def own_account(self):
@@ -298,7 +336,11 @@ class Twitch:
             if on and typed[0].casefold() == name.casefold():
                 break
         else:
-            return
+            # A question only gets an answer while there's music: it could be about a game, for example.
+            song = self.api.current_song()
+            if song is None or not song["playing"] or not self.questions()[0] or not self.is_question(message["text"]):
+                return
+            key = "song"
         mod = bool(message["roles"] & MODS)
         if key == "skip" and not mod and not self.settings["skip_viewers"]:
             return

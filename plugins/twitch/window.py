@@ -6,8 +6,8 @@ from tkinter import messagebox, ttk
 
 from .points import LONGEST_NAME, MOST_POINTS, REWARDS
 
-PAGES = ("Requests", "Connection", "Commands", "Channel points")
-REQUESTS, CONNECTION, COMMANDS, POINTS = range(4)
+PAGES = ("Requests", "Connection", "Commands", "Questions", "Channel points")
+REQUESTS, CONNECTION, COMMANDS, QUESTIONS, POINTS = range(5)
 CONSOLE_URL = "https://dev.twitch.tv/console/apps/create"
 WIDTH = 620                # of longer texts
 COOLDOWNS = (0, 5, 10, 15, 30, 60)
@@ -65,6 +65,7 @@ class TwitchWindow:
         self._build_requests(self.pages[REQUESTS])
         self._build_connection(self.pages[CONNECTION])
         self._build_commands(self.pages[COMMANDS])
+        self._build_questions(self.pages[QUESTIONS])
         self._build_points(self.pages[POINTS])
         self.refresh()
         self.refresh_recent()
@@ -411,6 +412,88 @@ class TwitchWindow:
                 self.plugin.change_command(key, name=name)
         entry.delete(0, "end")
         entry.insert(0, self.plugin.command(key)[1])
+
+    # ------------------------------------------------------------ Questions
+    def _build_questions(self, page):
+        self.questions_var = tk.BooleanVar(self.win, self.plugin.questions()[0])
+        ttk.Checkbutton(page, text="Answer when somebody asks which song is playing", variable=self.questions_var,
+                        takefocus=0, command=lambda: self.plugin.change_questions(on=self.questions_var.get())
+                        ).pack(anchor="w")
+        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
+                  text="They get the same answer as with !song, but only while a song is playing. Small "
+                       "differences don't matter: “whats” or “what is”, “he” or “you”, “track” or “song”."
+                  ).pack(anchor="w", pady=(6, 0))
+
+        self._heading(page, "TRY A MESSAGE, OR ADD YOUR OWN")
+        row = ttk.Frame(page)
+        row.pack(fill="x")
+        self.add_question_button = ttk.Button(row, text="Add", takefocus=0, command=self._add_question)
+        self.add_question_button.pack(side="right", padx=(8, 0))
+        box, self.question_entry = self._entry(row, 40)
+        box.pack(side="left", fill="x", expand=True)
+        self.question_entry.bind("<KeyRelease>", lambda e: e.keysym != "Return" and self._try_question())
+        self.question_entry.bind("<Return>", lambda e: self._add_question())
+        self.question_label = ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left")
+        self.question_label.pack(anchor="w", pady=(6, 0))
+
+        self._heading(page, "QUESTIONS THAT GET AN ANSWER")
+        bottom = ttk.Frame(page, padding=(0, 12, 0, 0))
+        bottom.pack(side="bottom", fill="x")
+        ttk.Button(bottom, text="Remove", takefocus=0, command=self._remove_questions).pack(side="right")
+        self.standard_button = ttk.Button(bottom, text="Standard ones back", takefocus=0,
+                                          command=self._standard_questions)
+        self.question_list = self._table(page, [("text", "QUESTION", 420, True), ("kind", "", 120, False)], 8,
+                                         "extended")
+        self.question_list.bind("<Delete>", lambda e: self._remove_questions())
+        self._show_questions()
+        self._try_question()
+
+    def _show_questions(self):
+        _on, own, standard = self.plugin.questions()
+        table = self.question_list
+        table.delete(*table.get_children())
+        for text in reversed(own):          # the newest one at the top
+            table.insert("", "end", text=text, values=("Your own",))
+        for text in standard:
+            table.insert("", "end", text=text, values=("Standard",))
+        if self.plugin.settings["questions"].get("without"):
+            self.standard_button.pack(side="left")
+        else:
+            self.standard_button.pack_forget()
+
+    def _try_question(self):
+        text = self.question_entry.get().strip()
+        known = bool(text) and self.plugin.is_question(text)
+        self.add_question_button.state(["disabled" if known or not text else "!disabled"])
+        self.question_label.configure(
+            text="Type what a viewer could ask, to see if it gets an answer." if not text else
+            "✓ This gets an answer already." if known else "This doesn't get an answer yet. Click Add to change that.",
+            foreground=self.colors["ACCENT" if known else "MUTED"])
+
+    def _add_question(self):
+        text = self.question_entry.get()
+        if self.plugin.is_question(text.strip()):
+            return
+        problem = self.plugin.add_question(text)
+        if problem:
+            self.question_label.configure(text=problem, foreground=self.colors["FG"])
+            return
+        self.question_entry.delete(0, "end")
+        self._show_questions()
+        self._try_question()
+        self.question_label.configure(text=f"✓ Added: {' '.join(text.split())}", foreground=self.colors["ACCENT"])
+
+    def _remove_questions(self):
+        chosen = {str(self.question_list.item(row, "text")) for row in self.question_list.selection()}
+        if chosen:
+            self.plugin.remove_questions(chosen)
+            self._show_questions()
+            self._try_question()
+
+    def _standard_questions(self):
+        self.plugin.change_questions(without=[])
+        self._show_questions()
+        self._try_question()
 
     # ------------------------------------------------------------ Channel points
     def _build_points(self, page):

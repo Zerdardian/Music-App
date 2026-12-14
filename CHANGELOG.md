@@ -13,6 +13,9 @@ wasn't kept.
 - The Twitch and YouTube plugins have a block for your own layout: the song requests with a button to
   skip, and the downloads with how far they are. Put them in the player's window with Settings ›
   Layout › Edit layout. - 1.18.0
+- Share your own layout: Export… in Settings › Layout saves it as a file, and Import… adds one from
+  somebody else. If a layout has blocks from a plugin that's off or that you don't have, it says
+  so. - 1.18.0
 - For makers of plugins: `short()` in a block cuts a text off at the width there is. - 1.18.0
 - The song from last time is ready as soon as the window is there, also in a large library: it doesn't
   wait for the other songs anymore. Press next or previous while those are still loading, and it
@@ -160,6 +163,9 @@ wasn't kept.
 **1.1.0** (2026-12-14)
 - A block for your own layout: the requests that are waiting with who asked for them, ✕ to remove one,
   and “Skip this song”. Needs Music Player 1.18.0.
+- Viewers can also just ask which song is playing, such as “what song is this?” or “what is he
+  playing?”. They get the same answer as with !song, while a song is playing. On the new Questions page
+  you can try a message, add your own questions, remove some, or turn it off.
 
 **1.0.3** (2026-12-13)
 - Requested songs have the Twitch logo in Up next. Point at it to see who requested the song, and

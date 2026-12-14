@@ -3943,6 +3943,50 @@ class MusicApp:
         self.find_layouts()
         self._save_state()
 
+    def export_layout(self, parent):
+        """Save the chosen layout as a file, to give to someone else."""
+        layout = layouts.LAYOUTS[self.layout_id]
+        path = filedialog.asksaveasfilename(title="Export layout", parent=parent, defaultextension=".json",
+                                            initialfile=mythemes.safe_name(layout["name"]) + ".json",
+                                            filetypes=[("Layouts", "*.json")])
+        if path and not layouts.save(layout, path):
+            messagebox.showerror("Export layout", "The file couldn't be saved there.", parent=parent)
+
+    def import_layout(self, parent):
+        """Add a layout from a file, and use it."""
+        path = filedialog.askopenfilename(title="Import layout", parent=parent, filetypes=[("Layouts", "*.json")])
+        if not path:
+            return
+        try:
+            layout = layouts.read_shared(path)
+        except ValueError as exc:
+            messagebox.showerror("Import layout", f"{os.path.basename(path)} can't be used: {exc}.", parent=parent)
+            return
+        self.find_layouts()
+        same = next((layout_id for layout_id, other in layouts.LAYOUTS.items()
+                     if layouts.without_file(other) == layout), None)
+        if same:                        # it's there already
+            self.set_layout(same)
+            return
+        names = {other["name"].casefold() for other in layouts.LAYOUTS.values()}
+        name, number = layout["name"], 2
+        while layout["name"].casefold() in names:
+            layout["name"], number = f"{name[:36]} {number}", number + 1
+        layout["file"] = mythemes.new_file(self.layouts_dir, layout["name"])
+        if layouts.save(layout):
+            self.layout_saved(layout["file"])
+        else:
+            messagebox.showerror("Import layout", "The layout couldn't be saved.", parent=parent)
+
+    def blocks_missing(self):
+        """The plugins of blocks in the chosen layout that aren't shown: (names of those that are off, ids of
+        those that aren't there)."""
+        there, plugins = self.plugins.blocks(), self.plugins.plugins
+        missing = dict.fromkeys(block["block"].split("/")[0] for block in layouts.LAYOUTS[self.layout_id]["blocks"]
+                                if block["block"] not in there)
+        return ([plugins[pid].name for pid in missing if pid in plugins and not plugins[pid].running],
+                [pid for pid in missing if pid not in plugins])
+
     def open_layouts_folder(self):
         os.makedirs(self.layouts_dir, exist_ok=True)
         os.startfile(self.layouts_dir)

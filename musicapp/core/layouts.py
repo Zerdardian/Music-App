@@ -12,6 +12,7 @@ from .jsonfile import write_json
 
 SIDEBAR_WIDTH = (170, 360)      # least and most
 COVER_SIZE = (40, 320)
+LARGEST_FILE = 100_000          # bytes; a layout has about 500
 BLOCK_SIZE = (60, 400)         # the height of a block from a plugin
 SIDE_WIDTH = (160, 420)        # of the column next to the songs
 LARGE = 100                     # under the sidebar: a cover larger than this is above the title, not next to it
@@ -91,8 +92,41 @@ def clean(content):
     hidden = content.get("hidden")
     layout["hidden"] = [part for part in HIDEABLE if part in hidden] if isinstance(hidden, list) else []
     name = content.get("name")
-    layout["name"] = " ".join(name.split())[:40] if isinstance(name, str) else ""
+    layout["name"] = " ".join(name.encode("utf-8", "ignore").decode().split())[:40] if isinstance(name, str) else ""
     return layout
+
+
+def _read(path):
+    """What's in a file with a layout. ValueError (with what's wrong) if that's nothing useful."""
+    try:
+        if os.path.getsize(path) > LARGEST_FILE:
+            raise ValueError("it isn't a layout")
+        with open(path, encoding="utf-8-sig") as f:
+            text = f.read()
+    except (OSError, UnicodeError):
+        raise ValueError("it can't be read") from None
+    try:
+        content = json.loads(text)
+    except (ValueError, RecursionError):
+        raise ValueError("it can't be read") from None
+    if not isinstance(content, dict):
+        raise ValueError("it isn't a layout")
+    return content
+
+
+def read_shared(path):
+    """A layout from a file someone chose, such as one from somebody else. ValueError if it isn't one."""
+    content = _read(path)
+    if not all(content.get(key) in places for key, places in PLACES.items()):
+        raise ValueError("it isn't a layout")       # (a theme is also a .json file, for example)
+    layout = clean(content)
+    layout["name"] = layout["name"] or " ".join(os.path.splitext(os.path.basename(path))[0].split())[:40]
+    return layout
+
+
+def without_file(layout):
+    """What goes in a file: everything but where that file is."""
+    return {key: value for key, value in layout.items() if key != "file"}
 
 
 def load(folder):
@@ -105,15 +139,10 @@ def load(folder):
     for file in files:
         path = os.path.join(folder, file)
         try:
-            with open(path, encoding="utf-8-sig") as f:
-                content = json.load(f)
-        except (OSError, ValueError):
-            problems.append((file, "it can't be read"))
+            layout = clean(_read(path))
+        except ValueError as exc:
+            problems.append((file, str(exc)))
             continue
-        if not isinstance(content, dict):
-            problems.append((file, "it isn't a layout"))
-            continue
-        layout = clean(content)
         layout["name"] = layout["name"] or file[:-5]
         found[PREFIX + file[:-5]] = {**layout, "file": path}
     for name in [n for n in LAYOUTS if n.startswith(PREFIX) and n not in found]:
@@ -122,9 +151,9 @@ def load(folder):
     return problems
 
 
-def save(layout):
-    """Write a layout to its file. Returns False if that doesn't work."""
+def save(layout, path=None):
+    """Write a layout to its file (or to another one). Returns False if that doesn't work."""
     try:
-        return write_json(layout["file"], {k: v for k, v in layout.items() if k != "file"}) is not False
+        return write_json(path or layout["file"], without_file(layout)) is not False
     except OSError:
         return False
