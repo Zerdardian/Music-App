@@ -541,7 +541,8 @@ class MusicApp:
         self._broken = set()        # songs that couldn't be played, since the last one that could
         self._played_last = None    # the song that played before those
         self._skip_with = None      # next or previous, if the song being loaded may be skipped
-        self._shuffle_pick = None   # in shuffle: the song chosen to come next
+        self._plan = []             # in shuffle: the songs chosen to come next
+        self._plan_for = None       # from which list, and how many songs that had
         self._level_urgent = set()  # songs about to play, being measured
         self._level_pending = set()  # background measurements in progress
         self._level_todo = None     # iterator over songs still to measure (False: all done)
@@ -1048,6 +1049,7 @@ class MusicApp:
             mode = self.repeat.get()
             repeat.tell(f"Repeat: {mode}", mode != "off", REPEAT_ONE if mode == "one" else REPEAT)
         self.shuffle.trace_add("write", tell)
+        self.shuffle.trace_add("write", lambda *args: self._plan.clear())
         self.repeat.trace_add("write", tell)
         tell()
 
@@ -1710,17 +1712,17 @@ class MusicApp:
 
     def coming_up(self, count):
         """What plays after Up next, without changing anything: (at most this many songs, how), with how "one"
-        (this song repeats), "shuffle" (then only the next song is known, and only if Up next is empty), "wait"
-        (the list isn't there yet) or ""."""
+        (this song repeats), "shuffle", "wait" (the list isn't there yet) or ""."""
         if self._wait_for_list() or self.scanning and not self.library:
             return [], "wait"
         if self.repeat.get() == "one" and self.player.current:
             return [], "one"
         songs = self._queue()
         if self.shuffle.get() and len(songs) > 1:
-            waiting = any(p in self.meta for p in self.up_next)
-            pick = None if waiting or not self.player.current else self._upcoming()
-            return [pick] if pick else [], "shuffle"
+            # (while the library is still loading, they'd all be from its start)
+            loading = self.scanning and len(self.library) < len(self._startup_known or ())
+            waiting = set(self.up_next)     # (those are played first, and then aren't chosen anymore)
+            return [p for p in self._shuffled(1 if loading else count) if p not in waiting], "shuffle"
         start = self._current_pos(songs) + 1
         found = []
         for i in range(start, start + len(songs) if self.repeat.get() != "off" else len(songs)):
@@ -3101,11 +3103,7 @@ class MusicApp:
             self.stop()
             return True
         if self.shuffle.get() and len(queue_list) > 1:
-            pick = self._shuffle_pick   # chosen earlier (to get it ready), if still fine
-            if pick is None or pick == self.player.current or pick not in queue_list or pick in self._broken:
-                fine = [p for p in queue_list if p not in self._broken]
-                pick = random.choice([p for p in fine if p not in (self.player.current, self._played_last)] or fine)
-            return self.play_path(pick, self.queue_src, skip_with=self._next_auto)
+            return self.play_path(self._shuffled(1)[0], self.queue_src, skip_with=self._next_auto)
         nxt = self._current_pos(queue_list) + 1
         while nxt < len(queue_list) and queue_list[nxt] in self._broken:
             nxt += 1
@@ -3118,6 +3116,30 @@ class MusicApp:
 
     def _next_auto(self):
         self.next(auto=True)
+
+    def _shuffled(self, count):
+        """The songs that come next in shuffle: at least one, at most this many, and never more than half of the
+        list (or a short one would always play in the same order). They stay the same until they're played."""
+        songs, current = self._queue(), self.player.current
+        about = (self.queue_src, len(songs))
+        if about != self._plan_for:         # another list, or songs came or went
+            there = set(songs)
+            self._plan, self._plan_for = [p for p in self._plan if p in there], about
+        plan = self._plan = [p for p in self._plan if p != current and p in self.meta and p not in self._broken]
+        while len(plan) < min(count, max(1, len(songs) // 2)):
+            avoid = {current, self._played_last, *plan}
+            for _ in range(30):             # (usually the first one is fine: much faster than making a list)
+                pick = random.choice(songs)
+                if pick not in avoid and pick not in self._broken:
+                    break
+            else:
+                fine = [p for p in songs if p not in self._broken and p not in plan]
+                fine = [p for p in fine if p not in avoid] or [p for p in fine if p != current] or fine
+                if not fine:
+                    break
+                pick = random.choice(fine)
+            plan.append(pick)
+        return plan[:count] or songs[:1]
 
     def _upcoming(self):
         """The song that will play after this one (None: the music will stop),
@@ -3134,10 +3156,7 @@ class MusicApp:
         if not queue_list:
             return None
         if self.shuffle.get() and len(queue_list) > 1:
-            pick = self._shuffle_pick
-            if pick is None or pick == current or pick not in queue_list:
-                pick = self._shuffle_pick = random.choice([p for p in queue_list if p != current])
-            return pick
+            return self._shuffled(1)[0]
         nxt = self._current_pos(queue_list) + 1
         if nxt >= len(queue_list):
             if self.repeat.get() == "off":
@@ -3158,7 +3177,8 @@ class MusicApp:
                                                "artist": m.get("artist", ""), "album": m.get("album", ""),
                                                "length": m.get("length", 0), "playing": True})
         self._tail = self._tail_asked = None
-        self._shuffle_pick = None
+        if path in self._plan:
+            self._plan.remove(path)
         if self.levelling.get():
             for p in {path, self._upcoming()}:
                 self._measure_soon(p)

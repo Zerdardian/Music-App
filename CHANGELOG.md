@@ -16,6 +16,8 @@ wasn't kept.
 - A block with Up next: what's waiting, who asked for it on Twitch, and what comes after it. Click a
   cover to play that song, ✕ to take it out, or drag a song to change the order. You can also drop
   songs on it. Beside the songs it's a list, below them a row of covers. - 1.18.0
+- Shuffle chooses its songs further ahead, so Up next can show up to 50 of them. The same song
+  doesn't come back as soon anymore either. - 1.18.0
 - Two new layouts with that block: Up next beside and Up next below. - 1.18.0
 - Share your own layout: Export… in Settings › Layout saves it as a file, and Import… adds one from
   somebody else. If a layout has blocks from a plugin that's off or that you don't have, it says

@@ -17,7 +17,7 @@ COVER = 34                  # in the list
 LEAST_COVER, MOST_COVER = 44, 220       # in the row of covers
 COLUMN = 230                # pixels for a song in a low list below the songs: there are more next to each other
 GAP = 12                    # between covers in a row
-COMING = 12                 # songs of the list that's playing, at most
+COMING = 50                 # songs of the list that's playing, at most
 KEPT = 120                  # covers in memory
 DRAG = 6                    # pixels the mouse has to move
 LOGO = 12
@@ -101,6 +101,8 @@ class NextBlock:
         self.row_of_covers = self.block.place == "below" and cover >= LEAST_COVER
         places, heading, size = self._arrange(songs, coming, width, height, lines, cover)
         end = max((box[2 if self.row_of_covers else 3] for _path, _queued, box in places), default=0)
+        if heading is not None and not self.row_of_covers:
+            end = max(end, heading + self._heading_height(songs))
         self._most = max(0, end - (width if self.row_of_covers else height))
         self._step = 60 if self.row_of_covers or self.block.place != "below" else size[0]
         self.offset = min(self.offset, self._most)
@@ -130,15 +132,11 @@ class NextBlock:
             if songs:
                 x += 1 + GAP
             for path in coming:
-                if songs and x + cover > width:         # (only what fits: scrolling is for Up next)
-                    break
                 places.append((path, False, (x, 0, x + cover, height)))
                 x += cover + GAP
-            if not songs:                               # (and here too, but one is always there)
-                places = [place for place in places if place[2][2] <= width] or places[:1]
             return places, line if len(places) > len(songs) else None, cover
 
-        row = max(COVER, sum(lines)) + 10
+        row = max(COVER, sum(lines)) + 6
         low = height < row
         if low:
             row = height
@@ -151,18 +149,16 @@ class NextBlock:
             x, y = i % columns * wide, i // columns * row
             places.append((path, True, (x, y, x + wide - gap, y + row)))
         top = -(-len(songs) // columns) * row
-        head = lines[1] + (20 if songs else 8)
         heading = None
-        if not low and top + head <= height:
-            heading, top = top, top + head
-        elif songs:
-            return places, None, (row, low)
+        if not low and columns == 1:
+            heading, top = top, top + self._heading_height(songs)
         for i, path in enumerate(coming):
             x, y = i % columns * wide, top + i // columns * row
-            if y + row > height:
-                break
             places.append((path, False, (x, y, x + wide - gap, y + row)))
         return places, heading, (row, low)
+
+    def _heading_height(self, songs):
+        return self._lines[1] + (20 if songs else 8)
 
     # ------------------------------------------------------------ drawing
     def _text(self, x, y, text, width, color, font=LIST):
@@ -244,6 +240,7 @@ class NextBlock:
             if not self.cells:
                 self._text(0, 0, nothing, width, colors["MUTED"])
             return
+        at -= self.offset
         y = at + 2
         if songs:
             canvas.create_rectangle(0, at + 6, width, at + 7, fill=colors["TRACK_BG"], width=0)
@@ -440,8 +437,8 @@ class NextBlock:
         return self.offset != before
 
     def _wheel(self, event):
-        if self.block.place == "sidebar" and not self._most:
-            self.app.side_scroll.wheel(event)
-        elif self._scroll(-event.delta / 120 * self._step):
+        if self._scroll(-event.delta / 120 * self._step):
             self.draw()
+        elif self.block.place == "sidebar":     # at its end: then the sidebar itself
+            self.app.side_scroll.wheel(event)
         return "break"
