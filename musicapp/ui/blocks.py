@@ -5,6 +5,7 @@ import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import ttk
 
+from ..core.layouts import USUAL_SHARE, share_heights
 from .fonts import LIST_BOLD, SIDE_HEAD, SMALL, short
 from .nextblock import NextBlock
 
@@ -90,12 +91,14 @@ class BlockHost:
                                                    "place": "side", "height": 182})}
         self.shown = {}             # "plugin/block" -> (Block, its spec)
         self.places = {}            # place -> the frame with its blocks
+        self._column = []           # [("plugin/block", its share)] of those next to the songs
         self._busy = False
 
     def build(self, main, sidebar_page, scrolling):
         self.places = {"sidebar": ttk.Frame(sidebar_page, style="Side.TFrame"), "below": ttk.Frame(main),
                        "side": ttk.Frame(main)}
         self.places["side"].pack_propagate(False)
+        self.places["side"].bind("<Configure>", lambda e: self._share_column())
         # The sidebar also scrolls with the mouse on a block in it, except on what scrolls by itself.
         for event, scroll in (("<MouseWheel>", scrolling.wheel), ("<TouchpadScroll>", scrolling.touchpad)):
             def on_root(event, scroll=scroll):
@@ -155,18 +158,28 @@ class BlockHost:
         if block.open:
             self.app._no_button_focus(block._holder)
 
+    def _share_column(self):
+        """Each block next to the songs gets its part of the height."""
+        column = [(key, share) for key, share in self._column if key in self.shown]
+        height = self.places["side"].winfo_height() - GAP * (len(column) - 1)
+        if not column or height < len(column):      # (it isn't in the window yet)
+            return
+        y = 0
+        for (key, _share), high in zip(column, share_heights(height, [share for _key, share in column])):
+            self.widget(key).place(x=0, y=y, relwidth=1, height=high)
+            y += high + GAP
+
     def _arrange(self, layout, wanted, head):
         used = {place: [b for b, _info, _spec in wanted if b["place"] == place] for place in self.places}
         for place, blocks in used.items():
             for block in blocks:
                 holder = self.widget(block["block"])
-                holder.pack_forget()
-                if place == "side":         # they share the height
-                    holder.configure(height=1)
-                    holder.pack(fill="both", expand=True, pady=(0 if block is blocks[0] else GAP, 0))
-                else:
+                if place != "side":
+                    holder.pack_forget()
                     holder.configure(height=block["size"])
                     holder.pack(fill="x", pady=(13, 0) if place == "sidebar" else (0, GAP))
+        self._column = [(block["block"], block.get("share", USUAL_SHARE)) for block in used["side"]]
+        self._share_column()
         for place in self.places.values():
             place.pack_forget()
         if used["sidebar"]:

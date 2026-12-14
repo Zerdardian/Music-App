@@ -14,6 +14,7 @@ SIDEBAR_WIDTH = (170, 360)      # least and most
 COVER_SIZE = (40, 320)
 LARGEST_FILE = 100_000          # bytes; a layout has about 500
 BLOCK_SIZE = (60, 400)         # the height of a block from a plugin
+SHARE, USUAL_SHARE = (10, 12000), 1000     # of the column's height, compared to the other blocks in it
 SIDE_WIDTH = (160, 420)        # of the column next to the songs
 LARGE = 100                     # under the sidebar: a cover larger than this is above the title, not next to it
 
@@ -25,7 +26,8 @@ STANDARD = {"name": "Standard", "sidebar": "left", "sidebar_width": 210, "player
 PLACES = {"sidebar": ("left", "right"), "player": ("bottom", "top", "side"), "cover": ("left", "right"),
           "controls": ("left", "center", "right")}
 # blocks: from plugins, [{"block": "plugin/block", "place": …, "size": its height}], from top to bottom. In
-# the column next to the songs ("side", on the other side than the sidebar) they share the height.
+# the column next to the songs ("side", on the other side than the sidebar) they share the height: evenly,
+# or as their "share" says.
 BLOCK_PLACES = ("sidebar", "below", "side")
 MOST_BLOCKS = 12
 BLOCK = re.compile(r"[a-z0-9][a-z0-9_-]{0,40}/[a-z0-9][a-z0-9_-]{0,40}")
@@ -67,6 +69,26 @@ def large_cover(layout):
     return layout["player"] == "side" and cover_size(layout) > LARGE
 
 
+def share_heights(height, shares):
+    """How high the blocks in the column are, in pixels: each as its share says, but never very low."""
+    least, heights = min(BLOCK_SIZE[0], height // len(shares)), {}
+    left = dict(enumerate(shares))
+    while left:
+        room, total = height - sum(heights.values()), sum(left.values())
+        low = [i for i, share in left.items() if room * share / total < least]
+        if not low:                 # (rounded so that together they're exactly as high as the column)
+            upto = done = 0
+            for i, share in left.items():
+                upto += share
+                heights[i] = round(room * upto / total) - done
+                done += heights[i]
+            break
+        for i in low:
+            heights[i] = least
+            del left[i]
+    return [heights[i] for i in range(len(shares))]
+
+
 def _size(value, limits, usual):
     if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value:
         return int(max(limits[0], min(limits[1], value)))
@@ -80,6 +102,9 @@ def _clean_blocks(blocks):
         if isinstance(name, str) and BLOCK.fullmatch(name) and name not in found and len(found) < MOST_BLOCKS \
                 and block.get("place") in BLOCK_PLACES:
             found[name] = {"block": name, "place": block["place"], "size": _size(block.get("size"), BLOCK_SIZE, 120)}
+            share = _size(block.get("share"), SHARE, USUAL_SHARE)
+            if share != USUAL_SHARE:
+                found[name]["share"] = share
     return list(found.values())
 
 

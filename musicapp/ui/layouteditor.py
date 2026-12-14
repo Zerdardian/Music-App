@@ -6,6 +6,7 @@ from tkinter import messagebox, ttk
 
 from ..core import layouts
 from ..core.mythemes import new_file
+from .blocks import GAP
 from .layout import IconButton
 
 TAG = "EditLayout"              # goes before every widget's own events, and stops those
@@ -50,7 +51,7 @@ class LayoutEditor:
         text = ttk.Frame(bar, style="Side.TFrame")
         text.pack(side="left", fill="x", expand=True)
         ttk.Label(text, text="Edit layout", background=pal["PANEL"], font=("Segoe UI Semibold", 11)).pack(anchor="w")
-        ttk.Label(text, text="Drag a block to another place, drag the thick green edges and corners to change sizes, "
+        ttk.Label(text, text="Drag a block to another place, drag the thick coloured edges and corners to change sizes, "
                   "or hide something with ✕.", style="Status.TLabel", wraplength=330,
                   justify="left").pack(anchor="w")
         self.chips = tk.Text(bar, width=1, height=1, wrap="word", bg=pal["PANEL"], bd=0, highlightthickness=0,
@@ -62,7 +63,8 @@ class LayoutEditor:
             self.crosses[part] = self.make_cross(lambda p=part: self.hide(p))
         self.grips = {"sidebar_width": tk.Frame(root, bg=pal["ACCENT"], cursor="sb_h_double_arrow"),
                       "cover_size": tk.Frame(root, bg=pal["ACCENT"], cursor="sizing"),
-                      "side_width": tk.Frame(root, bg=pal["ACCENT"], cursor="sb_h_double_arrow")}
+                      "side_width": tk.Frame(root, bg=pal["ACCENT"], cursor="sb_h_double_arrow"),
+                      "player": tk.Frame(root, bg=pal["ACCENT"], cursor="sb_v_double_arrow")}
         for key, grip in self.grips.items():
             self.make_grip(grip, key)
         self.spots = {place: tk.Label(root, text=text, font=("Segoe UI", 10), wraplength=150, bg=pal["BG"],
@@ -233,8 +235,11 @@ class LayoutEditor:
         self._put_lines(marks.lines, box)
         self._put(marks.cross, box[2], box[1], anchor="ne")
         place = next((b["place"] for b in self.layout["blocks"] if b["block"] == key), None)
-        if place in ("below", "sidebar"):       # (at the side they share the height)
-            self._put(marks.grip, (box[0] + box[2]) // 2 - 30, box[1] if place == "below" else box[3] - 5, 60, 5)
+        middle = (box[0] + box[2]) // 2 - 30
+        if place in ("below", "sidebar"):
+            self._put(marks.grip, middle, box[1] if place == "below" else box[3] - 5, 60, 5)
+        elif self._next_in_column(key):         # they share the height: between this one and the next
+            self._put(marks.grip, middle, box[3], 60, GAP)
         else:
             marks.grip.place_forget()
 
@@ -275,6 +280,17 @@ class LayoutEditor:
             x = cover[2] - 12 if self.layout["cover"] == "left" else cover[0]
             put(self.grips["cover_size"], x, cover[3] - 12, 12, 12)
 
+        player = boxes["player"]
+        if player is None or cover is None:     # (its height depends on the cover)
+            self.grips["player"].place_forget()
+        else:
+            put(self.grips["player"], (player[0] + player[2]) // 2 - 30,
+                player[3] - 5 if self._hangs() else player[1], 60, 5)
+
+    def _hangs(self):
+        """Is the player at the top, so that its lower edge is the one that moves?"""
+        return self.layout["player"] == "top" or self.layout["player"] == "side" and self.arranger.hidden("sidebar")
+
     def _usual_cover(self):
         """A size that suits where the player is now."""
         kind = "long" if self.layout["player"] == "side" else "cover" if self.layout["beside"] else layouts.DEFAULT
@@ -302,7 +318,7 @@ class LayoutEditor:
         rest = [b for b in self.layout["blocks"] if b["block"] != key]
         there = [b for b in rest if b["place"] == place and b["block"] in self.blocks.shown]
         at = len(rest) if index is None or index >= len(there) else rest.index(there[index])
-        rest.insert(at, {"block": key, "place": place, "size": old["size"] if old else size})
+        rest.insert(at, {**(old or {"block": key, "size": size}), "place": place})
         if rest != self.layout["blocks"]:
             self.layout["blocks"] = rest
             self.show()
@@ -371,7 +387,12 @@ class LayoutEditor:
 
     # ------------------------------------------------------------ sizes
     def _grab(self, key, event):
-        if isinstance(key, tuple):
+        if isinstance(key, tuple) and self._next_in_column(key[1]):
+            key = "share", key[1], self._next_in_column(key[1])
+            value = {k: self.blocks.widget(k).winfo_height() for k in self._column()}
+        elif key == "player":
+            value = self._player_row()
+        elif isinstance(key, tuple):
             value = next(b["size"] for b in self.layout["blocks"] if b["block"] == key[1])
         else:
             value = layouts.cover_size(self.layout) if key == "cover_size" else self.layout[key]
@@ -382,6 +403,12 @@ class LayoutEditor:
             return
         key, start, x, y = self._pressed
         more = event.x_root - x
+        if key[0] == "share":
+            self._resize_pair(key[1:], start, event.y_root - y)
+            return
+        if key == "player":
+            self._resize_player(start, event.y_root - y)
+            return
         if isinstance(key, tuple):              # the height of a block from a plugin
             self._resize_block(key[1], start, event.y_root - y)
             return
@@ -397,6 +424,53 @@ class LayoutEditor:
         value = max(limits[0], min(limits[1], start + change))
         if value != self.layout[key]:
             self.layout[key] = value
+            self.arranger.use(self.layout)
+
+    def _player_row(self):
+        """The height of the part of the player that depends on the cover."""
+        parts, size = self.arranger.parts, layouts.cover_size(self.layout)
+        text = parts["text"].winfo_reqheight()
+        if self.layout["beside"] and self.layout["player"] != "side":
+            return max(size, parts["player"].winfo_height() - 20)
+        return size + 8 + text if layouts.large_cover(self.layout) else max(size, text)
+
+    def _resize_player(self, start, down):
+        """The cover becomes as large as fits in this height."""
+        high = start + (down if self._hangs() else -down)
+        if self.layout["player"] == "side" and high > layouts.LARGE:
+            # (a larger one is above the title, so that needs more: halfway to that height it goes there)
+            more = 8 + self.arranger.parts["text"].winfo_reqheight()
+            high = max(layouts.LARGE + (high - layouts.LARGE > more / 2), high - more)
+        least, most = layouts.cover_limits(self.layout)
+        size = max(least, min(most, high))
+        if size != self.layout["cover_size"]:
+            self.layout["cover_size"] = size
+            self.arranger.use(self.layout)
+
+    def _column(self):
+        """The blocks next to the songs, from top to bottom."""
+        return [b["block"] for b in self.layout["blocks"] if b["place"] == "side" and b["block"] in self.blocks.shown]
+
+    def _next_in_column(self, key):
+        """The block below this one, if it's next to the songs."""
+        column = self._column()
+        at = column.index(key) + 1 if key in column else len(column)
+        return column[at] if at < len(column) else None
+
+    def _resize_pair(self, pair, start, down):
+        """The edge between two blocks next to the songs: what one gets, the other loses."""
+        blocks = {b["block"]: dict(b) for b in self.layout["blocks"]}
+        (upper, lower), least = pair, layouts.BLOCK_SIZE[0]
+        both = start[upper] + start[lower]
+        if both < 2 * least or list(start) != self._column():
+            return
+        high = max(least, min(both - least, start[upper] + down))
+        # (all of them get their share again: one that was kept from being too low took some of the others)
+        total = sum(blocks[key].get("share", layouts.USUAL_SHARE) for key in start) / sum(start.values())
+        for key, height in {**start, upper: high, lower: both - high}.items():
+            blocks[key]["share"] = max(layouts.SHARE[0], min(layouts.SHARE[1], round(total * height)))
+        if list(blocks.values()) != self.layout["blocks"]:
+            self.layout["blocks"] = list(blocks.values())
             self.arranger.use(self.layout)
 
     def _resize_block(self, key, start, down):

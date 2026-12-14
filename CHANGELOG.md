@@ -19,6 +19,8 @@ wasn't kept.
 - Shuffle chooses its songs further ahead, so Up next can show up to 50 of them. The same song
   doesn't come back as soon anymore either. - 1.18.0
 - Two new layouts with that block: Up next beside and Up next below. - 1.18.0
+- Edit layout: blocks next to the songs can have their own height, by dragging the edge between them,
+  and the player can be made higher or lower by dragging its edge. - 1.18.0
 - Share your own layout: Export… in Settings › Layout saves it as a file, and Import… adds one from
   somebody else. If a layout has blocks from a plugin that's off or that you don't have, it says
   so. - 1.18.0
