@@ -9,6 +9,14 @@ wasn't kept.
 
 ## Music Player
 
+### 1.17.2 (2026-12-14)
+- Settings › Plugins has two tabs: the plugins that come with the player, and the ones you downloaded.
+  The player looks at the files of a plugin, so a changed copy of one of its own is with the
+  downloaded ones. A red dot on a tab means that a plugin stopped, or that its files have
+  changed. - 1.17.2
+- Every plugin of the player is explained in one short line, and “Look for new plugins” says what it
+  found. - 1.17.2
+
 ### 1.17.1 (2026-12-13)
 - Sort the albums by artist, from A to Z or by release date, and the artists by name or by how many
   albums you have of them. Click the same button again for the other way around. - 1.17.1

@@ -2,7 +2,7 @@
   "id": "obs",
   "name": "OBS overlay",
   "version": "1.0.0",
-  "description": "Shows the song that's playing on your stream, and who requested it on Twitch: a browser source for OBS.",
+  "description": "Shows the song on your stream, and who requested it.",
   "author": "Music Player",
   "min_app_version": "1.2.11"
 }

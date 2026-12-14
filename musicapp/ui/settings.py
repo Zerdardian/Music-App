@@ -11,6 +11,8 @@ import tkinter as tk
 from importlib import metadata
 from tkinter import filedialog, messagebox, ttk
 
+from PIL import Image, ImageDraw, ImageTk
+
 from .. import __version__
 from ..core import layouts
 from ..core.themes import ACCENTS, THEMES, palette
@@ -51,6 +53,7 @@ SHORTCUTS = (
     ("Ctrl+M", "Mini player, and back"), ("Delete", "Remove the selected songs"), ("Esc", "Close this window"),
 )
 TEXT_WIDTH = 500   # where long explanations wrap
+WARNING = "#e5484d"
 CARD_WIDTH, CARD_HEIGHT, CARD_GAP = 132, 96, 12         # a theme in the Appearance page
 
 
@@ -643,82 +646,152 @@ class SettingsWindow:
 
     # ------------------------------------------------------------ plugins
     def _build_plugins(self, page, panel, fg, track_bg):
-        self._hint(page, "Plugins add extra features. Put a plugin's folder in the plugins folder, "
-                         "then turn it on here. Only turn on plugins you trust: they can do anything "
-                         "you can do on this PC.", indent=False)
-        buttons = ttk.Frame(page)
-        buttons.pack(anchor="w", pady=(10, 0))
-        ttk.Button(buttons, text="Open plugins folder", command=self.app.open_plugins_folder).pack(side="left")
-        ttk.Button(buttons, text="Look for new plugins", command=self._rescan_plugins).pack(side="left", padx=8)
+        """Two tabs: the plugins that come with the player, and the ones the user put there."""
         paused = self.app.plugins.paused
-        ttk.Button(buttons, text="Restart with plugins" if paused else "Restart without plugins",
-                   command=lambda: self.app.restart(without_plugins=not paused)).pack(side="left")
+        foot = ttk.Frame(page)
+        foot.pack(side="bottom", fill="x")
+        tk.Frame(foot, bg=track_bg, height=1).pack(fill="x", pady=(8, 10))
+        ttk.Button(foot, text="Restart with plugins" if paused else "Restart without plugins",
+                   command=lambda: self.app.restart(without_plugins=not paused)).pack(side="right", padx=(12, 0))
         hint = "The player was started without plugins. Untick, hide or remove the one that causes trouble: the " \
-               "plugins that are ticked run again the next time." if paused else \
+               "ones that are ticked run again the next time." if paused else \
                "Does a plugin break the player? Close it and hold Shift while it starts: then no plugin runs that time."
-        self._hint(page, hint, indent=False).pack_configure(pady=(8, 0))
-        self._section(page, "INSTALLED")
+        self._hint(foot, hint, indent=False).configure(wraplength=TEXT_WIDTH - 150)
+
+        tabs = ttk.Frame(page)
+        tabs.pack(fill="x")
+        tk.Frame(page, bg=track_bg, height=1).pack(fill="x", pady=(0, 12))
+        self._dot = self._dot_image()
+        self.plugin_tabs = {}               # comes with the player? -> (button, the line under it)
+        for standard in (True, False):
+            tab = ttk.Frame(tabs)
+            tab.pack(side="left")
+            button = ttk.Button(tab, command=lambda s=standard: self._show_plugins(s))
+            button.pack()
+            line = tk.Frame(tab, height=2)
+            line.pack(fill="x")
+            self.plugin_tabs[standard] = (button, line)
+
+        top = self.downloaded_top = ttk.Frame(page)     # only above the downloaded ones
+        self._hint(top, "Made by others and not checked. Only turn on plugins you trust: they can do anything "
+                        "you can do on this PC.", indent=False)
+        buttons = ttk.Frame(top)
+        buttons.pack(anchor="w", pady=(10, 16))
+        ttk.Button(buttons, text="Look for new plugins", command=self._rescan_plugins).pack(side="left")
+        ttk.Button(buttons, text="Open plugins folder", command=self.app.open_plugins_folder).pack(side="left", padx=8)
+        self.found_label = ttk.Label(buttons, style="Muted.TLabel")
+        self.found_label.pack(side="left")
+
         self.plugin_list = ScrollingSide(page, self.app._palette["BG"], "TFrame")
         self.plugin_list.pack(fill="both", expand=True)
         self.plugin_rows = self.plugin_list.page
         self._plugin_vars = {}
         self._hidden_shown = False          # are the hidden plugins in the list too?
+        # The first tab, unless only the other one has something to tell.
+        self._show_plugins(self._needs_look(True) or not self._needs_look(False))
+
+    @staticmethod
+    def _dot_image():
+        big = Image.new("RGBA", (48, 32))
+        ImageDraw.Draw(big).ellipse((16, 0, 47, 31), fill=WARNING)      # (the left side is the space before it)
+        return ImageTk.PhotoImage(big.resize((12, 8), Image.LANCZOS))
+
+    def _plugins_in(self, standard):
+        return [info for info in self.app.plugins.plugins.values() if info.standard == standard]
+
+    def _needs_look(self, standard):
+        """Is there a plugin in that tab that stopped, or that has other files now? (Not if it only
+        can't be turned on: it may be one that isn't used.)"""
+        return any(not info.running and (info.error or info.changed) and info.id not in self.app.plugins.hidden
+                   for info in self._plugins_in(standard))
+
+    def _show_plugins(self, standard):
+        self._standard_shown = standard
+        if standard:
+            self.downloaded_top.pack_forget()
+        else:
+            self.found_label.configure(text="")
+            self.downloaded_top.pack(fill="x", before=self.plugin_list)
         self._fill_plugins()
+        self.plugin_list.canvas.yview_moveto(0)
 
     def _rescan_plugins(self):
-        self.app.plugins.discover()
+        before = set(self.app.plugins.plugins)
+        new = [short(info.name, 24) for info in self.app.plugins.discover() if info.id not in before]
+        self.found_label.configure(text="Nothing new found" if not new else
+                                   f"New: {new[0]}" + (f" and {len(new) - 1} more" if len(new) > 1 else ""))
         self._fill_plugins()
 
+    def _draw_plugin_tabs(self):
+        pal = self.app._palette
+        for standard, (button, line) in self.plugin_tabs.items():
+            on = standard == self._standard_shown
+            button.configure(text=f"{'Comes with the player' if standard else 'Downloaded'}  ({len(self._plugins_in(standard))})",
+                             style="TabOn.TButton" if on else "Tab.TButton", compound="right",
+                             image=self._dot if self._needs_look(standard) else "")
+            line.configure(bg=pal["ACCENT"] if on else pal["BG"])
+
     def _fill_plugins(self):
+        self._draw_plugin_tabs()
         box = self.plugin_rows
         for child in box.winfo_children():
             child.destroy()
-        plugins = list(self.app.plugins.plugins.values())
+        plugins = self._plugins_in(self._standard_shown)
         if not plugins:
-            self._hint(box, "No plugins found. A plugin is a folder with a plugin.json and a plugin.py; "
-                            "see README.md in the plugins folder.", indent=False)
-            return
-        pal = self.app._palette
+            text = "The plugins of the player aren't in the plugins folder." if self._standard_shown else \
+                "No downloaded plugins yet.\nPut a plugin's folder in the plugins folder, then press “Look for new plugins”."
+            empty = tk.Frame(box, bg=self.app._palette["PANEL"])
+            empty.pack(fill="x", padx=(0, 8))
+            tk.Label(empty, text=text, bg=self.app._palette["PANEL"], fg=self.app._palette["MUTED"], font=("Segoe UI", 10),
+                     wraplength=TEXT_WIDTH - 30, pady=20).pack(fill="x")
         hidden = [info for info in plugins if info.id in self.app.plugins.hidden]
         shown = [info for info in plugins if info not in hidden]
         for info in shown + (hidden if self._hidden_shown else []):
-            row = ttk.Frame(box)
-            row.pack(anchor="w", fill="x", pady=(0, 10), padx=(0, 8))
-            waits = self.app.plugins.paused and info.id in self.app.plugins.enabled
-            var = tk.BooleanVar(value=info.running or waits)
-            self._plugin_vars[info.id] = var
-            title = short(info.name) + (f"  {short(info.version, 20)}" if info.version else "")
-            top = ttk.Frame(row)
-            top.pack(fill="x")
-            ttk.Checkbutton(top, text=title, variable=var,
-                            command=lambda i=info, v=var: self._toggle_plugin(i, v)).pack(side="left")
-            # One that comes with the player would be back after an update: that can only be hidden.
-            if not info.standard:
-                ttk.Button(top, text="Remove…", style="Side.TButton", width=10,
-                           command=lambda i=info: self._remove_plugin(i)).pack(side="right", padx=(6, 0))
-            ttk.Button(top, text="Show" if info in hidden else "Hide", style="Side.TButton", width=5,
-                       command=lambda i=info, h=info not in hidden: self._hide_plugin(i, h)).pack(side="right")
-            text = info.description
-            if info.author:
-                text += f"  ·  by {short(info.author)}" + ("" if info.standard else " (not checked)")
-            if text.strip():
-                self._hint(row, text).configure(wraplength=TEXT_WIDTH - 30)     # (the scroll bar)
-            line = ttk.Frame(row)
-            line.pack(anchor="w", padx=(22, 0))
-            origin = "Comes with the player" if info.standard else \
-                "From someone else, not the one that comes with the player" if info.lookalike else "From someone else"
-            for text, color in (("On" if info.running else "Starts next time" if waits else "Off", pal["ACCENT"] if info.running else pal["MUTED"]),
-                                (f"  ·  {origin}", pal["MUTED"] if info.standard else pal["FG"])):
-                tk.Label(line, text=text, bg=pal["BG"], fg=color, font=("Segoe UI", 9), padx=0).pack(side="left")
-            problem = not info.running and (info.error or info.problem() or
-                                            (info.changed and "Its files have changed."))
-            if problem:
-                tk.Label(row, text=problem, bg=pal["BG"], fg="#e5484d", font=("Segoe UI", 9), wraplength=470,
-                         justify="left", padx=0).pack(anchor="w", padx=(22, 0))
+            self._plugin_row(box, info, info in hidden)
         if hidden:
             text = "Don't show hidden plugins" if self._hidden_shown else f"Show hidden plugins ({len(hidden)})"
             ttk.Button(box, text=text, style="Side.TButton", command=self._toggle_hidden).pack(anchor="w", pady=(4, 0))
         self.plugin_list.bind_wheel()
+
+    def _plugin_row(self, box, info, hidden):
+        pal = self.app._palette
+        row = ttk.Frame(box)
+        row.pack(fill="x", pady=(0, 10), padx=(0, 8))
+        # One that comes with the player would be back after an update: that can only be hidden.
+        buttons = ttk.Frame(row)
+        buttons.pack(side="right", padx=(12, 0))
+        ttk.Button(buttons, text="Show" if hidden else "Hide", style="Side.TButton", width=5,
+                   command=lambda: self._hide_plugin(info, not hidden)).pack(side="left")
+        if not info.standard:
+            ttk.Button(buttons, text="Remove…", style="Side.TButton", width=10,
+                       command=lambda: self._remove_plugin(info)).pack(side="left", padx=(6, 0))
+        texts = ttk.Frame(row)
+        texts.pack(side="left", fill="x", expand=True)
+        width = TEXT_WIDTH - (85 if info.standard else 165)
+
+        waits = self.app.plugins.paused and info.id in self.app.plugins.enabled
+        var = self._plugin_vars[info.id] = tk.BooleanVar(value=info.running or waits)
+        top = ttk.Frame(texts)
+        top.pack(anchor="w")
+        ttk.Checkbutton(top, text=short(info.name, 45), variable=var,
+                        command=lambda: self._toggle_plugin(info, var)).pack(side="left")
+        ttk.Label(top, text=short(info.version, 12), style="Muted.TLabel").pack(side="left", padx=(6, 0))
+        if info.description.strip():
+            self._hint(texts, info.description.strip()).configure(wraplength=width)
+
+        def line(text, color):
+            tk.Label(texts, text=text, bg=pal["BG"], fg=color, font=("Segoe UI", 9), padx=0, wraplength=width,
+                     justify="left").pack(anchor="w", padx=(22, 0))
+        if not info.standard:
+            line(f"By {short(info.author)} (not checked)" if info.author.strip() else "It doesn't say who made it",
+                 pal["MUTED"])
+            if info.lookalike:
+                line("Not the one that comes with the player", pal["FG"])
+        if waits:
+            line("Starts next time", pal["MUTED"])
+        problem = not info.running and (info.error or info.problem() or (info.changed and "Its files have changed."))
+        if problem:
+            line(problem, WARNING)
 
     def _toggle_hidden(self):
         self._hidden_shown = not self._hidden_shown
@@ -770,6 +843,7 @@ class SettingsWindow:
         """Called by the app after it recoloured everything."""
         self._draw_layouts()
         self._draw_appearance()
+        self._draw_plugin_tabs()
 
     def _save_and_refresh(self):
         self.app._save_state()
@@ -802,7 +876,7 @@ class SettingsWindow:
         row = ttk.Frame(page)
         row.pack(fill="x", pady=(14, 0))
         self.deck_btn = ttk.Button(row, style="Accent.TButton", command=self._install_deck)
-        self.deck_text = ttk.Label(row, wraplength=TEXT_WIDTH - 130, justify="left")
+        self.deck_text = ttk.Label(row, wraplength=TEXT_WIDTH - 150, justify="left")
         self.deck_text.pack(side="left")
         self._deck_opened = False        # the plugin's file was just handed to the Stream Deck app
         self._update_deck()

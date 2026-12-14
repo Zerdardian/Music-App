@@ -1,8 +1,8 @@
 # Music Player plugins
 
 A plugin adds a feature to Music Player without changing the app itself. Each plugin is a
-folder in this `plugins` folder. Turn plugins on and off in **Settings › Plugins**. New
-plugins start switched off.
+folder in this `plugins` folder. Turn plugins on and off in **Settings › Plugins**. Your own and
+downloaded plugins are in the **Downloaded** tab there. New plugins start switched off.
 
 **A plugin can do anything you can do on your PC.** So the player asks you first when you turn on
 one that doesn't come with it, and asks again when one of its files has changed. The player can't
@@ -28,7 +28,7 @@ plugins/
   "id": "my-plugin",
   "name": "My plugin",
   "version": "1.0.0",
-  "description": "One or two sentences, shown in Settings › Plugins.",
+  "description": "One short sentence, shown in Settings › Plugins.",
   "author": "You",
   "min_app_version": "1.1.0",
   "requires": ["yt_dlp"]

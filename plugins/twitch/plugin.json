@@ -2,7 +2,7 @@
   "id": "twitch",
   "name": "Twitch",
   "version": "1.0.3",
-  "description": "Connects to your Twitch chat: viewers request songs with !sr or channel points, and !song tells what's playing.",
+  "description": "Song requests and !song in your Twitch chat.",
   "author": "Music Player",
   "min_app_version": "1.6.1",
   "requires": ["websockets"]

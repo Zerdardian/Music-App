@@ -728,6 +728,9 @@ class MusicApp:
         style.map("Sort.Main.TButton", foreground=[("active", FG)])
         style.configure("SortOn.Main.TButton", font=fonts.SMALL, foreground=ACCENT, background=TRACK_BG, padding=(10, 4))
         style.configure("Main.Side.TButton", font=fonts.SMALL)
+        for name, color in (("Tab", FG), ("TabOn", ACCENT)):            # the two kinds of plugins in Settings
+            style.configure(f"{name}.TButton", background=BG, foreground=color, padding=(12, 6))
+            style.map(f"{name}.TButton", background=[("active", PANEL)])
         style.configure("Accent.TButton", background=ACCENT, foreground=ON_ACCENT,
                         font=("Segoe UI", 10, "bold"), padding=(16, 6))
         style.map("Accent.TButton", background=[("active", ACCENT_ACTIVE)])

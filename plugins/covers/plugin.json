@@ -2,7 +2,7 @@
   "id": "covers",
   "name": "Missing covers",
   "version": "1.0.0",
-  "description": "Find covers online for the albums that have none. You choose the picture, and it's saved in the songs or in their folder.",
+  "description": "Finds covers online for the albums that have none.",
   "author": "Music Player",
   "min_app_version": "1.17.0"
 }
