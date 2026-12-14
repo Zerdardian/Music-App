@@ -37,6 +37,8 @@ GROUPS = (
         ("song_paused", "The music is paused", "Paused: {song}{requested}", (*SONG, "requested")),
         ("nothing_playing", "Nothing is playing", "Nothing is playing right now.", ()),
         ("requested", "Who requested it", ", requested by {user}", (), PART),
+        ("last_song", "The song before this one", "The last song was {song}{requested}.", (*SONG, "requested")),
+        ("no_last", "No song before this one", "No other song has played yet.", ()),
         ("new_song", "A new song starts", "Now playing: {song}{requested}", (*SONG, "requested")),
         ("new_song_requested", "Who requested the new song", ", requested by @{user}", (), PART))),
     ("Requests", (
@@ -51,6 +53,8 @@ GROUPS = (
         ("downloading", "A song is downloaded first", "Downloading {song}. It's in the queue in a moment.",
          ("song", "title", "artist")))),
     ("Requests that don't work", (
+        ("requests_on", "A mod opens requests", "Song requests are open. Type {command} and a song!", ("command",)),
+        ("requests_off", "A mod closes requests", "Song requests are closed now.", ()),
         ("closed", "Requests are closed", "Song requests are closed right now.", ()),
         ("viewer_blocked", "The viewer is blocked", "You can't request songs here.", ()),
         ("not_allowed", "They can't use !sr", "Only {who} can request songs.", ("who",)),
@@ -89,6 +93,9 @@ GROUPS = (
         ("queue", "The songs in the queue", "Up next: {songs}{more}{yours}.", ("songs", "more", "yours")),
         ("queue_more", "And more", ", and {number} more", ("number",), PART),
         ("queue_yours", "The viewer's own", ". Yours: number {numbers}", ("numbers",), PART),
+        ("when", "When their own song plays", "{song} plays in about {minutes} min. {place} {yours}",
+         (*SONG, "minutes", "place", "number", "yours")),
+        ("when_yours", "Their other songs", "Also yours: number {numbers}.", ("numbers",), PART),
         ("queue_empty", "The queue is empty", "No songs are waiting. Request one with {command}!", ("command",)),
         ("queue_empty_closed", "Empty, and requests are closed", "No songs are waiting.", ()))),
     ("Taking back", (
@@ -238,7 +245,7 @@ class Texts:
                   "choices": ", ".join(part("choice", command=f"!sr {n}", song=song, user=user) for n, song in (
                       (2, "Get Lucky (Remix) by Daft Punk"), (3, "Get Lucky by Halestorm"))),
                   "songs": "1. Get Lucky by Daft Punk, 2. Hurt by Johnny Cash", "more": part("queue_more", **example),
-                  "yours": part("queue_yours", **example)}
+                  "yours": part("when_yours" if key == "when" else "queue_yours", **example)}
         if key == "choice":
             values["command"] = "!sr 2"
         return " ".join(fill(text, {k: v for k, v in values.items() if k in TEXTS[key].fields}).split())

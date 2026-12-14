@@ -32,16 +32,20 @@ from .window import TwitchWindow
 
 # The commands: id -> (standard name, what it does). Names and on/off can be changed.
 COMMANDS = {"song": ("!song", "Tells which song is playing"),
+            "last": ("!last", "Tells which song played before this one"),
             "sr": ("!sr", "Requests a song:  !sr artist title, or a link"),
             "queue": ("!queue", "Tells which songs are up next"),
+            "when": ("!when", "Tells viewers when their own song plays"),
             "wrongsong": ("!wrongsong", "Takes back the viewer's last request"),
-            "skip": ("!skip", "Skips the song that's playing, or votes for it")}
+            "skip": ("!skip", "Skips the song that's playing, or votes for it"),
+            "requests": ("!requests", "For you and your mods: !requests on, or off")}
 MODS = {"broadcaster", "moderator"}
-PER_VIEWER = {"sr", "wrongsong", "skip"}     # for these, the waiting time counts for each viewer separately
+PER_VIEWER = {"sr", "when", "wrongsong", "skip"}     # for these, the waiting time counts for each viewer separately
 QUEUE_SHOWN = 3          # songs in the answer to !queue
 ANNOUNCE_AFTER = 4       # seconds a song has to play before chat hears about it
 MOST_SENT = 480          # characters to compare with what comes back: Twitch cuts off a long message
 CHECK_ROLE = 60          # seconds between checks whether announcements are allowed
+HEARD = 10               # seconds a song has to play before it's the last song, if it's skipped
 SKIP_AGAIN = 5           # seconds before !skip works again
 DEFAULTS = {"client_id": "", "channel": "", "connect": True, "cooldown": 5, "commands": {},
             "requests": True,       # taking requests
@@ -97,7 +101,10 @@ class Twitch:
         self._skipped = -1e9                    # when a song was last skipped with !skip
         self._votes = {}                        # who wants to skip this song: viewer -> is it a mod?
         self._announced = None                  # the last song chat heard about
+        self._now = self._last = None           # this song and the one before it, for !last: (song, who requested it)
+        self._hardly_heard = None               # a song that was skipped right away
         api.on("song_started", self._song_started)
+        api.on("song_skipped", self._song_skipped)
         self._answered = {}                     # (command id, viewer or "") -> when it was last answered
         self._questions = None                  # what to listen for, see questions.py
         self._events = queue.Queue()
@@ -374,9 +381,24 @@ class Twitch:
             self.window.update_places()
         self.api.after(1000, self._tidy)
 
+    def _song_skipped(self, song):
+        """(This comes just before the next song starts.)"""
+        self._hardly_heard = song["path"] if song["heard"] < HEARD else None
+
     def _song_started(self, song):
         self._votes.clear()
+        before, skipped, self._hardly_heard = self._now, self._hardly_heard, None
+        if before is not None and before[0]["path"] not in (song["path"], skipped):
+            self._last = before
+        self._now = song, ""
+        self.api.after(0, self._who_requested)
         self.api.after(int(ANNOUNCE_AFTER * 1000), lambda: self._announce(song["path"]))
+
+    def _who_requested(self):
+        """(Not right when the song starts: then the requests don't know about it yet.)"""
+        request = self.requests.current
+        if request and request["path"] == self._now[0]["path"]:
+            self._now = self._now[0], request["user"]
 
     def _announce(self, path):
         """Tell chat about a new song, unless it was skipped or paused already."""
@@ -465,7 +487,7 @@ class Twitch:
                 return
             key = "song"
         mod = bool(message["roles"] & MODS)
-        if key == "skip" and not mod and not self.settings["skip_viewers"]:
+        if not mod and (key == "requests" or key == "skip" and not self.settings["skip_viewers"]):
             return
         # Mods and the streamer always get an answer; others not too soon after the last one.
         now = time.monotonic()
@@ -492,6 +514,34 @@ class Twitch:
         user = request["user"] if request and request["path"] == song["path"] else ""
         answer(self.texts.say("song_playing" if song["playing"] else "song_paused", song,
                               requested=user and self.texts.part("requested", user=user)))
+
+    def do_last(self, message, rest, answer):
+        # (If nothing is playing now, it's the song that just was.)
+        song, user = (self._now if self.api.current_song() is None else self._last) or (None, "")
+        song = song and (self.api.song(song["path"]) or song)       # (its title wasn't known yet if the player was starting)
+        if not song or not song["title"]:
+            answer(self.texts.say("no_last"))
+            return
+        answer(self.texts.say("last_song", song, requested=user and self.texts.part("requested", user=user)))
+
+    def do_when(self, message, rest, answer):
+        answer(self.requests.when(message))
+
+    def do_requests(self, message, rest, answer):
+        """Without on or off, it only tells which of the two it is."""
+        wanted = {"on": True, "open": True, "off": False, "close": False, "closed": False}.get(
+            (rest.split() or [""])[0].casefold())
+        if wanted is not None and wanted != self.settings["requests"]:
+            self.take_requests(wanted)
+            self.api.flash(f"{message['user']} {'opened' if wanted else 'closed'} song requests")
+        answer(self.texts.say("requests_on", command=self.command("sr")[1]) if self.settings["requests"] else
+               self.texts.say("requests_off"))
+
+    def take_requests(self, on):
+        self.change(requests=on)
+        self.points.sync()                      # its reward is hidden while requests are closed
+        if self.window is not None:
+            self.window.refresh_open()
 
     def do_sr(self, message, rest, answer):
         self.requests.ask(rest, message, answer)

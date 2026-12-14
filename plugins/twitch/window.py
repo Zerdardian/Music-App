@@ -189,8 +189,11 @@ class TwitchWindow:
         self.requests_label.configure(text=text)
 
     def _on_open(self):
-        self.plugin.change(requests=self.open_var.get())
-        self.plugin.points.sync()           # its reward is hidden while requests are closed
+        self.plugin.take_requests(self.open_var.get())
+
+    def refresh_open(self):
+        """(A mod can change it from chat.)"""
+        self.open_var.set(self.plugin.settings["requests"])
         self._requests_text()
 
     def _on_request_right_click(self, event):

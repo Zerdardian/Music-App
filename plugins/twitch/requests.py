@@ -138,6 +138,29 @@ class Requests:
         self.remove([last["path"]])
         return self.say("removed", last)
 
+    def when(self, message):
+        """When this viewer's first song plays: after the rest of this song, and the ones before theirs."""
+        self.tidy()
+        waiting, now = self.api.up_next(), self.api.current_song()
+        own = {r["path"] for r in self.open if r["user_id"] == message["user_id"]}
+        places = [i for i, path in enumerate(waiting) if path in own]
+        if places:
+            songs = [self.api.song(path) for path in waiting[:places[0] + 1]]
+            wait = sum(s["length"] or 0 for s in songs[:-1])
+            if now is not None:
+                wait += max(0, (now["length"] or 0) - (now["position"] or 0))
+            part, number = self.plugin.texts.part, places[0] + 1
+            return self.say("when", songs[-1], minutes=max(1, round(wait / 60)), number=number,
+                            place=part("place_first" if number == 1 else "place_other", number=number),
+                            yours=part("when_yours", numbers=" and ".join(str(i + 1) for i in places[1:6])) if places[1:] else "")
+        link = next((l for l in self._links if l["user_id"] == message["user_id"] and l.get("song")), None)
+        if link is not None:
+            return self.say("downloading", link["song"])
+        if now is not None and self.current and self.current["path"] == now["path"] \
+                and self.current["user_id"] == message["user_id"]:
+            return self.say("playing_now", now)
+        return self.say("none_waiting")
+
     # ------------------------------------------------------------ a request from chat
     def ask(self, text, message, answer):
         """Look for a song and put it in Up next; then answer(what to say, did it work?)."""

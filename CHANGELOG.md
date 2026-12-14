@@ -9,7 +9,7 @@ wasn't kept.
 
 ## Music Player
 
-### 1.18.2 (2026-12-14)
+### 1.18.2 (2026-12-15)
 - New versions of the Twitch and YouTube plugins, see below. - 1.18.2
 - Fixed: a double click on a plugin in the sidebar could open another plugin too. - 1.18.2
 
@@ -181,7 +181,7 @@ wasn't kept.
 - The song that's playing as a wide bar, a card or only text, with colours from the cover. - 0.1.0
 
 ### Twitch
-**1.2.1** (2026-12-14)
+**1.2.1** (2026-12-15)
 - A list of everything that was requested, on the new Request history page: who asked, when, and whether it
   was played, skipped or taken out. Search in it, and put songs, or a whole day, in Up next or in a playlist.
   It starts with this version, keeps the last 3000 requests, and is only on your own computer.
@@ -190,6 +190,9 @@ wasn't kept.
 - Block a viewer: right-click one of their songs on the Requests or Request history page, or in the Song
   requests block. They're told that they can't request songs, and points they used are given back.
   The page Blocked songs is now called Blocked, and has the viewers too.
+- New commands: `!last` tells which song played before this one, and `!when` tells viewers when their own
+  song plays. With `!requests on` and `!requests off`, you and your mods open and close song requests from
+  chat. Turn them off or give them another name on the Commands page.
 
 **1.2.0** (2026-12-14)
 - Change everything that's said in chat, on the new Messages page. Words like `{song}` and `{user}` are
@@ -246,7 +249,7 @@ wasn't kept.
 - A chat message for each new song - 1.0.0
 
 ### YouTube downloader
-**1.1.2** (2026-12-14)
+**1.1.2** (2026-12-15)
 - Songs that viewers request go before the rest of the list, so they don't wait for a big playlist.
 - Fixed: if a viewer took back a request for a song you were downloading yourself, your download stopped
   too.
