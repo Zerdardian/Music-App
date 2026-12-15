@@ -17,6 +17,10 @@ wasn't kept.
   panel on top of the window: nothing underneath moves. Each tool has a tab; a click outside the panel,
   Esc or ✕ closes it, and what you were doing is still there when you open it again. Drag its left edge
   to make it wider. The number on the button is how many songs are still being downloaded. - 1.18.3
+- Artist names with a slash are split too: “Daft Punk/Pharrell Williams” is listed under both. Names
+  that should stay whole, such as AC/DC or Earth, Wind & Fire, are in a list in Settings › Library. Add
+  one there, or right-click an artist, an album or a song › Don't split “…”. What's in brackets stays
+  with the name before it, as in “ACE (TOMOri Kudo / CHiCO)”. - 1.18.3
 - For makers of plugins: `add_settings()` puts pages of your plugin in Settings, and `open_settings()`
   opens them. `add_tool()` puts a tool in the Tools panel, and `open_tool()` opens it. See the plugins
   README. - 1.18.3
@@ -201,6 +205,10 @@ wasn't kept.
 ### Twitch
 **1.3.0** (2026-12-15)
 - Its pages are in Settings › Plugins › Twitch. Twitch in the sidebar opens them there.
+- `!sr random` picks a random song: `!sr random kirby` one of a game, an album or an artist, and `!sr random`
+  alone one of the songs chat requested before (or of a playlist you choose on the page Request rules).
+- Song requests can open by themselves when your stream starts, and close when it ends: tick it on the page
+  Requests.
 
 **1.2.1** (2026-12-15)
 - A list of everything that was requested, on the new Request history page: who asked, when, and whether it

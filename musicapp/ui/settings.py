@@ -334,6 +334,33 @@ class SettingsWindow:
         self.restore_btn = ttk.Button(row, text="Bring them back", command=self.restore_removed)
         self.restore_btn.pack(side="right")
 
+        self._section(page, "ARTIST NAMES")
+        self._hint(page, "Names with a comma, a slash or “feat.” in them are split into more artists. These names are "
+                         "never split. You can also right-click an artist or a song.", indent=False)
+        frame = tk.Frame(page, bg=panel)
+        frame.pack(fill="x", pady=(8, 8))
+        self.whole_box = tk.Listbox(frame, bg=panel, fg=fg, selectbackground=track_bg, selectforeground=fg,
+                                    borderwidth=0, highlightthickness=0, activestyle="none", font=("Segoe UI", 10),
+                                    height=3, selectmode="extended")
+        scroll = ttk.Scrollbar(frame, orient="vertical", command=self.whole_box.yview)
+        self.whole_box.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+        self.whole_box.pack(side="left", fill="both", expand=True, padx=8, pady=6)
+        self.whole_box.bind("<<ListboxSelect>>", lambda e: self._whole_buttons())
+        self.whole_box.bind("<Delete>", lambda e: self.split_again())
+        row = ttk.Frame(page)
+        row.pack(fill="x")
+        self.split_btn = ttk.Button(row, text="Split again", command=self.split_again)
+        self.split_btn.pack(side="right")
+        ttk.Button(row, text="＋ Add", command=self.add_whole).pack(side="right", padx=6)
+        box = tk.Frame(row, bg=panel)
+        box.pack(side="left", fill="both", expand=True)
+        self.whole_entry = tk.Entry(box, bg=panel, fg=fg, insertbackground=fg, selectbackground=track_bg,
+                                    selectforeground=fg, relief="flat", font=("Segoe UI", 10))
+        self.whole_entry.pack(fill="both", expand=True, padx=8, pady=4)
+        self.whole_entry.bind("<Return>", lambda e: self.add_whole())
+        self.refresh_whole()
+
     def _build_playback(self, page, panel, fg, track_bg):
         app = self.app
         self._section(page, "OUTPUT", first=True)
@@ -1371,6 +1398,28 @@ class SettingsWindow:
         self.app._flash("Details copied")
 
     # ------------------------------------------------------------ updating
+    # (artist names that are never split)
+    def refresh_whole(self):
+        names = sorted(self.app.whole_artists, key=str.casefold)
+        if list(self.whole_box.get(0, "end")) != names:
+            self.whole_box.delete(0, "end")
+            self.whole_box.insert("end", *names)
+        self._whole_buttons()
+
+    def _whole_buttons(self):
+        self.split_btn.state(["!disabled" if self.whole_box.curselection() else "disabled"])
+
+    def add_whole(self):
+        name = " ".join(self.whole_entry.get().split())
+        if name:
+            self.whole_entry.delete(0, "end")
+            self.app.keep_whole(name)
+
+    def split_again(self):
+        chosen = {self.whole_box.get(i) for i in self.whole_box.curselection()}
+        if chosen:
+            self.app.set_whole_artists([n for n in self.app.whole_artists if n not in chosen])
+
     def refresh(self):
         """Show the current folders, counts, output device, history and remote status."""
         app = self.app

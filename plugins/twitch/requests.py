@@ -6,6 +6,7 @@ gone here too.
 
 import json
 import os
+import random
 import re
 import time
 
@@ -16,6 +17,7 @@ from .pictures import Pictures
 from .texts import TEXTS, song_values
 from .viewers import SAID, allowed, most_waiting
 
+_RANDOM = re.compile(r"^\s*random\b\s*(.*)$", re.IGNORECASE | re.DOTALL)     # !sr random, !sr random kirby
 _LINK = re.compile(r"https?://|www\.|\b(?:youtu\.be|youtube\.com|spotify\.com)\b", re.IGNORECASE)
 _NUMBER = re.compile(r"\s*#?([1-9])\s*")
 _PRIVATE = re.compile(r"[A-Za-z]:[\\/]|\\\\|/\w+/")      # a path on this computer isn't for chat
@@ -251,9 +253,19 @@ class Requests:
         index, version = self._index, self._version
         songs = self.api.songs() if index is None else None
 
+        random_of = _RANDOM.match(text)
+
         def work():
             # ("._name" files are leftovers from a Mac, not songs.)
             made = index or search.Index([s for s in songs if not os.path.basename(s["path"]).startswith("._")])
+            if random_of is not None:
+                rest = random_of.group(1).strip()[:200]
+                if not search.words(rest):
+                    return made, ("favourites", made.songs)
+                fitting = made.matching(rest)
+                if fitting:
+                    return made, ("random", fitting)
+                # (Nothing of that: maybe it was a song with "random" in its name.)
             return made, made.find(text[:200], self._rank)
 
         def done(result, error):
@@ -263,9 +275,34 @@ class Requests:
             else:
                 if version == self._version:
                     self._index = result[0]
-                answer(*self._decide(result[1], message))
+                found = result[1]
+                if isinstance(found, tuple):
+                    answer(*self._pick_random(found[1] if found[0] == "random" else self._favourites(found[1]), message))
+                else:
+                    answer(*self._decide(found, message))
             self._next()
         self.api.run_in_background(work, done)
+
+    # ------------------------------------------------------------ !sr random
+    def _favourites(self, everything):
+        """What !sr random with nothing after it picks from: the playlist the user chose, or else the songs chat
+        requested before that were played. Without any of those yet: the whole library."""
+        source = self.plugin.settings["random_from"]
+        if source:
+            paths = self.api.get_playlist(source) or []
+        else:
+            paths = list(dict.fromkeys(e["path"] for e in self.plugin.history.entries if e.get("state") == PLAYED))
+        songs = [s for s in (self.api.song(p) for p in paths) if s is not None]
+        return songs if songs or source else everything
+
+    def _pick_random(self, songs, message):
+        """One of these songs, at random, of those that can be requested now."""
+        waiting, songs = self.api.up_next(), list(songs)
+        random.shuffle(songs)
+        song = next((s for s in songs if self._refuse(s, message, waiting) is None), None)
+        if song is None:
+            return self.say("random_none"), False
+        return self._put(song, message)
 
     @staticmethod
     def _free(message):

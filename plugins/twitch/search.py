@@ -125,6 +125,21 @@ class Index:
             return Found(self.songs[chosen[0]])
         return Found(songs=[self.songs[i] for i in chosen])
 
+    def matching(self, text):
+        """For !sr random: the songs whose album (game) or artist has all these words, in the library's order."""
+        typed = list(dict.fromkeys(words(text)))
+        needed = [w for w in typed if w not in _LOOSE] or typed
+        found = None
+        for word in needed:
+            alike = self._alike(word, self.places, self.by_length)
+            in_album = self._alike(word, self.in_album, self.album_lengths)
+            these = {i for other in in_album for i in self.in_album[other]} | \
+                    {i for other in alike for i in self.places[other] if other in self.artists[i]}
+            found = these if found is None else found & these
+            if not found:
+                return []
+        return [self.songs[i] for i in sorted(found or ())]
+
     def _score(self, i, typed, needed, alike, albums):
         """How well song i fits, or None if nothing of its title was typed."""
         title, artist = self.titles[i], self.artists[i]

@@ -33,7 +33,8 @@ from .core import layouts, mythemes
 from .core.jsonfile import load_json, write_json
 from .core.loudness import LoudnessStore
 from .core.recycle import to_recycle_bin
-from .core.artists import UNKNOWN as UNKNOWN_ARTIST, artist_keys, display_name, is_artist, split_names
+from .core.artists import UNKNOWN as UNKNOWN_ARTIST, WHOLE, artist_keys, display_name, is_artist, set_whole, \
+    split_names, splits
 from .core.covers import CoverStore, album_key
 from .ui.dragdrop import FilesFromOutside, SongDrag
 from .ui.closing import ASK, CHOICES, CLOSE, MINI, MINIMISE, QUIT, TASKBAR, TRAY, ButtonQuestion
@@ -453,6 +454,11 @@ class MusicApp:
             good = isinstance(saved, list) and len(saved) == 2 and saved[0] in list(orders) and isinstance(saved[1], bool)
             self.grid_sorts[name] = list(saved) if good else [next(iter(orders)), False]
         self.look = fonts.clean(self._saved)        # Settings › Layout: the font, the text size and the row height
+        # Settings › Library: artist names that are never split (before any song is read)
+        whole = self._saved.get("whole_artists")
+        self.whole_artists = [n for n in whole if isinstance(n, str) and n.strip()] if isinstance(whole, list) \
+            else list(WHOLE)
+        set_whole(self.whole_artists)
         self.fonts = fonts.Fonts(root)
         self.covers.set_thumb_size(self.look["row_height"] - COVER_MARGIN)
         self.covers.load_thumb_cache(self.storage.thumbs_file)
@@ -1539,6 +1545,7 @@ class MusicApp:
         for artist in artists:
             menu.add_command(label=f"Go to artist “{self._artist_name(artist)}”",
                              command=lambda a=artist: self.show_view(a))
+        self._add_split_items(menu, tracks)
         self._add_plugin_items(menu, tracks, "album", key[2] if is_album(key) else "")
         menu.tk_popup(event.x_root, event.y_root)
 
@@ -1558,6 +1565,50 @@ class MusicApp:
                 rows.discard(path)
                 if not rows:
                     del self.artist_rows[key]
+
+    # (names that are never split: Settings › Library, or the right-click menus)
+    def keep_whole(self, name, on=True):
+        """Never split this artist name (on), or split it again."""
+        names = [n for n in self.whole_artists if n.casefold() != " ".join(name.split()).casefold()]
+        self.set_whole_artists(names + [name] if on else names)
+
+    def set_whole_artists(self, names):
+        self.whole_artists = list({" ".join(n.split()).casefold(): " ".join(n.split())
+                                   for n in names if n and n.strip()}.values())
+        set_whole(self.whole_artists)
+        for path, meta in self.meta.items():        # every song's artists again
+            self._drop_artist(path)
+            self._add_artist(path, meta)
+        self._artist_infos.clear()
+        self._save_state()
+        view = self.view
+        if is_artist(view) and view not in self.artist_rows:
+            view = ARTISTS
+        self.show_view(view)
+        if self.settings_window is not None:
+            self.settings_window.refresh_whole()
+
+    def _add_split_items(self, menu, songs):
+        """“Don't split “AC/DC”” for artist tags of these songs that are split into more names, and “Split … again”
+        for names in them that are kept whole."""
+        tags = {}
+        for path in songs[:3000]:
+            meta = self.meta.get(path)
+            for field in ("artist", "albumartist"):
+                tag = " ".join((meta or {}).get(field, "").split())
+                if tag:
+                    tags.setdefault(tag.casefold(), tag)
+        split = sorted((t for t in tags.values() if splits(t)), key=str.casefold)[:3]
+        whole = [n for n in self.whole_artists if any(n.casefold() in t for t in tags)][:3]
+        if split or whole:
+            menu.add_separator()
+
+        def short(text):
+            return text if len(text) <= 40 else text[:39].rstrip() + "…"
+        for tag in split:
+            menu.add_command(label=f"Don't split “{short(tag)}”", command=lambda t=tag: self.keep_whole(t))
+        for name in whole:
+            menu.add_command(label=f"Split “{short(name)}” again", command=lambda n=name: self.keep_whole(n, False))
 
     def _artist_tracks(self, key):
         """An artist's songs: album by album (oldest first), each in track order;
@@ -1625,6 +1676,7 @@ class MusicApp:
         self._add_queue_items(menu, tracks)
         menu.add_cascade(label=f"Add {plural(len(tracks))} to playlist",
                          menu=self._playlist_submenu(menu, tracks))
+        self._add_split_items(menu, tracks)
         self._add_plugin_items(menu, tracks, "artist", "" if key == UNKNOWN_ARTIST else self._artist_name(key))
         menu.tk_popup(event.x_root, event.y_root)
 
@@ -2001,6 +2053,7 @@ class MusicApp:
             menu.add_command(label="Remove from Favourites", command=self.remove_selected)
         else:
             menu.add_command(label="Remove from All music", command=self.remove_selected)
+        self._add_split_items(menu, songs)
         self._add_plugin_items(menu, songs)
         menu.tk_popup(event.x_root, event.y_root)
 
@@ -4357,6 +4410,7 @@ class MusicApp:
             "trusted_plugins": self.plugins.trusted,
             "hidden_plugins": sorted(self.plugins.hidden),
             "plugins_in_sidebar": self.plugins.in_sidebar,
+            "whole_artists": self.whole_artists,
             "tools_width": self.tools.width,
             "now_playing": self._now_playing_state(),
         }

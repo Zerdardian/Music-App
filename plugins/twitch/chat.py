@@ -24,6 +24,7 @@ from .account import LoginNeeded, Offline, TwitchError
 
 EVENTS_URL = "wss://eventsub.wss.twitch.tv/ws"
 REWARD_USED = "channel.channel_points_custom_reward_redemption.add"
+STREAM_ON, STREAM_OFF = "stream.online", "stream.offline"
 KEEPALIVE = 30            # Twitch sends something at least this often (seconds)
 CHECK_EVERY = 3600        # seconds between checks of the login
 WAITS = (2, 5, 10, 30, 60)
@@ -151,6 +152,11 @@ class Chat:
                     if exc.status == 403:
                         raise Problem("Twitch doesn't let this account read that chat.") from None
                     raise
+                for kind in (STREAM_ON, STREAM_OFF):     # (for opening and closing requests with the stream)
+                    try:
+                        self._subscribe(session, kind)
+                    except TwitchError as exc:
+                        self.events.put((self, "log", f"Twitch doesn't tell when the stream starts or ends: {exc}"))
             if points:
                 self._subscribe_points(session)
             self._connected = True
@@ -223,6 +229,8 @@ class Chat:
                 chat = self._message(payload["event"])
                 if chat is not None and not self._stop.is_set():
                     self.events.put((self, "chat", chat))
+            elif about.get("subscription_type") in (STREAM_ON, STREAM_OFF) and not self._stop.is_set():
+                self.events.put((self, "stream", about["subscription_type"] == STREAM_ON))
             elif about.get("subscription_type") == REWARD_USED and not self._stop.is_set():
                 self.events.put((self, "points", payload["event"]))
         return None

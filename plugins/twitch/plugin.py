@@ -33,7 +33,7 @@ from .window import PAGES, TwitchWindow
 # The commands: id -> (standard name, what it does). Names and on/off can be changed.
 COMMANDS = {"song": ("!song", "Tells which song is playing"),
             "last": ("!last", "Tells which song played before this one"),
-            "sr": ("!sr", "Requests a song:  !sr artist title, or a link"),
+            "sr": ("!sr", "Requests a song:  !sr artist title, a link, or random"),
             "queue": ("!queue", "Tells which songs are up next"),
             "when": ("!when", "Tells viewers when their own song plays"),
             "wrongsong": ("!wrongsong", "Takes back the viewer's last request"),
@@ -49,6 +49,8 @@ HEARD = 10               # seconds a song has to play before it's the last song,
 SKIP_AGAIN = 5           # seconds before !skip works again
 DEFAULTS = {"client_id": "", "channel": "", "connect": True, "cooldown": 5, "commands": {},
             "requests": True,       # taking requests
+            "auto_requests": False, # open requests when the stream starts, and close them when it ends
+            "random_from": "",      # !sr random with nothing after it: "" (songs chat requested before) or a playlist
             "per_viewer": 2,        # waiting requests of one viewer; 0 = no limit
             "per_sub": SAME,        # for subscribers and VIPs, if that's more
             "per_vip": SAME,
@@ -367,6 +369,10 @@ class Twitch:
                     self.check_role()
                 if self.window is not None:
                     self.window.refresh_messages()
+            elif kind == "stream":
+                self.stream_changed(values[0])
+            elif kind == "log":
+                self.api.log(values[0])
             elif kind == "problem":
                 self.api.log(f"a message wasn't sent: {values[0]}")
                 self.note("", "", f"Not sent: {values[0]}")
@@ -430,6 +436,7 @@ class Twitch:
         self.state, self.detail = state, text
         if state == "connected":
             self.check_role()
+            self._check_live()
         if state in ("login", "error"):
             self.chat = None
             message = "Your login has ended. Connect again in the Twitch window." if state == "login" else text
@@ -536,6 +543,26 @@ class Twitch:
             self.api.flash(f"{message['user']} {'opened' if wanted else 'closed'} song requests")
         answer(self.texts.say("requests_on", command=self.command("sr")[1]) if self.settings["requests"] else
                self.texts.say("requests_off"))
+
+    def stream_changed(self, live):
+        """The stream started (True) or ended: open or close requests, if the user wants that."""
+        if not self.settings["auto_requests"]:
+            return
+        self.api.log(f"the stream {'started' if live else 'ended'}")
+        if live != self.settings["requests"]:
+            self.take_requests(live)
+            self.api.flash(f"Song requests {'opened: the stream started' if live else 'closed: the stream ended'}")
+
+    def _check_live(self):
+        """Connected (again): the stream may have started or ended meanwhile, or before the player was opened."""
+        chat = self.chat
+        if not self.settings["auto_requests"] or chat is None:
+            return
+
+        def done(live, error):
+            if error is None and chat is self.chat:
+                self.stream_changed(live)
+        self.api.run_in_background(chat.is_live, done)
 
     def take_requests(self, on):
         self.change(requests=on)

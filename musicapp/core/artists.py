@@ -2,9 +2,10 @@
 
 A song is listed under its artist and, if different, its album artist. So a
 song by Moby on a "Various Artists" compilation shows up under both.
-Several names in one tag are split up: "A, B feat. C" lists the song under
-A, B and C. ("&" and "and" are left alone, so duos and bands stay whole.)
-Names are compared without regard to upper/lower case.
+Several names in one tag are split up: "A, B feat. C / D" lists the song under
+A, B, C and D. ("&" and "and" are left alone, so duos and bands stay whole.)
+Names in the list of names that are never split (Settings › Library) stay as they
+are: AC/DC, Earth, Wind & Fire. Names are compared without regard to upper/lower case.
 """
 
 import re
@@ -15,8 +16,32 @@ UNKNOWN = ("artist", "")
 _FEAT = r"(?:feat\.?|ft\.|featuring)"
 # "(feat. X)" / "[ft. X]" -> ", X"
 _BRACKETED = re.compile(r"\s*[(\[]\s*" + _FEAT + r"\s+([^)\]]*)[)\]]", re.IGNORECASE)
-# commas, and "feat." / "ft." / "featuring" between names
-_SEPARATOR = re.compile(r"\s*,\s*|\s+" + _FEAT + r"\s+", re.IGNORECASE)
+# commas, slashes, and "feat." / "ft." / "featuring" between names
+_SEPARATOR = re.compile(r"\s*,\s*|\s*/\s*|\s+" + _FEAT + r"\s+", re.IGNORECASE)
+
+# Names that are never split, until the user changes the list.
+WHOLE = ("AC/DC", "K/DA", "HUNTR/X", "Earth, Wind & Fire", "Tyler, The Creator", "Crosby, Stills, Nash & Young",
+         "Emerson, Lake & Palmer", "Blood, Sweat & Tears", "Peter, Paul and Mary")
+_whole = None           # a pattern that finds those names in a tag, or None
+_KEPT = re.compile("\x00(\\d+)\x00")
+# What's in brackets stays with the name before it: "ACE (TOMOri Kudo / CHiCO)"
+_IN_BRACKETS = re.compile(r"\([^()]*\)|\[[^\[\]]*\]")
+
+
+def set_whole(names):
+    """The names that are never split (see Settings › Library)."""
+    global _whole
+    names = sorted({" ".join(n.split()) for n in names if n and n.strip()}, key=len, reverse=True)
+    _whole = re.compile(r"(?<!\w)(?:" + "|".join(r"\s*".join(map(re.escape, n.split())) for n in names) + r")(?!\w)",
+                        re.IGNORECASE) if names else None
+
+
+def splits(text):
+    """Is this tag split into more names?"""
+    return len(split_names(text)) > 1
+
+
+set_whole(WHOLE)
 
 
 # Bits after a comma that belong to the name before it: "Sammy Davis, Jr."
@@ -28,9 +53,19 @@ _LIST_END = re.compile(r"^(?:and|&)\s+", re.IGNORECASE)
 def split_names(text):
     """The separate artist names in one tag value."""
     text = _BRACKETED.sub(r", \1", text or "")
+    kept = []
+
+    def keep(found):
+        kept.append(found.group(0))
+        return f"\x00{len(kept) - 1}\x00"
+    if _whole is not None and text:
+        text = _whole.sub(keep, text)
+    text = _IN_BRACKETS.sub(keep, text)
     names = []
     for part in _SEPARATOR.split(text):
         part = _LIST_END.sub("", part.strip())
+        if kept:
+            part = _KEPT.sub(lambda m: kept[int(m.group(1))], part)
         if not part:
             continue
         if names and part.casefold() in _SUFFIXES:

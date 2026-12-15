@@ -63,6 +63,7 @@ GROUPS = (
         ("how_points", "Nothing was typed, with points", "Type the artist and title of a song.", ()),
         ("not_found", "The song isn't found", "I can't find that song. Check the spelling, or try another one.", ()),
         ("only_artist", "Only an artist was typed", "Which song by {artist}? Type the title too.", ("artist",)),
+        ("random_none", "Nothing to pick at random", "I can't find a song to pick at random right now.", ()),
         ("one_waiting", "One song at a time",
          "You already have a song waiting. You can request another one once it has played.", ()),
         ("more_waiting", "Too many songs waiting", "You already have {number} songs waiting. You can request another "

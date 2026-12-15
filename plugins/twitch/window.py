@@ -122,6 +122,9 @@ class TwitchWindow:
                         command=self._on_open).pack(side="left")
         self.requests_label = ttk.Label(top, style="Muted.TLabel")
         self.requests_label.pack(side="right")
+        self.auto_var = tk.BooleanVar(self.win, self.plugin.settings["auto_requests"])
+        ttk.Checkbutton(page, text="Open them when my stream starts, and close them when it ends",
+                        variable=self.auto_var, takefocus=0, command=self._on_auto).pack(anchor="w", pady=(0, 10))
         bottom = ttk.Frame(page, padding=(0, 12, 0, 0))
         bottom.pack(side="bottom", fill="x")
         ttk.Button(bottom, text="Remove", takefocus=0, command=self._remove_requests).pack(side="right")
@@ -164,6 +167,10 @@ class TwitchWindow:
 
     def _on_open(self):
         self.plugin.take_requests(self.open_var.get())
+
+    def _on_auto(self):
+        self.plugin.change(auto_requests=self.auto_var.get())
+        self.plugin._check_live()       # (the stream may be on already)
 
     def refresh_open(self):
         """(A mod can change it from chat.)"""
@@ -544,6 +551,9 @@ class TwitchWindow:
         self._choice(page, "longest", "Longest song", LONGEST, [f"{n} minutes" if n else "No limit" for n in LONGEST])
         self._choice(page, "repeat_after", "A song that was played can be requested again", list(AFTER), list(AFTER.values()))
         self._choice(page, "first", "Place in Up next", (False, True), PLACES)
+        playlists = list(self.api.playlists())
+        self._choice(page, "random_from", f"{self.plugin.command('sr')[1]} random, with nothing after it, picks from",
+                     ["", *playlists], ["Earlier requests", *playlists])
         self._heading(page, "SKIPPING")
         self._choice(page, "skip_mods", "Mods needed to skip a song", SKIP_MODS, [str(n) for n in SKIP_MODS])
         self._choice(page, "skip_viewers", "Viewers needed to skip a song", SKIP_VIEWERS,
