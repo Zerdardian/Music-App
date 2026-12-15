@@ -52,6 +52,7 @@ from .control.filedrop import FileDrop
 from .control import autostart, streamdeck
 from .ui.duplicates import DuplicatesWindow
 from .ui.settings import SettingsWindow
+from .ui.tools import ToolsPanel
 from .core.storage import Storage
 from .ui.layout import (NEXT, PAUSE, PLAY, PREVIOUS, REPEAT, REPEAT_ONE, SHUFFLE, SLEEP, SPEAKER, STOP, Arranger,
                         IconButton, ShortLabel, StatusCopy, StatusLabel)
@@ -566,6 +567,7 @@ class MusicApp:
         self.remote_var = tk.BooleanVar(value=True)  # Settings: allow Stream Deck control
         self._unmute_volume = None  # volume to go back to after "mute"
         self.settings_window = None  # the Settings window while it's open
+        self.tools = ToolsPanel(self)       # the tools of plugins, on top of the window
         self.arranger = Arranger(self)      # puts the blocks of this window in their places
         self.layout_id = layouts.DEFAULT    # Settings › Layout (see core/layouts.py)
         self.layouts_dir = os.path.join(DATA_DIR, "layouts")    # the user's own
@@ -844,6 +846,8 @@ class MusicApp:
         self.arranger.blocks.build(main, self.side_scroll.page, self.side_scroll)
         parts["settings"] = ttk.Button(head, text="⚙", style="Gear.TButton", cursor="hand2", width=2,
                                        command=self.open_settings)
+        parts["tools"] = ttk.Button(head, text="⚒", style="Gear.TButton", cursor="hand2", width=2,
+                                    command=self.tools.toggle)
         parts["mini"] = ttk.Button(head, text="◲", style="Gear.TButton", cursor="hand2", width=2,
                                    command=self.show_mini)
         parts["menu"] = ttk.Button(head, text="☰", style="Gear.TButton", cursor="hand2", width=2,
@@ -3863,6 +3867,8 @@ class MusicApp:
             self.layout_editor.plugins_changed()
         if self.settings_window is not None:
             self.settings_window.plugins_changed()
+        self.tools.plugins_changed()
+        self.arranger.place_top()
 
     def _plugin_item_at(self, event):
         box = self.nav_plugins
@@ -4351,6 +4357,7 @@ class MusicApp:
             "trusted_plugins": self.plugins.trusted,
             "hidden_plugins": sorted(self.plugins.hidden),
             "plugins_in_sidebar": self.plugins.in_sidebar,
+            "tools_width": self.tools.width,
             "now_playing": self._now_playing_state(),
         }
         self.storage.save(data)  # writes only the files that changed
@@ -4412,6 +4419,8 @@ class MusicApp:
         hidden = data.get("hidden_plugins")
         self.plugins.hidden = {p for p in hidden if isinstance(p, str)} - self.plugins.enabled \
             if isinstance(hidden, list) else set()
+        width = data.get("tools_width")
+        self.tools.width = width if isinstance(width, int) and not isinstance(width, bool) and width >= 0 else 0
         in_sidebar = data.get("plugins_in_sidebar")
         self.plugins.in_sidebar = {p: v for p, v in in_sidebar.items() if isinstance(v, bool)} \
             if isinstance(in_sidebar, dict) else {}

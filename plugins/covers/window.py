@@ -1,4 +1,5 @@
-"""The window: the albums without a cover at the left, and the pictures found for one at the right."""
+"""The tool in the player's Tools panel: the albums without a cover at the left, and the pictures found for one
+at the right."""
 
 import os
 import queue
@@ -21,8 +22,8 @@ def plural(n, word="song"):
 
 
 class CoversWindow:
-    def __init__(self, plugin):
-        self.plugin, self.api = plugin, plugin.api
+    def __init__(self, plugin, host):
+        self.plugin, self.api, self.host = plugin, plugin.api, host
         self.albums, self.steam = [], 0
         self.album = None               # the one that's chosen
         self.search = None
@@ -36,25 +37,20 @@ class CoversWindow:
         self._job = None
 
         colors = self.colors = self.api.colors()
-        win = self.win = self.api.open_window("Missing covers", "1080x680")
-        win.minsize(860, 520)
-        win.transient(self.api.root)
-        win.protocol("WM_DELETE_WINDOW", self.close)
-        win.bind("<Escape>", lambda e: self.close())
-        win.bind("<Control-v>", lambda e: None if isinstance(e.widget, tk.Entry) else self.paste())
+        win = self.win = host.frame
 
-        left = ttk.Frame(win, style="Side.TFrame", width=330)
+        left = ttk.Frame(win, style="Side.TFrame", width=250)
         left.pack(side="left", fill="y")
         left.pack_propagate(False)
         ttk.Label(left, text="ALBUMS WITHOUT A COVER", style="SideHead.TLabel", padding=(16, 18, 0, 6)).pack(anchor="w")
-        self.note = ttk.Label(left, style="Status.TLabel", wraplength=290, justify="left", padding=(16, 6, 12, 12))
+        self.note = ttk.Label(left, style="Status.TLabel", wraplength=215, justify="left", padding=(16, 6, 12, 12))
         self.note.pack(side="bottom", fill="x")
         self.hidden_btn = ttk.Button(left, style="Side.TButton", takefocus=False, command=self._toggle_hidden)
         table = ttk.Frame(left, style="Side.TFrame", padding=(8, 0, 0, 0))
         self.table = table
         table.pack(fill="both", expand=True)
         self.tree = ttk.Treeview(table, columns=("songs",), selectmode="browse", show="tree")
-        self.tree.column("#0", width=230, stretch=True)
+        self.tree.column("#0", width=170, stretch=True)
         self.tree.column("songs", width=56, stretch=False, anchor="e")
         bar = ttk.Scrollbar(table, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=bar.set)
@@ -62,20 +58,23 @@ class CoversWindow:
         self.tree.pack(side="left", fill="both", expand=True)
         self.tree.bind("<<TreeviewSelect>>", self._on_select)
 
-        right = ttk.Frame(win, padding=(22, 14, 18, 16))
+        right = ttk.Frame(win, padding=(18, 0, 0, 0))
         right.pack(side="left", fill="both", expand=True)
         self.title = ttk.Label(right, text="Missing covers", style="View.TLabel")
         self.title.pack(anchor="w")
-        self.details = ttk.Label(right, style="Muted.TLabel", wraplength=660, justify="left",
+        self.details = ttk.Label(right, style="Muted.TLabel", wraplength=400, justify="left",
                                  text="Choose an album at the left to look for its cover. Its name is then searched for "
                                  "at MusicBrainz, Deezer and Apple Music.")
         self.details.pack(anchor="w", pady=(2, 10))
 
-        bottom = ttk.Frame(right)
-        bottom.pack(side="bottom", fill="x", pady=(12, 0))
-        self.use_btn = ttk.Button(bottom, text="Use this cover", style="Accent.TButton", takefocus=False,
+        # (two rows: the Tools panel is narrower than a window)
+        last = ttk.Frame(right)
+        last.pack(side="bottom", fill="x", pady=(8, 0))
+        self.use_btn = ttk.Button(last, text="Use this cover", style="Accent.TButton", takefocus=False,
                                   command=self.use)
         self.use_btn.pack(side="right")
+        bottom = ttk.Frame(right)
+        bottom.pack(side="bottom", fill="x", pady=(12, 0))
         self.file_btn = ttk.Button(bottom, text="Choose a file…", takefocus=False, command=self.choose_file)
         self.file_btn.pack(side="left")
         self.paste_btn = ttk.Button(bottom, text="Paste a picture", takefocus=False, command=self.paste)
@@ -85,16 +84,16 @@ class CoversWindow:
         where = ttk.Frame(right)
         where.pack(side="bottom", fill="x", pady=(10, 0))
         self.where = tk.StringVar(win, "songs")
-        ttk.Label(where, text="Save it in", style="Muted.TLabel").pack(side="left", padx=(0, 8))
+        ttk.Label(where, text="Save it in", style="Muted.TLabel").pack(anchor="w", pady=(0, 2))
         self.in_songs = ttk.Radiobutton(where, text="the songs themselves", value="songs", variable=self.where,
                                         takefocus=False)
-        self.in_songs.pack(side="left", padx=(0, 12))
+        self.in_songs.pack(anchor="w")
         self.in_folder = ttk.Radiobutton(where, text="their folder, as cover.jpg", value="folder", variable=self.where,
                                          takefocus=False)
-        self.in_folder.pack(side="left")
+        self.in_folder.pack(anchor="w")
         line = ttk.Frame(right)
         line.pack(side="bottom", fill="x", pady=(10, 0))
-        self.status = ttk.Label(line, text="", style="Muted.TLabel", wraplength=560, justify="left")
+        self.status = ttk.Label(line, text="", style="Muted.TLabel", wraplength=380, justify="left")
         self.status.pack(side="left")
         self.undo_btn = ttk.Button(line, takefocus=False, command=self._undo)
 
@@ -112,6 +111,9 @@ class CoversWindow:
         self.grid = ScrollingSide(right, colors["BG"], style="TFrame")
         self.grid.pack(fill="both", expand=True)
         self.grid.canvas.bind("<Configure>", lambda e: self._place_cells(), add="+")
+        right.bind("<Configure>", self._resized, add="+")
+        for widget in (self.tree, self.grid.canvas):
+            widget.bind("<Control-v>", lambda e: self.paste())
 
         self.refresh()
         self._buttons()
@@ -196,7 +198,7 @@ class CoversWindow:
             self._buttons()
             return
         title = album["title"]
-        self.title.configure(text=title if len(title) <= 42 else title[:41].rstrip() + "…")
+        self.title.configure(text=title if len(title) <= 34 else title[:33].rstrip() + "…")
         parts = [album["artist"], plural(len(album["songs"])), album["folder"] or "in several folders"]
         if not album["tagged"]:
             parts.insert(0, "Songs without an album" if len(album["songs"]) > 1 else "A song without an album")
@@ -432,13 +434,23 @@ class CoversWindow:
         self.hide_btn.configure(text="Does need a cover" if self._show_hidden else "No cover needed")
         self.tree.configure(selectmode="none" if self.saving else "browse")
 
-    def lift(self):
-        if self.win.state() == "iconic":
-            self.win.deiconify()
-        self.win.lift()
-        self.win.focus_force()
+    def _resized(self, event):
+        """The panel is made wider or smaller: the texts wrap at its width."""
+        if event.widget is not None and event.width > 100:
+            self.details.configure(wraplength=event.width - 30)
+            self.status.configure(wraplength=max(200, event.width - 200))
+
+    # ------------------------------------------------------------ in the Tools panel
+    def shown(self):
         if not self.saving and self.album is None:
             self.refresh()
+
+    def lift(self):
+        self.host.show()
+
+    def closed(self):
+        """Taken away: the plugin is turned off."""
+        self.close()
 
     def close(self):
         if self.win is None:

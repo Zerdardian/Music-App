@@ -59,6 +59,8 @@ def deactivate(api):      # optional
 | `api.add_sidebar_item(label, callback)` | Adds an item under **PLUGINS** in the sidebar. `callback()` runs on click. For settings, use `add_settings` instead. |
 | `api.add_settings(pages, build, sidebar=False)` | Pages of the plugin in **Settings**, under Plugins, see [below](#pages-in-settings) (app 1.18.3 or newer). |
 | `api.open_settings(index=0)` | Opens Settings on one of those pages (app 1.18.3 or newer). |
+| `api.add_tool(name, build)` | A tool of the plugin in the **Tools** panel, see [below](#tools) (app 1.18.3 or newer). |
+| `api.open_tool()` | Opens the Tools panel on that tool. `api.tool()` is its host, or `None` (app 1.18.3 or newer). |
 | `api.add_song_menu_item(label, callback, when=None, albums=False)` | Adds an item when you right-click songs. `callback(paths)` gets the selected songs. `when(paths)` decides if the item is there for these songs, and `albums=True` also puts it in the menu of an album (both app 1.17.0 or newer). |
 | `api.add_song_menu(label, build)` | A menu inside the menu when you right-click songs, an album or an artist. `build(paths, kind, name)` returns what's in it: a list of `(text, ticked, callback)`, or an empty list for no menu. `kind` is `"songs"`, `"album"` or `"artist"`, and `name` is what that album or artist is called (app 1.18.1 or newer). |
 | `api.add_block(id, title, build, place="side", height=120)` | A block in the main window itself, see [below](#blocks-in-the-main-window) (app 1.16.0 or newer). |
@@ -96,7 +98,7 @@ def deactivate(api):      # optional
 
 Settings is a tree: under **Plugins** is every plugin that has pages there, and a plugin with more pages
 opens like a folder. That's the place for what the user sets up once and then leaves alone. A tool
-that's used all the time, such as a search, is better in a window of its own, from the sidebar.
+that's used all the time, such as a search, is better in the [Tools panel](#tools).
 
 ```python
 from tkinter import ttk
@@ -123,6 +125,43 @@ class Pages:
   of the pages.
 - `sidebar=True` also puts an item with the plugin's name in the player's sidebar, which opens the pages.
   The user can turn that on or off on the pages themselves.
+
+## Tools
+
+The **Tools** button next to Settings opens a panel on top of the player's window, with a tab for each
+tool. Nothing underneath moves, and a click outside the panel, Esc or ✕ closes it again. The button is
+only there when a plugin has a tool. With many tools the row of tabs scrolls sideways; the tool itself
+scrolls up and down where it needs to (a `ttk.Treeview` with a `ttk.Scrollbar`, for example).
+
+```python
+from tkinter import ttk
+
+def activate(api):
+    api.add_tool("Finder", lambda host: Finder(api, host))
+
+class Finder:
+    def __init__(self, api, host):
+        self.host = host
+        ttk.Label(host.frame, text="Look for something").pack(anchor="w")
+        host.set_count(2)       # a number next to its name and on the Tools button; 0: none
+
+    def shown(self):            # optional: it's on screen now
+        pass
+
+    def hidden(self):           # optional: the panel was closed, or another tool is shown
+        pass
+
+    def closed(self):           # optional: it's taken away, the plugin is turned off
+        pass
+```
+
+- `build(host)` runs the first time the tool is shown. Put its contents in `host.frame`. It stays made
+  while the panel is closed, so what the user typed or found is still there next time.
+- The panel is narrower than a window: by default about two thirds of the player, and the user can
+  drag its left edge. Let texts wrap, and give tables columns that can shrink.
+- `host.show()` (or `api.open_tool()`) opens the panel on the tool, and `host.shown` tells if it's on
+  screen now. `api.tool()` gives the host also before the tool is made, for `set_count`.
+- Dialogs and windows of the tool don't close the panel when they're clicked.
 
 ## Blocks in the main window
 

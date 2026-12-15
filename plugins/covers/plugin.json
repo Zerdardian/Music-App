@@ -1,8 +1,8 @@
 {
   "id": "covers",
   "name": "Missing covers",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Finds covers online for the albums that have none.",
   "author": "Music Player",
-  "min_app_version": "1.17.0"
+  "min_app_version": "1.18.3"
 }

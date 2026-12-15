@@ -11,10 +11,15 @@ wasn't kept.
 
 ### 1.18.3 (2026-12-15)
 - The settings of plugins are in Settings now, under Plugins, like a tree: click a plugin to see its
-  page, or click Twitch to open its pages. The sidebar of the player only keeps what you use often:
-  Twitch and YouTube. Tick "Also in the sidebar of the player" on a plugin's page to change that. - 1.18.3
+  page, or click Twitch to open its pages. The sidebar of the player only keeps Twitch, which you use
+  during a stream. Tick "Also in the sidebar of the player" on a plugin's page to change that. - 1.18.3
+- A Tools button next to Settings opens the tools of plugins, such as YouTube and Missing covers, in a
+  panel on top of the window: nothing underneath moves. Each tool has a tab; a click outside the panel,
+  Esc or ✕ closes it, and what you were doing is still there when you open it again. Drag its left edge
+  to make it wider. The number on the button is how many songs are still being downloaded. - 1.18.3
 - For makers of plugins: `add_settings()` puts pages of your plugin in Settings, and `open_settings()`
-  opens them. See the plugins README. - 1.18.3
+  opens them. `add_tool()` puts a tool in the Tools panel, and `open_tool()` opens it. See the plugins
+  README. - 1.18.3
 
 ### 1.18.2 (2026-12-15)
 - New versions of the Twitch and YouTube plugins, see below. - 1.18.2
@@ -270,7 +275,8 @@ wasn't kept.
 ### YouTube downloader
 **1.2.0** (2026-12-15)
 - Its settings, such as the folder for downloads and updating yt-dlp, are in Settings › Plugins ›
-  YouTube. Find and Downloads stay in the YouTube window, which has a link to them.
+  YouTube.
+- Find and Downloads are a tool in the player's Tools panel now, instead of a window of their own.
 
 **1.1.2** (2026-12-15)
 - Songs that viewers request go before the rest of the list, so they don't wait for a big playlist.
@@ -292,6 +298,9 @@ wasn't kept.
 - Recognises songs you already have.
 
 ### Missing covers
+**1.1.0** (2026-12-15)
+- It's a tool in the player's Tools panel now, instead of a window of its own.
+
 **1.0.0** (2026-12-13)
 - Finds covers online for the albums that have none, and saves the one you choose in the songs or in
   their folder. Songs with a picture keep it, and what was just saved can be undone.

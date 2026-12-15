@@ -120,6 +120,8 @@ class Arranger:
         self._jobs = {}
 
     def hidden(self, part):
+        if part == "tools" and not self.app.tools.hosts:         # (no plugin has a tool)
+            return True
         return part in self.layout["hidden"] and part not in self.peeking
 
     def peek(self, part, ms=None):
@@ -198,7 +200,7 @@ class Arranger:
         elif not p["smart"].winfo_manager():
             p["smart_head"].pack(anchor="w", before=p["playlists_head"])
             p["smart"].pack(fill="x", padx=8, before=p["playlists_head"])
-        self._place_top()
+        self.place_top()
         self._place_player()
         more_wide, more_high = self.blocks.apply(layout, p["head"])
 
@@ -218,7 +220,7 @@ class Arranger:
         if self.blocks.differs(self.layout):
             self.apply()
 
-    def _place_top(self):
+    def place_top(self):
         """The row above the songs: from the right, then from the left. (What's packed last gives way first.)"""
         p = self.parts
         back = self.app.back_btn
@@ -227,6 +229,7 @@ class Arranger:
         p["menu"].pack_forget()
         self._row(("settings", p["settings"], {"side": "right", "padx": (6, 0)}),
                   ("mini", p["mini"], {"side": "right", "padx": (6, 0)}),
+                  ("tools", p["tools"], {"side": "right", "padx": (6, 0)}),
                   (None, self.app.view_label, {"side": "left"}),
                   (None, self.app.view_count, {"side": "left", "padx": 10, "pady": (8, 0)}),
                   ("random", p["random"], {"side": "right", "pady": (4, 0)}),

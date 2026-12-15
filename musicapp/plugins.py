@@ -100,6 +100,7 @@ class PluginAPI:
         self._song_items = []     # song menu items: (label, callback, when, also for albums)
         self._song_menus = []     # the same with a menu of their own: (label, build)
         self._settings = None     # its pages in Settings: {"pages", "build", "sidebar"}, see add_settings()
+        self._tool = None         # its tab in the Tools panel: (name, build), see add_tool()
         self._blocks = {}         # in the main window: id -> {"title", "build", "place", "height"}
         self._ready = False       # True when activate() is done: then the blocks can be made
         self._events = {e: [] for e in EVENTS}
@@ -135,6 +136,26 @@ class PluginAPI:
         """Open Settings on one of this plugin's pages (see add_settings)."""
         if self._settings is not None:
             self._app.open_settings(f"plugin/{self.id}/{index}")
+
+    def add_tool(self, name, build):
+        """A tool of this plugin: a tab in the Tools panel, which the button next to Settings opens on top of the
+        player's window. build(host) makes it, the first time it's shown: put its contents in host.frame (a
+        ttk.Frame). It stays made while the panel is closed, until the plugin is turned off. host.show() opens
+        the panel on it, host.shown tells if it's on screen now, and host.set_count(n) puts a number next to
+        its name and on the button (0: none), such as how many downloads are running. build can return an
+        object with shown() (it's on screen now), hidden() (the panel was closed, or another tool is shown)
+        and closed() (it's taken away: the plugin is turned off)."""
+        self._tool = (" ".join(str(name).split()) or self.name, build)
+        self._manager.changed()
+
+    def open_tool(self):
+        """Open the Tools panel on this plugin's tool (see add_tool)."""
+        if self._tool is not None:
+            self._app.tools.show(self.id)
+
+    def tool(self):
+        """The host of this plugin's tool (see add_tool), or None while there's none."""
+        return self._app.tools.host(self.id) if self._tool is not None else None
 
     def add_song_menu_item(self, label, callback, when=None, albums=False):
         """An item in the menu when you right-click songs; callback(paths). when(paths): should it be there
@@ -639,6 +660,7 @@ class PluginManager:
         api._song_menus.clear()
         api._blocks.clear()
         api._settings = None
+        api._tool = None
         api.mark_requested({})
         for callbacks in api._events.values():
             callbacks.clear()
@@ -701,6 +723,11 @@ class PluginManager:
         """[(plugin info, the titles of its pages)] of the running plugins that have pages in Settings."""
         return [(info, list(info.api._settings["pages"])) for info in self.plugins.values()
                 if info.running and info.api._settings is not None]
+
+    def tools(self):
+        """[(plugin info, name, build)] of the running plugins that have a tool."""
+        return [(info, *info.api._tool) for info in self.plugins.values()
+                if info.running and info.api._tool is not None]
 
     def shows_in_sidebar(self, info):
         return self.in_sidebar.get(info.id, info.api is not None and info.api._settings is not None
