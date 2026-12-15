@@ -4,12 +4,15 @@
 - up or down inside a playlist or Up next, to change the order (a line shows where they go).
 
 Files and folders dragged from Explorer (FilesFromOutside) use the same label and places. Anywhere
-else in the window, they're added to the playlist that's open, or to All music."""
+else in the window, they're added to the playlist that's open, or to All music. Playlist files
+(.m3u, .m3u8) are imported as a playlist, or added to the playlist in the sidebar they're dropped on."""
 
 import os
 import queue
 import threading
 import tkinter as tk
+
+from ..core.playlistfile import EXTENSIONS as LIST_EXTENSIONS
 
 DRAG_DISTANCE = 6   # pixels the mouse must move before a click becomes a drag
 EDGE = 18           # pixels from the table's top/bottom edge where dragging scrolls it
@@ -27,6 +30,7 @@ class SongDrag:
         self._songs = None        # songs being dragged (None while not dragging)
         self._ghost = None        # little window that follows the mouse
         self._target = None       # (kind, name, listbox, index) under the mouse
+        self.lists = None         # playlist files dragged from outside: (first file name, how many)
         self._pointer = (0, 0)    # last mouse position (screen coordinates)
         self._scroll_job = None
         self._side_job = None     # the same, for the sidebar
@@ -97,6 +101,8 @@ class SongDrag:
         return self._ghost is not None
 
     def cancel(self):
+        self.lists = None
+        self.app.drop_sign.hide()
         self._set_target(None)
         self._line.place_forget()
         if self._side_job is not None:
@@ -289,6 +295,21 @@ class SongDrag:
         self._pointer = (x_root, y_root)
         self._scroll_side()
         target = self._target_at(x_root, y_root)
+        if self.lists:
+            # Playlist files: on a playlist in the sidebar, their songs go there; elsewhere they're imported.
+            if target is not None and target[0] == "playlist":
+                self.app.drop_sign.hide()
+                action = f"Add its songs to “{target[1]}”" if self.lists[1] == 1 else \
+                    f"Add their songs to “{target[1]}”"
+            else:
+                target = ("import", None, None, None)
+                self.app.drop_sign.show(self.lists[0])
+                action = "Import as a playlist" if self.lists[1] == 1 else "Import each as a playlist"
+            self._set_target(target)
+            self._action.configure(fg=self.accent, text=action)
+            self._ghost.geometry(f"+{x_root + 16}+{y_root + 14}")
+            self._ghost.lift()
+            return
         if target is None or target[0] == "reorder":
             view = self.app.view
             kind = {("queue",): "queue", ("favourites",): "favourite"}.get(view) if isinstance(view, tuple) else \
@@ -352,12 +373,19 @@ class FilesFromOutside:
             event = self.drop.events.get()
             if event[0] == "enter":
                 self._what = self._describe(event[1])
+                lists = [p for p in event[1] if os.path.splitext(p)[1].lower() in LIST_EXTENSIONS]
+                if app.drag.active and not app.drag.dragging:
+                    app.drag.files_gone()
+                # (only when all of them are playlist files: dropped among music, they're imported as well)
+                app.drag.lists = (os.path.basename(lists[0]), len(lists)) if len(lists) == len(event[1]) else None
             elif event[0] == "over":
                 over = event[1:]       # (only the last one matters)
             else:
                 if event[0] == "drop" and self._what and not app.root.grab_current():
                     app.drag.files_over(self._what, *event[2:])
-                    self._dropped(event[1], *app.drag.files_gone())
+                    target = app.drag._target
+                    on_side = bool(target and target[2] is app.nav_pl)     # on a playlist in the sidebar
+                    self._dropped(event[1], *app.drag.files_gone(), on_side=on_side)
                 elif app.drag.active and not app.drag.dragging:
                     app.drag.files_gone()
                 self._what = over = None
@@ -370,8 +398,16 @@ class FilesFromOutside:
     def _describe(paths):
         return os.path.basename(paths[0]) or paths[0] if len(paths) == 1 else f"{len(paths):,} items"
 
-    def _dropped(self, paths, kind, name):
+    def _dropped(self, paths, kind, name, on_side=False):
         app = self.app
+        lists = [p for p in paths if os.path.splitext(p)[1].lower() in LIST_EXTENSIONS and os.path.isfile(p)]
+        if lists:
+            paths = [p for p in paths if p not in lists]
+            into = name if kind == "playlist" and on_side else None
+            # After this drop is done with (the check waits for an answer).
+            app.root.after(10, lambda: app.import_playlist_files(lists, into))
+            if not paths or kind == "import":
+                return
         folders = [p for p in paths if os.path.isdir(p)]
         if kind == "library":
             app.add_dropped(folders, [p for p in paths if p not in folders])

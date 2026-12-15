@@ -54,6 +54,8 @@ from .control import autostart, streamdeck
 from .ui.duplicates import DuplicatesWindow
 from .ui.settings import SettingsWindow
 from .ui.tools import ToolsPanel
+from .ui.playlistfiles import ADD, KEEP, REPLACE, DropSign, ImportCheck, SaveChoice
+from .core import playlistfile
 from .core.storage import Storage
 from .ui.layout import (NEXT, PAUSE, PLAY, PREVIOUS, REPEAT, REPEAT_ONE, SHUFFLE, SLEEP, SPEAKER, STOP, Arranger,
                         IconButton, ShortLabel, StatusCopy, StatusLabel)
@@ -574,6 +576,8 @@ class MusicApp:
         self._unmute_volume = None  # volume to go back to after "mute"
         self.settings_window = None  # the Settings window while it's open
         self.tools = ToolsPanel(self)       # the tools of plugins, on top of the window
+        self.drop_sign = DropSign(self)     # while a playlist file is dragged over the window
+        self.pl_files = {"relative": False, "info": True, "folder": ""}     # how playlist files are saved
         self.arranger = Arranger(self)      # puts the blocks of this window in their places
         self.layout_id = layouts.DEFAULT    # Settings › Layout (see core/layouts.py)
         self.layouts_dir = os.path.join(DATA_DIR, "layouts")    # the user's own
@@ -992,7 +996,7 @@ class MusicApp:
         self.arranger.parts.update(smart_head=smart_head, smart=self.nav_smart, playlists_head=head)
         ttk.Label(head, text="PLAYLISTS", style="SideHead.TLabel", font=fonts.SIDE_HEAD).pack(side="left")
         self.new_pl_btn = ttk.Button(head, text="＋ New", style="Main.Side.TButton",
-                                     command=self.new_playlist)
+                                     command=self._new_playlist_menu)
         self.new_pl_btn.pack(side="right")
 
         self.nav_pl = tk.Listbox(side, height=1, **box_opts)
@@ -1836,6 +1840,148 @@ class MusicApp:
         self._save_state()
         return name
 
+    def _new_playlist_menu(self):
+        """＋ New: a new playlist, one from a file, or all of them saved as files."""
+        menu = tk.Menu(self.root, tearoff=False)
+        menu.add_command(label="New playlist", command=self.new_playlist)
+        menu.add_command(label="Import playlist file…   (.m3u, .m3u8)", command=self.import_playlist_files)
+        menu.add_separator()
+        menu.add_command(label="Save all playlists as files…", command=self.save_all_playlist_files,
+                         state="normal" if self.playlists else "disabled")
+        button = self.new_pl_btn
+        menu.tk_popup(button.winfo_rootx(), button.winfo_rooty() + button.winfo_height())
+
+    def unique_playlist_name(self, name):
+        """The name, or "Name (2)", "Name (3)", … when it's taken."""
+        if name not in self.playlists:
+            return name
+        n = 2
+        while f"{name} ({n})" in self.playlists:
+            n += 1
+        return f"{name} ({n})"
+
+    # Playlist files (.m3u, .m3u8) ------------------------------------------
+    def import_playlist_files(self, paths=None, into=None):
+        """Each file becomes a playlist (into: its songs are added to that playlist), after a check."""
+        if paths is None:
+            paths = filedialog.askopenfilenames(
+                title="Import playlist files", parent=self.root, initialdir=self.pl_files.get("folder") or None,
+                filetypes=[("Playlist files", "*.m3u8 *.m3u"), ("All files", "*.*")])
+            if not paths:
+                return
+            self.pl_files["folder"] = os.path.dirname(paths[0])
+            self._save_state()
+        for path in map(os.path.normpath, paths):
+            if self._closed:
+                return
+            self._import_playlist_file(path, into if into in self.playlists else None)
+
+    def _import_playlist_file(self, path, into):
+        self.root.configure(cursor="watch")
+        self.root.update_idletasks()
+        try:
+            imported = playlistfile.Imported(path, self.meta, self._can_play)
+        except OSError as error:
+            messagebox.showerror("Import playlist file", f"“{os.path.basename(path)}” can't be read.\n\n{error}",
+                                 parent=self.root)
+            return
+        finally:
+            self.root.configure(cursor="")
+        how = ImportCheck(self, imported, into).ask()
+        if how is None:
+            return
+        name = into
+        if name is None:
+            name = imported.name
+            if name in self.playlists and how == KEEP:
+                name = self.unique_playlist_name(name)
+            if name not in self.playlists or how == REPLACE:
+                self.playlists[name] = []
+                if self.view == name:
+                    self._rebuild_rows()
+            self._refresh_playlist_nav()
+            self._save_state()
+            self.show_view(name)
+        self.take_files("playlist", name, imported.songs)
+
+    @staticmethod
+    def _can_play(path):
+        return os.path.splitext(path)[1].lower() in SUPPORTED_EXTENSIONS
+
+    def _ask_save_choices(self, heading, sub, button):
+        choices = SaveChoice(self, heading, sub, button, relative=self.pl_files.get("relative", False),
+                             info=self.pl_files.get("info", True)).ask()
+        if choices is not None:
+            self.pl_files["relative"], self.pl_files["info"] = choices
+            self._save_state()
+        return choices
+
+    def save_playlist_file(self, name):
+        songs = list(self.playlists.get(name, ()))
+        choices = self._ask_save_choices(f"Save “{name}” as a file", f"{plural(len(songs))} · then you choose where",
+                                         "Save…")
+        if choices is None:
+            return
+        path = filedialog.asksaveasfilename(
+            title="Save as playlist file", parent=self.root, initialdir=self.pl_files.get("folder") or None,
+            initialfile=playlistfile.file_name(name) + ".m3u8", defaultextension=".m3u8",
+            filetypes=[("Playlist files", "*.m3u8"), ("Old playlist files", "*.m3u")])
+        if not path:
+            return
+        path = os.path.normpath(path)
+        self.pl_files["folder"] = os.path.dirname(path)
+        self._save_state()
+        try:
+            playlistfile.write(path, songs, self.meta, *choices)
+        except OSError as error:
+            messagebox.showerror("Save as playlist file", f"“{os.path.basename(path)}” can't be saved.\n\n{error}",
+                                 parent=self.root)
+            return
+        self._flash(f"Saved “{name}” as {os.path.basename(path)}")
+
+    def save_all_playlist_files(self):
+        if not self.playlists:
+            return
+        n = len(self.playlists)
+        choices = self._ask_save_choices(
+            f"Save all {n:,} playlists as files" if n > 1 else "Save the playlist as a file",
+            "One file each, named after the playlist · then you choose the folder", "Choose folder…")
+        if choices is None:
+            return
+        folder = filedialog.askdirectory(title="Save the playlists in", parent=self.root,
+                                         initialdir=self.pl_files.get("folder") or None, mustexist=True)
+        if not folder:
+            return
+        folder = os.path.normpath(folder)
+        self.pl_files["folder"] = folder
+        self._save_state()
+        files, taken = {}, set()
+        for name in self.playlists:
+            base = playlistfile.file_name(name)
+            file, i = base, 2
+            while file.casefold() in taken:
+                file, i = f"{base} ({i})", i + 1
+            taken.add(file.casefold())
+            files[name] = os.path.join(folder, file + ".m3u8")
+        there = [p for p in files.values() if os.path.exists(p)]
+        if there and not messagebox.askyesno(
+                "Save all playlists as files",
+                (f"“{os.path.basename(there[0])}” is" if len(there) == 1 else f"{len(there):,} of the files are")
+                + f" in that folder already. Replace {'it' if len(there) == 1 else 'them'}?", parent=self.root):
+            return
+        failed = []
+        for name, path in files.items():
+            try:
+                playlistfile.write(path, self.playlists[name], self.meta, *choices)
+            except OSError:
+                failed.append(os.path.basename(path))
+        if failed:
+            messagebox.showerror("Save all playlists as files", "These couldn't be saved:\n\n" + "\n".join(failed),
+                                 parent=self.root)
+        saved = len(files) - len(failed)
+        if saved:
+            self._flash(f"Saved {plural(saved, 'playlist')} in {os.path.basename(folder) or folder}")
+
     def _ask_unique_name(self, title, prompt, initial, current=None):
         while True:
             name = ask_name(self.root, title, prompt, initial)
@@ -1950,6 +2096,7 @@ class MusicApp:
             self._add_queue_items(menu, self._list_songs(name))
             menu.add_separator()
             menu.add_command(label="Rename…", command=lambda: self.rename_playlist(name))
+            menu.add_command(label="Save as playlist file…", command=lambda: self.save_playlist_file(name))
             menu.add_command(label="Clear…", command=lambda: self.clear_playlist(name))
             menu.add_command(label="Delete", command=lambda: self.delete_playlist(name))
             menu.add_separator()
@@ -2112,7 +2259,8 @@ class MusicApp:
     @staticmethod
     def _can_drop(path):
         """(Called in the middle of Tk's work: don't touch the window here.)"""
-        return os.path.splitext(path)[1].lower() in SUPPORTED_EXTENSIONS or os.path.isdir(path)
+        ext = os.path.splitext(path)[1].lower()
+        return ext in SUPPORTED_EXTENSIONS or ext in playlistfile.EXTENSIONS or os.path.isdir(path)
 
     @staticmethod
     def songs_in(paths):
@@ -4412,6 +4560,7 @@ class MusicApp:
             "plugins_in_sidebar": self.plugins.in_sidebar,
             "whole_artists": self.whole_artists,
             "tools_width": self.tools.width,
+            "playlist_files": self.pl_files,
             "now_playing": self._now_playing_state(),
         }
         self.storage.save(data)  # writes only the files that changed
@@ -4473,6 +4622,10 @@ class MusicApp:
         hidden = data.get("hidden_plugins")
         self.plugins.hidden = {p for p in hidden if isinstance(p, str)} - self.plugins.enabled \
             if isinstance(hidden, list) else set()
+        files = data.get("playlist_files")
+        files = files if isinstance(files, dict) else {}
+        self.pl_files = {"relative": files.get("relative") is True, "info": files.get("info") is not False,
+                         "folder": files["folder"] if isinstance(files.get("folder"), str) else ""}
         width = data.get("tools_width")
         self.tools.width = width if isinstance(width, int) and not isinstance(width, bool) and width >= 0 else 0
         in_sidebar = data.get("plugins_in_sidebar")

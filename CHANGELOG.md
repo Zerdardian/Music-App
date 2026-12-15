@@ -9,6 +9,21 @@ wasn't kept.
 
 ## Music Player
 
+### 1.19.0 (2026-12-15)
+- Playlist files (.m3u and .m3u8), which most players use. “＋ New” next to PLAYLISTS has a menu now:
+  a new playlist, “Import playlist file…”, or “Save all playlists as files…” into a folder you choose.
+  Right-click a playlist › “Save as playlist file…” saves one. - 1.19.0
+- Before importing, you see how many of the songs are in your library: at the place the file says,
+  or found by their title, artist or file name when they had moved. Songs that aren't found are
+  listed and left out. When there's a playlist with that name already, keep both, replace it, or add
+  the songs that aren't in it yet. - 1.19.0
+- When saving, choose full paths or paths from the file's own folder (for copying music and file
+  together), and whether title, artist and length go in too. Files are saved as .m3u8, and your
+  choices are kept for next time. - 1.19.0
+- Drag a playlist file onto the player to import it, or onto a playlist in the sidebar to add its
+  songs there. - 1.19.0
+- Only the playlist file is written: the songs themselves are only looked at. - 1.19.0
+
 ### 1.18.3 (2026-12-15)
 - The settings of plugins are in Settings now, under Plugins, like a tree: click a plugin to see its
   page, or click Twitch to open its pages. The sidebar of the player only keeps Twitch, which you use
