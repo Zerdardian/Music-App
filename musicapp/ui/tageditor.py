@@ -119,6 +119,7 @@ class TagEditor:
         bottom = ttk.Frame(win, padding=(20, 8, 20, 18))
         bottom.pack(fill="x", side="bottom")
         self.named = [p for p in self.paths if not is_steam(p)]
+        self.bottom = bottom
         self.fill_button = ttk.Button(bottom, text="Fill in from the file names" if many else
                                       "Fill in from the file name", command=self.fill)
         self.fill_button.pack(side="left")
@@ -126,10 +127,14 @@ class TagEditor:
             self.fill_button.state(["disabled"])
         where = (_short(self.paths[0]) if not many else f"{len(self.paths)} files") if self.named else \
             "Steam's soundtrack files are left as they are"
-        ttk.Label(bottom, text=where, style="Muted.TLabel", wraplength=260, font=fonts.SMALL).pack(
-            side="left", padx=(10, 0))
-        ttk.Button(bottom, text="Save", style="Accent.TButton", command=self.save).pack(side="right")
-        ttk.Button(bottom, text="Cancel", command=win.destroy).pack(side="right", padx=8)
+        self.where_text = where
+        self.where = ttk.Label(bottom, text=where, style="Muted.TLabel", wraplength=260, font=fonts.SMALL)
+        self.where.pack(side="left", padx=(10, 0))
+        self.save_button = ttk.Button(bottom, text="Save", style="Accent.TButton", command=self.save)
+        self.save_button.pack(side="right")
+        self.cancel_button = ttk.Button(bottom, text="Cancel", command=win.destroy)
+        self.cancel_button.pack(side="right", padx=8)
+        self.saving = False
 
         self._show_cover()
         win.update_idletasks()
@@ -336,10 +341,59 @@ class TagEditor:
         if not changes and self.cover is None and not per_song:
             self.win.destroy()
             return
-        self.win.configure(cursor="watch")
-        self.win.update()
-        failed = self.app.apply_tag_changes(self.paths, changes, self.cover, per_song=per_song)
-        self.win.configure(cursor="")
+        if self.saving:
+            return
+        if len(self.paths) == 1:
+            self.win.configure(cursor="watch")
+            self.win.update()
+            failed = self.app.apply_tag_changes(self.paths, changes, self.cover, per_song=per_song)
+            self.win.configure(cursor="")
+            self._saved(failed)
+            return
+        # More songs: a few at a time, with how far it is.
+        self.saving = True
+        self._busy(True)
+        self.app.apply_tag_changes(self.paths, changes, self.cover, per_song=per_song,
+                                   progress=self._progress, done=self._saved)
+
+    def _busy(self, on):
+        for button in (self.save_button, self.cancel_button, self.fill_button):
+            button.state(["disabled"] if on else ["!disabled"])
+        if not self.named:
+            self.fill_button.state(["disabled"])
+        if on:
+            style = ttk.Style(self.win)
+            style.configure("Saving.Horizontal.TProgressbar", troughcolor=self.panel, background=self.accent,
+                            bordercolor=self.panel, lightcolor=self.accent, darkcolor=self.accent, thickness=6)
+            self.bar = ttk.Progressbar(self.bottom, style="Saving.Horizontal.TProgressbar", length=160,
+                                       maximum=len(self.paths), mode="determinate")
+            self.fill_button.pack_forget()      # (the bar takes its place, so the window keeps its size)
+            self.where.pack_configure(padx=(0, 0))
+            self.bar.pack(side="left", padx=(12, 0), after=self.where)
+            self.where.configure(text=f"Saving 0 of {len(self.paths):,}…")
+            self.win.configure(cursor="watch")
+            self.win.protocol("WM_DELETE_WINDOW", lambda: None)     # (not halfway)
+            self.win.unbind("<Escape>")
+        else:
+            self.bar.destroy()
+            self.fill_button.pack(side="left", before=self.where)
+            self.where.pack_configure(padx=(10, 0))
+            self.where.configure(text=self.where_text)
+            self.win.configure(cursor="")
+            self.win.protocol("WM_DELETE_WINDOW", self.win.destroy)
+            self.win.bind("<Escape>", lambda e: self.win.destroy())
+
+    def _progress(self, count):
+        if self.win.winfo_exists():
+            self.bar.configure(value=count)
+            self.where.configure(text=f"Saving {count:,} of {len(self.paths):,}…")
+
+    def _saved(self, failed):
+        if not self.win.winfo_exists():
+            return
+        if self.saving:
+            self.saving = False
+            self._busy(False)
         if failed:
             lines = [f"• {os.path.basename(p)}: {msg}" for p, msg in failed[:6]]
             if len(failed) > 6:

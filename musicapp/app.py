@@ -2743,40 +2743,62 @@ class MusicApp:
     def edit_songs(self, songs):
         TagEditor(self, songs, (BG, PANEL, FG, MUTED, ACCENT, TRACK_BG))
 
-    def apply_tag_changes(self, paths, changes, cover, per_song=None):
+    def apply_tag_changes(self, paths, changes, cover, per_song=None, progress=None, done=None):
         """Write new tags / cover into files, then show the new info everywhere. per_song: {path: {field: value}}
         on top of the changes for all (such as titles from the file names).
-        Returns [(path, error message)] for files that couldn't be changed."""
-        # The playing song's file is open: let go of it while it's rewritten.
-        resume = self.player.release() if self.player.current in paths else None
-        failed, done = [], []
-        try:
-            for path in paths:
-                try:
-                    write_tags(path, {**(per_song or {}).get(path, {}), **changes}, cover)
-                    done.append(path)
-                except TagError as exc:
-                    failed.append((path, str(exc)))
-        finally:
-            self.player.restore(resume)
+        Without done: all at once, and returns [(path, error message)] for files that couldn't be changed.
+        With done: a few files at a time with the window working in between; progress(number so far) along
+        the way, and done([(path, error message)]) at the end."""
+        todo, details, failed = list(paths), {}, []
 
-        # Read the files back, so what's shown is exactly what's in them.
-        details = {}
-        for path in done:
+        def write(path):
+            # The playing song's file is open: let go of it while it's rewritten.
+            resume = self.player.release() if self.player.current == path else None
+            try:
+                write_tags(path, {**(per_song or {}).get(path, {}), **changes}, cover)
+            except TagError as exc:
+                failed.append((path, str(exc)))
+                return
+            finally:
+                self.player.restore(resume)
+            # Read the file back, so what's shown is exactly what's in it.
             try:
                 stat = os.stat(path)
             except OSError:
-                continue
+                return
             details[path] = read_metadata(path)
             self.cache.put(path, stat, details[path])
-        self._show_details(details, new_cover=cover is not None)
-        self._update_now_playing()
-        if done:
-            self.cache.save(self.library + self._unloaded_saved)
-            self.covers.save_thumb_cache(self.album_rows)
-            self._flash(f"Saved info of {plural(len(done))}" if len(done) != 1
-                        else f"Saved “{self.meta[done[0]]['title']}”")
-        return failed
+
+        def finish():
+            self._show_details(details, new_cover=cover is not None)
+            self._update_now_playing()
+            if details:
+                self.cache.save(self.library + self._unloaded_saved)
+                self.covers.save_thumb_cache(self.album_rows)
+                first = next(iter(details))
+                self._flash(f"Saved info of {plural(len(details))}" if len(details) != 1
+                            else f"Saved “{self.meta[first]['title']}”")
+
+        if done is None:
+            for path in todo:
+                write(path)
+            finish()
+            return failed
+
+        def step():
+            if self._closed:
+                return
+            until = time.monotonic() + 0.04
+            while todo and time.monotonic() < until:
+                write(todo.pop(0))
+            if progress is not None:
+                progress(len(paths) - len(todo))
+            if todo:
+                self.root.after(5, step)
+                return
+            finish()
+            done(failed)
+        step()
 
     def save_cover(self, paths, cover, progress=None, done=None):
         """Put a cover (image bytes, mime type) in songs that have none, or take it out again ("remove").

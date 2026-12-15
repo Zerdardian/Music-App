@@ -30,6 +30,8 @@ wasn't kept.
 - With more songs selected, it shows what it found first: the album, year and (if you tick it) album
   artist from the folder, and the track and title of each song from its file name. Fill in a whole
   album in one go. Steam's soundtrack files are left as they are. - 1.19.1
+- Saving the info of more songs no longer freezes the player for a moment: it shows “Saving 5 of 12…”
+  with a bar while it works through them. - 1.19.1
 
 ### 1.19.0 (2026-12-15)
 - Playlist files (.m3u and .m3u8), which most players use. “＋ New” next to PLAYLISTS has a menu now:
