@@ -1,4 +1,4 @@
-"""The Discord status window: if it's connected, what others see now, and the choices."""
+"""The Discord status page in Settings: if it's connected, what others see now, and the choices."""
 
 import os
 import time
@@ -22,18 +22,13 @@ def clock(seconds):
     return f"{int(seconds) // 60}:{int(seconds) % 60:02d}"
 
 
-class StatusWindow:
-    def __init__(self, plugin):
+class StatusPage:
+    def __init__(self, plugin, host):
         self.plugin = plugin
         api = plugin.api
         self.colors = colors = api.colors()
-        win = self.win = api.open_window("Discord status", "520x475")
-        win.resizable(False, False)
-        win.transient(api.root)
-        win.protocol("WM_DELETE_WINDOW", self.close)
-        win.bind("<Escape>", lambda e: self.close())
-        page = ttk.Frame(win, padding=(26, 18, 26, 18))
-        page.pack(fill="both", expand=True)
+        win = self.win = host.win
+        page = host.frames[0]
 
         self.on = tk.BooleanVar(win, plugin.settings["on"])
         ttk.Checkbutton(page, text="Show what I'm listening to on Discord", variable=self.on, takefocus=0,
@@ -119,11 +114,5 @@ class StatusWindow:
             else:
                 label.pack_forget()
 
-    def lift(self):
-        self.win.deiconify()
-        self.win.lift()
-        self.win.focus_set()
-
-    def close(self):
+    def closed(self):
         self.plugin.window = None
-        self.win.destroy()

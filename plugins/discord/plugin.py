@@ -1,14 +1,14 @@
 """Discord status plugin: the song that's playing, on the user's Discord profile.
 
     connection.py  talks to the Discord app on this PC
-    window.py      the window: what to show, and how it looks
+    window.py      its page in Settings: what to show, and how it looks
     logo.png       the picture on the profile (Discord gets it from GitHub, see LOGO)
 """
 
 import time
 
 from .connection import Connection
-from .window import StatusWindow
+from .window import StatusPage
 
 # The application on https://discord.com/developers/applications. Its name is what shows after
 # "Listening to". This number isn't a secret.
@@ -95,17 +95,13 @@ class Status:
             activity["timestamps"] = {"start": self._start, "end": self._start + round(song["length"] * 1000)}
         return activity
 
-    # ------------------------------------------------------------ window
-    def open(self):
-        if self.window is not None:
-            self.window.lift()
-        else:
-            self.window = StatusWindow(self)
+    # ------------------------------------------------------------ its page in Settings
+    def make_page(self, host):
+        self.window = StatusPage(self, host)
+        return self.window
 
     def close(self):
         self.connection.stop()
-        if self.window is not None:
-            self.window.close()
 
 
 _plugin = None
@@ -114,7 +110,7 @@ _plugin = None
 def activate(api):
     global _plugin
     _plugin = Status(api)
-    api.add_sidebar_item("Discord status", _plugin.open)
+    api.add_settings(["Discord status"], _plugin.make_page)
 
 
 def deactivate(api):

@@ -28,7 +28,7 @@ from .questions import LONGEST as LONGEST_QUESTION, MOST as MOST_QUESTIONS, STAN
 from .requests import Requests, named
 from .texts import MOST_AT_ONCE, ON_ITS_OWN, TEXTS, Said, Texts, fill
 from .viewers import SAME, Badges
-from .window import TwitchWindow
+from .window import PAGES, TwitchWindow
 
 # The commands: id -> (standard name, what it does). Names and on/off can be changed.
 COMMANDS = {"song": ("!song", "Tells which song is playing"),
@@ -625,18 +625,19 @@ class Twitch:
         self.skip_by_hand()
         self.api.flash(f"Skipped, and blocked for requests: “{song['title']}”")
 
-    # ------------------------------------------------------------ window
+    # ------------------------------------------------------------ the pages in Settings
     def open(self):
-        if self.window is not None:
-            self.window.lift()
-        else:
-            self.window = TwitchWindow(self, COMMANDS)
+        self.api.open_settings(TwitchWindow.first_page(self))
+
+    def make_pages(self, host):
+        self.window = TwitchWindow(self, COMMANDS, host)
+        return self.window
 
     def close(self):
         self._login += 1
         self.disconnect(show=False)
         if self.window is not None:
-            self.window.close()
+            self.window.closed()
 
 
 _plugin = None
@@ -645,7 +646,7 @@ _plugin = None
 def activate(api):
     global _plugin
     _plugin = Twitch(api)
-    api.add_sidebar_item("Twitch", _plugin.open)
+    api.add_settings(PAGES, _plugin.make_pages, sidebar=True)
     api.add_song_menu("Not for song requests", _plugin.blocked.menu)
     api.add_block("requests", "Song requests", lambda block: RequestsBlock(_plugin, block), place="side", height=200)
 

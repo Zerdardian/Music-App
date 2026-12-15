@@ -2030,7 +2030,7 @@ class MusicApp:
 
     # ------------------------------------------------------------- library
     def open_settings(self, page=None):
-        """Open Settings (on `page`: "library", "playback", "history" or "controls")."""
+        """Open Settings (on `page`: "library", "playback", "history", "controls", or "plugin/<id>/<page>")."""
         if self.settings_window is not None:
             self.settings_window.lift(page)
         else:
@@ -4350,6 +4350,7 @@ class MusicApp:
             "plugins": sorted(self.plugins.enabled),
             "trusted_plugins": self.plugins.trusted,
             "hidden_plugins": sorted(self.plugins.hidden),
+            "plugins_in_sidebar": self.plugins.in_sidebar,
             "now_playing": self._now_playing_state(),
         }
         self.storage.save(data)  # writes only the files that changed
@@ -4411,6 +4412,9 @@ class MusicApp:
         hidden = data.get("hidden_plugins")
         self.plugins.hidden = {p for p in hidden if isinstance(p, str)} - self.plugins.enabled \
             if isinstance(hidden, list) else set()
+        in_sidebar = data.get("plugins_in_sidebar")
+        self.plugins.in_sidebar = {p: v for p, v in in_sidebar.items() if isinstance(v, bool)} \
+            if isinstance(in_sidebar, dict) else {}
         trusted = data.get("trusted_plugins")
         self.plugins.trusted = {p: f for p, f in trusted.items() if isinstance(f, str)} \
             if isinstance(trusted, dict) else {}

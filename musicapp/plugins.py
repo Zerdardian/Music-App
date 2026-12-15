@@ -99,6 +99,7 @@ class PluginAPI:
         self._items = []          # sidebar items: (label, callback)
         self._song_items = []     # song menu items: (label, callback, when, also for albums)
         self._song_menus = []     # the same with a menu of their own: (label, build)
+        self._settings = None     # its pages in Settings: {"pages", "build", "sidebar"}, see add_settings()
         self._blocks = {}         # in the main window: id -> {"title", "build", "place", "height"}
         self._ready = False       # True when activate() is done: then the blocks can be made
         self._events = {e: [] for e in EVENTS}
@@ -118,6 +119,22 @@ class PluginAPI:
         """An item in the sidebar's PLUGINS list; callback() when it's clicked."""
         self._items.append((str(label), callback))
         self._manager.changed()
+
+    def add_settings(self, pages, build, sidebar=False):
+        """Pages of this plugin in Settings, under Plugins › (its name). pages: their titles; with only one,
+        that's the plugin's own page. build(host) makes them, the first time Settings shows one of them: put
+        their contents in host.frames, one ttk.Frame for each page. host.win is the Settings window, and
+        host.show(index) goes to another page. build can return an object with shown(index) (that page is
+        shown now) and closed() (Settings is closed). sidebar: also an item with the plugin's name in the
+        player's sidebar that opens them; the user can change that on the pages."""
+        self._settings = {"pages": [" ".join(str(p).split()) for p in pages] or [self.name], "build": build,
+                          "sidebar": bool(sidebar)}
+        self._manager.changed()
+
+    def open_settings(self, index=0):
+        """Open Settings on one of this plugin's pages (see add_settings)."""
+        if self._settings is not None:
+            self._app.open_settings(f"plugin/{self.id}/{index}")
 
     def add_song_menu_item(self, label, callback, when=None, albums=False):
         """An item in the menu when you right-click songs; callback(paths). when(paths): should it be there
@@ -427,6 +444,7 @@ class PluginManager:
         self.enabled = set()       # ids the user turned on (saved in the settings)
         self.trusted = {}          # id -> fingerprint of the files the user said yes to (saved too)
         self.hidden = set()        # ids that aren't in the list in Settings (saved too); always off
+        self.in_sidebar = {}       # id -> is the item that opens its pages in Settings in the sidebar? (saved too)
         self.paused = False        # started without plugins: none runs until the next start
         self.refused = []          # names of plugins that were on, but weren't started without asking
         # Python would run what's saved in a plugin's __pycache__ instead of the code itself, and
@@ -620,6 +638,7 @@ class PluginManager:
         api._song_items.clear()
         api._song_menus.clear()
         api._blocks.clear()
+        api._settings = None
         api.mark_requested({})
         for callbacks in api._events.values():
             callbacks.clear()
@@ -670,8 +689,26 @@ class PluginManager:
 
     def sidebar_items(self):
         """[(plugin info, label, callback)] of the running plugins."""
-        return [(info, label, cb) for info in self.plugins.values() if info.running
-                for label, cb in info.api._items]
+        items = []
+        for info in self.plugins.values():
+            if info.running:
+                if info.api._settings is not None and self.shows_in_sidebar(info):
+                    items.append((info, info.name, info.api.open_settings))
+                items += [(info, label, cb) for label, cb in info.api._items]
+        return items
+
+    def settings_pages(self):
+        """[(plugin info, the titles of its pages)] of the running plugins that have pages in Settings."""
+        return [(info, list(info.api._settings["pages"])) for info in self.plugins.values()
+                if info.running and info.api._settings is not None]
+
+    def shows_in_sidebar(self, info):
+        return self.in_sidebar.get(info.id, info.api is not None and info.api._settings is not None
+                                   and info.api._settings["sidebar"])
+
+    def show_in_sidebar(self, pid, on):
+        self.in_sidebar[pid] = bool(on)
+        self.changed()
 
     def blocks(self):
         """{"plugin/block": (plugin info, the block's details)} of the running plugins."""

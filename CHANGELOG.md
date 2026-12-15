@@ -9,6 +9,13 @@ wasn't kept.
 
 ## Music Player
 
+### 1.18.3 (2026-12-15)
+- The settings of plugins are in Settings now, under Plugins, like a tree: click a plugin to see its
+  page, or click Twitch to open its pages. The sidebar of the player only keeps what you use often:
+  Twitch and YouTube. Tick "Also in the sidebar of the player" on a plugin's page to change that. - 1.18.3
+- For makers of plugins: `add_settings()` puts pages of your plugin in Settings, and `open_settings()`
+  opens them. See the plugins README. - 1.18.3
+
 ### 1.18.2 (2026-12-15)
 - New versions of the Twitch and YouTube plugins, see below. - 1.18.2
 - Fixed: a double click on a plugin in the sidebar could open another plugin too. - 1.18.2
@@ -163,6 +170,9 @@ wasn't kept.
 ## Plugins
 
 ### Discord status
+**1.1.0** (2026-12-15)
+- Its settings are in Settings › Plugins › Discord status, instead of the sidebar.
+
 **1.0.0** (2026-12-13)
 - Shows the title, artist and album on your Discord profile, with a bar for how far the song is.
 - Says "Paused" while the music is paused, for 10 minutes at most.
@@ -170,6 +180,9 @@ wasn't kept.
 - Choose what to show, and what's in the list of people after "Listening to".
 
 ### OBS overlay
+**1.1.0** (2026-12-15)
+- Its settings are in Settings › Plugins › OBS overlay, instead of a window of its own.
+
 **1.0.0** (2026-12-12)
 - The link for OBS works whether OBS or the player is opened first. - 1.0.0
 - Fixed: after restarting the player, OBS could keep showing the old song. - 1.0.0
@@ -181,6 +194,9 @@ wasn't kept.
 - The song that's playing as a wide bar, a card or only text, with colours from the cover. - 0.1.0
 
 ### Twitch
+**1.3.0** (2026-12-15)
+- Its pages are in Settings › Plugins › Twitch. Twitch in the sidebar opens them there.
+
 **1.2.1** (2026-12-15)
 - A list of everything that was requested, on the new Request history page: who asked, when, and whether it
   was played, skipped or taken out. Search in it, and put songs, or a whole day, in Up next or in a playlist.
@@ -252,6 +268,10 @@ wasn't kept.
 - A chat message for each new song - 1.0.0
 
 ### YouTube downloader
+**1.2.0** (2026-12-15)
+- Its settings, such as the folder for downloads and updating yt-dlp, are in Settings › Plugins ›
+  YouTube. Find and Downloads stay in the YouTube window, which has a link to them.
+
 **1.1.2** (2026-12-15)
 - Songs that viewers request go before the rest of the list, so they don't wait for a big playlist.
 - Fixed: if a viewer took back a request for a song you were downloading yourself, your download stopped
@@ -278,6 +298,9 @@ wasn't kept.
 - Leaves songs from Steam alone.
 
 ### Example
+**1.2.0** (2026-12-15)
+- Shows how to put a page in Settings.
+
 **1.1.0** (2026-12-13)
 - A clock to put in the player's window, with the songs you played.
 

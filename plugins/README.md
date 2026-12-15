@@ -56,7 +56,9 @@ def deactivate(api):      # optional
 
 | What | Use |
 |---|---|
-| `api.add_sidebar_item(label, callback)` | Adds an item under **PLUGINS** in the sidebar. `callback()` runs on click. |
+| `api.add_sidebar_item(label, callback)` | Adds an item under **PLUGINS** in the sidebar. `callback()` runs on click. For settings, use `add_settings` instead. |
+| `api.add_settings(pages, build, sidebar=False)` | Pages of the plugin in **Settings**, under Plugins, see [below](#pages-in-settings) (app 1.18.3 or newer). |
+| `api.open_settings(index=0)` | Opens Settings on one of those pages (app 1.18.3 or newer). |
 | `api.add_song_menu_item(label, callback, when=None, albums=False)` | Adds an item when you right-click songs. `callback(paths)` gets the selected songs. `when(paths)` decides if the item is there for these songs, and `albums=True` also puts it in the menu of an album (both app 1.17.0 or newer). |
 | `api.add_song_menu(label, build)` | A menu inside the menu when you right-click songs, an album or an artist. `build(paths, kind, name)` returns what's in it: a list of `(text, ticked, callback)`, or an empty list for no menu. `kind` is `"songs"`, `"album"` or `"artist"`, and `name` is what that album or artist is called (app 1.18.1 or newer). |
 | `api.add_block(id, title, build, place="side", height=120)` | A block in the main window itself, see [below](#blocks-in-the-main-window) (app 1.16.0 or newer). |
@@ -89,6 +91,38 @@ def deactivate(api):      # optional
 | `api.load_settings(default)` / `api.save_settings(dict)` | Loads or saves the plugin's own settings, in `data/plugins/<id>/`. |
 | `api.data_dir` / `api.plugin_dir` | Where the plugin can keep files, and where its code is. |
 | `api.log(text)` | Writes a line to today's file in `data/logs/plugins/`. |
+
+## Pages in Settings
+
+Settings is a tree: under **Plugins** is every plugin that has pages there, and a plugin with more pages
+opens like a folder. That's the place for what the user sets up once and then leaves alone. A tool
+that's used all the time, such as a search, is better in a window of its own, from the sidebar.
+
+```python
+from tkinter import ttk
+
+def activate(api):
+    api.add_settings(["Messages", "Rules"], lambda host: Pages(api, host))
+
+class Pages:
+    def __init__(self, api, host):
+        ttk.Label(host.frames[0], text="What to say").pack(anchor="w")
+        ttk.Label(host.frames[1], text="Who can do what").pack(anchor="w")
+
+    def shown(self, index):     # optional: that page is shown now
+        pass
+
+    def closed(self):           # optional: Settings was closed, so these pages are gone
+        pass
+```
+
+- `build(host)` runs the first time Settings shows one of the pages, each time Settings is opened again.
+  Put the contents in `host.frames`, one `ttk.Frame` for each page. Settings shows the title, and with
+  one page that's the plugin's name.
+- `host.win` is the Settings window (for dialogs and `after`), and `host.show(index)` goes to another
+  of the pages.
+- `sidebar=True` also puts an item with the plugin's name in the player's sidebar, which opens the pages.
+  The user can turn that on or off on the pages themselves.
 
 ## Blocks in the main window
 

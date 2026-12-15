@@ -1,7 +1,7 @@
 {
   "id": "example",
   "name": "Example plugin",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Shows what a plugin can do: a starting point for your own.",
   "author": "Music Player",
   "min_app_version": "1.1.0"

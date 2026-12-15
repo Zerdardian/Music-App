@@ -13,7 +13,7 @@ import time
 
 from .server import Server
 from .styling import Styling
-from .window import OverlayWindow
+from .window import PAGES, OverlayWindow
 
 DEFAULTS = {"port": 8767,
             "layout": "bar",        # bar, card or words
@@ -187,17 +187,18 @@ class Overlay:
                          picture=self._picture if request["picture"] else 0)
         self.server.state = state
 
-    # ------------------------------------------------------------ window
+    # ------------------------------------------------------------ its pages in Settings
     def open(self):
-        if self.window is not None:
-            self.window.lift()
-        else:
-            self.window = OverlayWindow(self)
+        self.api.open_settings(OverlayWindow.last_page)
+
+    def make_pages(self, host):
+        self.window = OverlayWindow(self, host)
+        return self.window
 
     def close(self):
         self.server.stop()
         if self.window is not None:
-            self.window.close()
+            self.window.closed()
         self.styling.save()
 
 
@@ -207,7 +208,7 @@ _plugin = None
 def activate(api):
     global _plugin
     _plugin = Overlay(api)
-    api.add_sidebar_item("OBS overlay", _plugin.open)
+    api.add_settings(PAGES, _plugin.make_pages)
 
 
 def deactivate(api):

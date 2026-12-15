@@ -7,7 +7,10 @@ import tkinter as tk
 
 
 def activate(api):
-    api.add_sidebar_item("Example", lambda: open_window(api))
+    if hasattr(api, "add_settings"):    # the player is 1.18.3 or newer: a page in Settings › Plugins
+        api.add_settings(["Example"], lambda host: build_page(api, host.frames[0]))
+    else:
+        api.add_sidebar_item("Example", lambda: open_window(api))
     api.add_song_menu_item("Show in Explorer", lambda paths: show_in_explorer(paths[0]))
     api.on("song_started", lambda song: remember(api, song))
     if hasattr(api, "add_block"):       # the player is 1.16.0 or newer
@@ -61,18 +64,24 @@ def show_in_explorer(path):
     subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
 
 
-def open_window(api):
+def build_page(api, page):
+    """Its page in Settings. (Settings gives it the title, and the page is made each time Settings opens.)"""
     colors = api.colors()
-    win = api.open_window("Example plugin", "420x320")
-    tk.Label(win, text="Example plugin", bg=colors["BG"], fg=colors["FG"],
-             font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=16, pady=(14, 4))
     song = api.current_song()
     now = f"Playing: {song['artist']} – {song['title']}" if song else "Nothing playing"
-    tk.Label(win, text=now, bg=colors["BG"], fg=colors["MUTED"]).pack(anchor="w", padx=16)
-    tk.Label(win, text="Songs played while this plugin was on:", bg=colors["BG"], fg=colors["FG"]
-             ).pack(anchor="w", padx=16, pady=(12, 4))
+    tk.Label(page, text=now, bg=colors["BG"], fg=colors["MUTED"]).pack(anchor="w")
+    tk.Label(page, text="Songs played while this plugin was on:", bg=colors["BG"], fg=colors["FG"]
+             ).pack(anchor="w", pady=(12, 4))
     played = api.load_settings({"played": []})["played"]
-    box = tk.Listbox(win, bg=colors["PANEL"], fg=colors["FG"], borderwidth=0, highlightthickness=0)
-    box.pack(fill="both", expand=True, padx=16, pady=(0, 16))
+    box = tk.Listbox(page, bg=colors["PANEL"], fg=colors["FG"], borderwidth=0, highlightthickness=0)
+    box.pack(fill="both", expand=True)
     for line in played or ["(none yet)"]:
         box.insert("end", line)
+
+
+def open_window(api):
+    """The same in a window of its own, for players before 1.18.3."""
+    win = api.open_window("Example plugin", "420x320")
+    page = tk.Frame(win, bg=api.colors()["BG"], padx=16, pady=14)
+    page.pack(fill="both", expand=True)
+    build_page(api, page)

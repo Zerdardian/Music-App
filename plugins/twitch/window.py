@@ -1,4 +1,4 @@
-"""The Twitch window: like Settings, with the pages in a sidebar on the left."""
+"""The Twitch pages in Settings, under Plugins › Twitch."""
 
 import time
 import tkinter as tk
@@ -39,39 +39,17 @@ STEPS = (
 
 
 class TwitchWindow:
+    """The pages, made by Settings (see api.add_settings). The name is from when it was a window of its own."""
     last_page = None
 
-    def __init__(self, plugin, commands):
+    def __init__(self, plugin, commands, host):
         self.plugin = plugin
         self.commands = commands
-        self.api = api = plugin.api
-        self.colors = colors = api.colors()
-        win = self.win = api.open_window("Twitch", "900x720")
-        win.minsize(820, 690)
-        win.transient(api.root)
-        win.protocol("WM_DELETE_WINDOW", self.close)
-        win.bind("<Escape>", lambda e: self.close())
-
-        side = ttk.Frame(win, style="Side.TFrame", width=190)
-        side.pack(side="left", fill="y")
-        side.pack_propagate(False)
-        ttk.Label(side, text="TWITCH", style="SideHead.TLabel", padding=(16, 18, 0, 6)).pack(anchor="w")
-        self.nav = tk.Listbox(side, height=len(PAGES), bg=colors["PANEL"], fg=colors["FG"],
-                              selectbackground=colors["TRACK_BG"], selectforeground=colors["ACCENT"],
-                              activestyle="none", borderwidth=0, highlightthickness=0,
-                              font=("Segoe UI", 10), exportselection=False)
-        for name in PAGES:
-            self.nav.insert("end", "  " + name)
-        self.nav.pack(fill="x", padx=8)
-        self.nav.bind("<<ListboxSelect>>", self._on_nav)
-
-        right = ttk.Frame(win)
-        right.pack(side="left", fill="both", expand=True)
-        self.title_label = ttk.Label(right, text="", style="View.TLabel", padding=(26, 14, 0, 4))
-        self.title_label.pack(anchor="w")
-        holder = ttk.Frame(right, padding=(26, 6, 22, 18))
-        holder.pack(fill="both", expand=True)
-        self.pages = [ttk.Frame(holder) for _ in PAGES]
+        self.host = host
+        self.api = plugin.api
+        self.colors = self.api.colors()
+        self.win = host.win
+        self.pages = host.frames
         self._build_requests(self.pages[REQUESTS])
         self._build_history(self.pages[HISTORY])
         self._build_connection(self.pages[CONNECTION])
@@ -85,25 +63,21 @@ class TwitchWindow:
         self.refresh()
         self.refresh_recent()
         self.refresh_requests()
-        page = TwitchWindow.last_page
-        self.show_page(page if page is not None else REQUESTS if plugin.account.ready else CONNECTION)
 
     # ------------------------------------------------------------ pages
+    @staticmethod
+    def first_page(plugin):
+        page = TwitchWindow.last_page
+        return page if page is not None else REQUESTS if plugin.account.ready else CONNECTION
+
     def show_page(self, index):
-        for page in self.pages:
-            page.pack_forget()
+        self.host.show(index)
+
+    def shown(self, index):
+        """Settings shows that page now."""
         TwitchWindow.last_page = index
-        self.pages[index].pack(fill="both", expand=True)
-        self.title_label.configure(text=PAGES[index])
-        self.nav.selection_clear(0, "end")
-        self.nav.selection_set(index)
         if index == MESSAGES:
             self.plugin.check_role()
-
-    def _on_nav(self, event=None):
-        chosen = self.nav.curselection()
-        if chosen:
-            self.show_page(chosen[0])
 
     def _entry(self, parent, width):
         colors = self.colors
@@ -1149,17 +1123,12 @@ class TwitchWindow:
             self.plugin.points.change(key, title=title, cost=price)
             var.set(ticked)
 
-    # ------------------------------------------------------------ window
-    def lift(self):
-        self.win.deiconify()
-        self.win.lift()
-        self.win.focus_set()
-
-    def close(self):
+    # ------------------------------------------------------------ Settings is closed
+    def closed(self):
+        """(What's still being typed is kept.)"""
         for key in self.command_rows:
             self._rename(key)
         for key in self.reward_rows:
             self._edit_reward(key)
         self._keep_text()
         self.plugin.window = None
-        self.win.destroy()

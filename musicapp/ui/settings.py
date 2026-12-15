@@ -55,6 +55,30 @@ SHORTCUTS = (
 TEXT_WIDTH = 500   # where long explanations wrap
 WARNING = "#e5484d"
 CARD_WIDTH, CARD_HEIGHT, CARD_GAP = 132, 96, 12         # a theme in the Appearance page
+PLUGIN = "plugin/"       # a plugin's page: "plugin/<id>/<number>"
+
+
+class SettingsHost:
+    """What a plugin gets to make its pages in Settings with, see PluginAPI.add_settings()."""
+
+    def __init__(self, settings, info, titles):
+        self._settings, self.info = settings, info
+        self.win = settings.win
+        self.frames = [ttk.Frame(settings.holder) for _ in titles]
+        self.made = None         # what the plugin's build() returned
+
+    def show(self, index):
+        self._settings.show_page(f"{PLUGIN}{self.info.id}/{index}")
+
+    def call(self, name, *args):
+        method = getattr(self.made, name, None)
+        if callable(method) and self.info.running:
+            self.info.api._manager.guard(self.info, method, *args)
+
+    def destroy(self):
+        self.call("closed")
+        for frame in self.frames:
+            frame.destroy()
 
 
 class SettingsWindow:
@@ -65,8 +89,8 @@ class SettingsWindow:
         bg, panel, fg, muted, track_bg, accent = colors
         win = self.win = tk.Toplevel(app.root, bg=bg)
         win.title("Settings")
-        win.geometry("820x675")
-        win.minsize(780, 640)
+        win.geometry("900x720")
+        win.minsize(850, 690)       # (for the pages of plugins too)
         win.transient(app.root)
         win.bind("<Escape>", lambda e: self.close())
         win.protocol("WM_DELETE_WINDOW", self.close)
@@ -77,23 +101,35 @@ class SettingsWindow:
         side.pack_propagate(False)
         ttk.Label(side, text="SETTINGS", style="SideHead.TLabel",
                   padding=(16, 18, 0, 6)).pack(anchor="w")
-        self.nav = tk.Listbox(side, height=len(PAGES), bg=panel, fg=fg, selectbackground=track_bg,
-                              selectforeground=accent, activestyle="none", borderwidth=0,
-                              highlightthickness=0, font=("Segoe UI", 10), exportselection=False)
-        for _id, label, _title in PAGES:
-            self.nav.insert("end", label)
-        self.nav.pack(fill="x", padx=8)
-        self.nav.bind("<<ListboxSelect>>", self._on_nav)
+        # A tree: the plugins' pages are under Plugins, and a plugin with more pages has them under its name.
+        self._style_nav()
+        self.nav = ttk.Treeview(side, style="Nav.Treeview", show="tree", selectmode="browse", takefocus=0)
+        self.nav.column("#0", width=190)
+        for page_id, label, _title in PAGES:
+            self.nav.insert("", "end", iid=page_id, text=label.strip(), open=True)
+        self.nav.pack(fill="both", expand=True, padx=(8, 0), pady=(0, 12))
+        self.nav.bind("<<TreeviewSelect>>", self._on_nav)
+        self.nav.bind("<Button-1>", self._on_nav_press)
+        for event in ("<<TreeviewOpen>>", "<<TreeviewClose>>"):        # (also with the arrow keys)
+            self.nav.bind(event, lambda e: self.win.after_idle(self._nav_arrows))
+        self._plugin_hosts = {}             # plugin id -> SettingsHost, once one of its pages was shown
+        self._plugin_titles = {}            # plugin id -> (its name, the titles of its pages)
 
         # The page area: a title, the chosen page, and Close at the bottom.
         right = ttk.Frame(win)
         right.pack(side="left", fill="both", expand=True)
-        bottom = ttk.Frame(right, padding=(26, 10, 22, 18))
+        bottom = self.bottom = ttk.Frame(right, padding=(26, 10, 22, 18))
         bottom.pack(side="bottom", fill="x")
         ttk.Button(bottom, text="Close", command=self.close).pack(side="right")
-        self.title_label = ttk.Label(right, text="", style="View.TLabel", padding=(26, 14, 0, 4))
-        self.title_label.pack(anchor="w")
-        holder = ttk.Frame(right, padding=(26, 6, 22, 0))
+        top = self._top = ttk.Frame(right, padding=(26, 0, 22, 0))
+        top.pack(fill="x")
+        self.path_label = ttk.Label(top, style="Muted.TLabel")     # Plugins › its name, above a plugin's page
+        self.sidebar_var = tk.BooleanVar(win)
+        self.sidebar_check = ttk.Checkbutton(top, text="Also in the sidebar of the player", variable=self.sidebar_var,
+                                             takefocus=0, command=self._sidebar_chosen)
+        self.title_label = ttk.Label(top, text="", style="View.TLabel", padding=(0, 14, 0, 4))
+        self.title_label.pack(anchor="w", side="left")
+        holder = self.holder = ttk.Frame(right, padding=(26, 6, 22, 0))
         holder.pack(fill="both", expand=True)
 
         self.pages = {}
@@ -106,6 +142,7 @@ class SettingsWindow:
             builders[page_id](frame, panel, fg, track_bg)
             self.pages[page_id] = frame
         self.page = None
+        self._fill_plugin_nav()
 
         self.refresh()
         self.show_page(page or SettingsWindow.last_page)
@@ -113,25 +150,137 @@ class SettingsWindow:
 
     # ------------------------------------------------------------ pages
     def show_page(self, page_id):
-        if page_id not in self.pages:
-            page_id = PAGES[0][0]
+        if isinstance(page_id, str) and page_id.startswith(PLUGIN):
+            page_id = "{}{}/{}".format(PLUGIN, *self._plugin_page(page_id))
+        frame = self._page_frame(page_id)
+        if frame is None:
+            page_id = "plugins" if isinstance(page_id, str) and page_id.startswith(PLUGIN) else PAGES[0][0]
+            frame = self.pages[page_id]
+        if page_id == self.page:
+            self.nav.see(page_id)
+            self._nav_arrows()
+            return
         if self.page is not None:
-            self.pages[self.page].pack_forget()
+            old = self._page_frame(self.page)
+            if old is not None:
+                old.pack_forget()
         self.page = SettingsWindow.last_page = page_id
-        self.pages[page_id].pack(fill="both", expand=True)
-        index = [p[0] for p in PAGES].index(page_id)
-        self.title_label.configure(text=PAGES[index][2])
-        self.nav.selection_clear(0, "end")
-        self.nav.selection_set(index)
+        plugin = page_id.startswith(PLUGIN)
+        if plugin:
+            pid, index = self._plugin_page(page_id)
+            name, titles = self._plugin_titles[pid]
+            self.title_label.configure(text=titles[index] if len(titles) > 1 else name)
+            self.path_label.configure(text=f"Plugins  ›  {name}")
+            self.path_label.pack(anchor="w", side="top", pady=(12, 0), before=self.title_label)
+            self.title_label.configure(padding=(0, 0, 0, 4))
+            self.sidebar_var.set(self.app.plugins.shows_in_sidebar(self.app.plugins.plugins[pid]))
+            self.sidebar_check.pack(side="right", anchor="s", pady=(0, 8))
+            self.bottom.pack_forget()       # (a plugin's page has the whole height, as in its own window before)
+            frame.pack(fill="both", expand=True, pady=(0, 18))
+        else:
+            self.title_label.configure(text=dict((p[0], p[2]) for p in PAGES)[page_id], padding=(0, 14, 0, 4))
+            self.path_label.pack_forget()
+            self.sidebar_check.pack_forget()
+            if not self.bottom.winfo_manager():
+                self.bottom.pack(side="bottom", fill="x", before=self._top)
+            frame.pack(fill="both", expand=True)
+        if self.nav.selection() != (page_id,):
+            self.nav.selection_set(page_id)
+        for row in self.nav.get_children("plugins"):    # one plugin with more pages open at a time
+            if not page_id.startswith(row + "/"):
+                self.nav.item(row, open=False)
+        self.nav.see(page_id)               # (that opens a plugin with more pages)
+        self._nav_arrows()
+        if plugin:
+            self._plugin_hosts[pid].call("shown", index)
         if page_id == "appearance":
             self._look_for_themes()
         elif page_id == "layout":
             self._look_for_layouts()
 
     def _on_nav(self, event=None):
-        sel = self.nav.curselection()
+        sel = self.nav.selection()
         if sel:
-            self.show_page(PAGES[sel[0]][0])
+            if self.nav.get_children(sel[0]) and sel[0].startswith(PLUGIN):
+                self.nav.item(sel[0], open=True)        # (a plugin with more pages: its first one)
+                self._nav_arrows()
+            self.show_page(sel[0])
+
+    def _on_nav_press(self, event):
+        """A plugin with more pages that's open closes again, without going anywhere."""
+        row = self.nav.identify_row(event.y)
+        if row.startswith(PLUGIN) and self.nav.get_children(row) and self.nav.item(row, "open"):
+            self.nav.item(row, open=False)
+            self._nav_arrows()
+            return "break"
+        return None
+
+    def _nav_arrows(self):
+        for row in self.nav.get_children("plugins"):
+            if self.nav.get_children(row):
+                name = self._plugin_titles[self._plugin_page(row)[0]][0]
+                self.nav.item(row, text=f"{'▾' if self.nav.item(row, 'open') else '▸'}  {name}")
+
+    # ------------------------------------------------------------ the plugins' pages
+    def _style_nav(self):
+        pal = self.app._palette
+        style = ttk.Style()
+        style.layout("Nav.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
+        style.configure("Nav.Treeview", background=pal["PANEL"], fieldbackground=pal["PANEL"], foreground=pal["FG"],
+                        borderwidth=0, rowheight=24, indent=16, font=("Segoe UI", 10))
+        style.map("Nav.Treeview", background=[("selected", pal["TRACK_BG"])], foreground=[("selected", pal["ACCENT"])])
+
+    @staticmethod
+    def _plugin_page(page_id):
+        """"plugin/<id>/<number>" -> (id, number). Without a number: the first page."""
+        pid, _, index = page_id[len(PLUGIN):].partition("/")
+        return pid, int(index) if index.isdigit() else 0
+
+    def _page_frame(self, page_id):
+        """The frame of a page; a plugin's pages are made the first time. None if there's no such page."""
+        if not isinstance(page_id, str):
+            return None
+        if not page_id.startswith(PLUGIN):
+            return self.pages.get(page_id)
+        pid, index = self._plugin_page(page_id)
+        if pid not in self._plugin_titles or index >= len(self._plugin_titles[pid][1]):
+            return None
+        host = self._plugin_hosts.get(pid)
+        if host is None:
+            info = self.app.plugins.plugins[pid]
+            host = self._plugin_hosts[pid] = SettingsHost(self, info, self._plugin_titles[pid][1])
+            host.made = self.app.plugins.guard(info, info.api._settings["build"], host)
+            if not info.running:            # (it stopped after an error)
+                return None
+        return host.frames[index]
+
+    def _fill_plugin_nav(self):
+        """The plugins that are on, with their pages, under Plugins."""
+        nav, wanted = self.nav, {}
+        for info, titles in self.app.plugins.settings_pages():
+            wanted[info.id] = (info.name, titles)
+        for pid in [p for p in self._plugin_hosts if p not in wanted or wanted[p] != self._plugin_titles.get(p)]:
+            if self.page and self.page.startswith(f"{PLUGIN}{pid}/"):
+                self.page = None
+                self.show_page("plugins")
+            self._plugin_hosts.pop(pid).destroy()
+        selected = self.nav.selection()
+        nav.delete(*nav.get_children("plugins"))
+        self._plugin_titles = wanted
+        for pid, (name, titles) in wanted.items():
+            nav.insert("plugins", "end", iid=f"{PLUGIN}{pid}/0" if len(titles) == 1 else f"{PLUGIN}{pid}", text=name,
+                       open=bool(self.page and self.page.startswith(f"{PLUGIN}{pid}/")))
+            if len(titles) > 1:
+                for index, title in enumerate(titles):
+                    nav.insert(f"{PLUGIN}{pid}", "end", iid=f"{PLUGIN}{pid}/{index}", text=title)
+        self._nav_arrows()
+        if self.page and nav.exists(self.page) and selected != (self.page,):
+            nav.selection_set(self.page)
+
+    def _sidebar_chosen(self):
+        if self.page and self.page.startswith(PLUGIN):
+            self.app.plugins.show_in_sidebar(self._plugin_page(self.page)[0], self.sidebar_var.get())
+            self.app._save_state()
 
     @staticmethod
     def _section(parent, title, first=False):
@@ -861,9 +1010,11 @@ class SettingsWindow:
         """A plugin started or stopped (also on its own, after an error)."""
         if hasattr(self, "plugin_rows"):
             self.win.after_idle(self._fill_plugins)
+        self.win.after_idle(self._fill_plugin_nav)
 
     def theme_changed(self):
         """Called by the app after it recoloured everything."""
+        self._style_nav()
         self._draw_layouts()
         self._draw_appearance()
         self._draw_plugin_tabs()
@@ -1329,6 +1480,8 @@ class SettingsWindow:
     def close(self):
         if self.app.theme_editor is not None:
             self.app.theme_editor.cancel()
+        for host in list(self._plugin_hosts.values()):
+            host.call("closed")
         self.win.destroy()
         self.app.settings_window = None
 

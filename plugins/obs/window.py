@@ -1,4 +1,4 @@
-"""The overlay's window, with the pages in a sidebar: Overlay (the link for OBS, and the
+"""The overlay's pages in Settings, under Plugins › OBS overlay: Overlay (the link for OBS, and the
 choices) and Styling (the user's own CSS or SCSS)."""
 
 import tkinter as tk
@@ -28,57 +28,26 @@ TICKS = {"progress": "Show how far the song is",
 
 
 class OverlayWindow:
+    """The pages, made by Settings (see api.add_settings). The name is from when it was a window of its own."""
     last_page = OVERLAY
 
-    def __init__(self, plugin):
+    def __init__(self, plugin, host):
         self.plugin = plugin
-        self.api = api = plugin.api
-        self.colors = colors = api.colors()
-        win = self.win = api.open_window("OBS overlay", "900x620")
-        win.minsize(820, 550)
-        win.transient(api.root)
-        win.protocol("WM_DELETE_WINDOW", self.close)
-        win.bind("<Escape>", lambda e: self.close())
-
-        side = ttk.Frame(win, style="Side.TFrame", width=190)
-        side.pack(side="left", fill="y")
-        side.pack_propagate(False)
-        ttk.Label(side, text="OBS OVERLAY", style="SideHead.TLabel", padding=(16, 18, 0, 6)).pack(anchor="w")
-        self.nav = tk.Listbox(side, height=len(PAGES), bg=colors["PANEL"], fg=colors["FG"],
-                              selectbackground=colors["TRACK_BG"], selectforeground=colors["ACCENT"],
-                              activestyle="none", borderwidth=0, highlightthickness=0,
-                              font=("Segoe UI", 10), exportselection=False)
-        for name in PAGES:
-            self.nav.insert("end", "  " + name)
-        self.nav.pack(fill="x", padx=8)
-        self.nav.bind("<<ListboxSelect>>", self._on_nav)
-
-        right = ttk.Frame(win)
-        right.pack(side="left", fill="both", expand=True)
-        self.title_label = ttk.Label(right, text="", style="View.TLabel", padding=(26, 14, 0, 4))
-        self.title_label.pack(anchor="w")
-        holder = ttk.Frame(right, padding=(26, 6, 22, 18))
-        holder.pack(fill="both", expand=True)
-        self.pages = [ttk.Frame(holder) for _ in PAGES]
+        self.host = host
+        self.api = plugin.api
+        self.colors = self.api.colors()
+        self.win = host.win
+        self.pages = host.frames
         self._build_overlay(self.pages[OVERLAY])
         self._build_styling(self.pages[STYLING])
         self.refresh()
         self.refresh_styling()
-        self.show_page(OverlayWindow.last_page)
 
     def show_page(self, index):
-        for page in self.pages:
-            page.pack_forget()
-        OverlayWindow.last_page = index
-        self.pages[index].pack(fill="both", expand=True)
-        self.title_label.configure(text=PAGES[index])
-        self.nav.selection_clear(0, "end")
-        self.nav.selection_set(index)
+        self.host.show(index)
 
-    def _on_nav(self, event=None):
-        chosen = self.nav.curselection()
-        if chosen:
-            self.show_page(chosen[0])
+    def shown(self, index):
+        OverlayWindow.last_page = index
 
     # ------------------------------------------------------------ Overlay
     def _build_overlay(self, page):
@@ -319,13 +288,7 @@ class OverlayWindow:
             self.editor.mark_set("insert", f"{mistake.line}.0")
             self.editor.focus_set()
 
-    # ------------------------------------------------------------ window
-    def lift(self):
-        self.win.deiconify()
-        self.win.lift()
-        self.win.focus_set()
-
-    def close(self):
+    # ------------------------------------------------------------ Settings is closed
+    def closed(self):
         self.plugin.styling.edit(self.editor.get("1.0", "end-1c"))
         self.plugin.window = None
-        self.win.destroy()
