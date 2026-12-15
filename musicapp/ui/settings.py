@@ -545,7 +545,7 @@ class SettingsWindow:
         self.layout_hint = self._hint(bottom, indent=False)
         self.layout_hint.pack_configure(pady=(8, 0))
 
-        self._section(bottom, "TEXT, ROWS AND ALBUMS")
+        self._section(bottom, "TEXT, ROWS, ALBUMS AND ARTISTS")
         rows = [ttk.Frame(bottom), ttk.Frame(bottom)]
         rows[0].pack(fill="x")
         rows[1].pack(fill="x", pady=(6, 0))
@@ -554,7 +554,8 @@ class SettingsWindow:
                 (rows[0], "font", "Font", 21, app.fonts.families()),
                 (rows[0], "text_size", "Size", 4, list(fonts.SIZES)),
                 (rows[0], "row_height", "Rows", 10, list(fonts.ROWS)),
-                (rows[1], "albums", "Albums", 19, list(fonts.ALBUMS.values())),
+                (rows[1], "albums", "Albums", 17, list(fonts.ALBUMS.values())),
+                (rows[1], "artists", "Artists", 21, list(fonts.ARTISTS.values())),
                 (rows[1], "album_covers", "Covers", 8, list(fonts.ALBUM_COVERS.values()))):
             ttk.Label(row, text=text).pack(side="left", padx=(0, 6))
             combo = self.look_combos[key] = ttk.Combobox(row, state="readonly", width=width, values=values)
@@ -573,14 +574,15 @@ class SettingsWindow:
         name = layouts.LAYOUTS[self.app.layout_id]["name"]
         self.look_hint.configure(
             text=f"“{name}” has rows and a text size of its own: what you choose here for those is for "
-                 f"“{name}” only. In a cover wall, point at an album to see its name." if own else
-                 "For the player's window, in every layout. In a cover wall, point at an album to see its name.")
+                 f"“{name}” only. In a cover wall, point at a cover to see its name." if own else
+                 "For the player's window, in every layout. In a cover wall, point at a cover to see its name.")
         names = {height: name for name, height in fonts.ROWS.items()}
         self.look_combos["font"].set(look["font"])
         self.look_combos["text_size"].set(look["text_size"])
         self.look_combos["row_height"].set(names.get(look["row_height"], f"{look['row_height']} pixels"))
         self.look_combos["albums"].set(fonts.ALBUMS[look["albums"]])
         self.look_combos["album_covers"].set(fonts.ALBUM_COVERS[look["album_covers"]])
+        self.look_combos["artists"].set(fonts.ARTISTS[look["artists"]])
         if look == standard:
             self.look_btn.pack_forget()
         else:
@@ -594,7 +596,7 @@ class SettingsWindow:
         elif key == "row_height":
             value = fonts.ROWS[value]
         elif key != "font":
-            names = fonts.ALBUMS if key == "albums" else fonts.ALBUM_COVERS
+            names = {"albums": fonts.ALBUMS, "artists": fonts.ARTISTS}.get(key, fonts.ALBUM_COVERS)
             value = next(choice for choice, name in names.items() if name == value)
         self.app.set_look(**{key: value})
         self._show_look()

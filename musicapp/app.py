@@ -1706,6 +1706,9 @@ class MusicApp:
         # Picture: the cover of the album they have the most songs on. Chosen
         # each time, since album pictures can turn up after this was made.
         info["cover"] = next((a for a in info["albums"] if self.covers.has_cover(a)), None)
+        # For the wall with four covers: their four biggest albums that have one.
+        if len(info["albums"]) >= 4:
+            info["covers"] = [a for a in info["albums"] if self.covers.has_cover(a)][:4]
         return info
 
     def _make_artist_info(self, key):
@@ -2907,6 +2910,7 @@ class MusicApp:
         self.doubles.move(moved)
         for key in touched:
             self.album_grid.forget_cover(key)
+            self.artist_grid.forget_cover(key)
             self.covers.reload(key, sorted(self.album_rows[key]))
 
         self._rebuild_rows()
@@ -3074,6 +3078,7 @@ class MusicApp:
         # Covers of the albums that changed: look them up again.
         for key in touched_keys:
             self.album_grid.forget_cover(key)
+            self.artist_grid.forget_cover(key)
             if key in self.album_rows:
                 songs = sorted(self.album_rows[key])
                 self.covers.reload(key, songs) or self.covers.reload(
@@ -4715,12 +4720,18 @@ class MusicApp:
                 self._sharpen_covers()
         self.arranger.apply()           # the player's texts may need to be cut off somewhere else
         self.root.after_idle(self._fit_columns, tuple(self.tree.cget("displaycolumns")))
-        self.album_grid.set_look(self.look["albums"] == "wall", self.look["album_covers"])
+        self._grid_looks()
         for grid in (self.album_grid, self.artist_grid):
             if grid.winfo_ismapped():
                 grid._layout()
         if self.view == STATS:
             self._refresh_stats()
+
+    def _grid_looks(self):
+        """Settings › Layout › Albums, Artists and Covers, on the two cover grids."""
+        self.album_grid.set_look(self.look["albums"] == "wall", self.look["album_covers"])
+        self.artist_grid.set_look(self.look["artists"] != "round", self.look["album_covers"],
+                                  four=self.look["artists"] == "four")
 
     def _sharpen_covers(self):
         more = self.covers.sharpen()
@@ -5126,7 +5137,7 @@ class MusicApp:
         self.covers.set_thumb_size(self.look["row_height"] - COVER_MARGIN)
         self.fonts.use(self.look["font"], self.look["text_size"])
         ttk.Style().configure("Songs.Treeview", rowheight=self._row_height())
-        self.album_grid.set_look(self.look["albums"] == "wall", self.look["album_covers"])
+        self._grid_looks()
         self.arranger.use(layouts.LAYOUTS[self.layout_id])
         theme, accent = data.get("theme"), data.get("accent")
         self.theme_problems = mythemes.load(self.themes_dir)

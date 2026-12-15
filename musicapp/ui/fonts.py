@@ -21,6 +21,7 @@ _KINDS = {LIST: (10, "normal"), LIST_BOLD: (10, "bold"), SMALL: (9, "normal"), T
 
 ALBUMS = {"names": "Covers with names", "wall": "Cover wall"}
 ALBUM_COVERS = {"small": "Small", "normal": "Normal", "large": "Large"}
+ARTISTS = {"round": "Round with names", "wall": "Cover wall", "four": "Cover wall, four covers"}
 
 
 def clean(data):
@@ -31,7 +32,8 @@ def clean(data):
             "text_size": size if number(size) and size in SIZES else SIZE,
             "row_height": max(ROW_LIMITS[0], min(ROW_LIMITS[1], row)) if number(row) else ROW,
             "albums": data.get("albums") if data.get("albums") in tuple(ALBUMS) else "names",
-            "album_covers": data.get("album_covers") if data.get("album_covers") in tuple(ALBUM_COVERS) else "normal"}
+            "album_covers": data.get("album_covers") if data.get("album_covers") in tuple(ALBUM_COVERS) else "normal",
+            "artists": data.get("artists") if data.get("artists") in tuple(ARTISTS) else "round"}
 
 
 def short(text, font, width):

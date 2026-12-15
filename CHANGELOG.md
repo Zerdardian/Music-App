@@ -21,6 +21,10 @@ wasn't kept.
   use is for Compact only, and your own come back with another layout. - 1.19.13
 - The layout that was called “Big cover” is now called “Cover and buttons”: it's still the same.
   - 1.19.13
+- Artists can be a cover wall too: Settings › Layout › Artists, “Cover wall”. Square pictures right
+  against each other; point at one for the name and a play button. - 1.19.13
+- Or “Cover wall, four covers”: an artist with four or more albums shows their four biggest albums in
+  one square. - 1.19.13
 
 ### 1.19.12 (2026-12-15)
 - Rename files from their song info: right-click › “Rename files…” (Ctrl+R). Type the new name with the

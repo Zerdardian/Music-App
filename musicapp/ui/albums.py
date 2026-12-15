@@ -7,7 +7,8 @@ background thread, and kept in a small cache, so memory stays bounded.
 
 Each item is a dict: key (passed to the callbacks), title, and either a
 "subtitle" or artist + year; "cover" is the album key whose picture to show
-(defaults to key; None = no picture).
+(defaults to key; None = no picture). "covers": up to four album keys, shown
+together in one square in a wall with four covers (artists), when there are four.
 """
 
 import tkinter as tk
@@ -27,6 +28,11 @@ PAD = 16
 CACHE_SIZE = 300       # covers kept in memory (~27 MB, twice: the picture and how it's shown)
 
 
+def _four(key):
+    """Four covers in one square (album keys are tuples too, so it says so)."""
+    return isinstance(key, tuple) and key[:1] == ("four",)
+
+
 class AlbumGrid(tk.Frame):
     def __init__(self, master, covers, colors, on_open, on_play, on_menu, round=False):
         bg, fg, muted, accent = colors
@@ -35,7 +41,7 @@ class AlbumGrid(tk.Frame):
         self.on_open, self.on_play, self.on_menu = on_open, on_play, on_menu
         self._fg, self._muted, self._accent, self._bg = fg, muted, accent, bg
         self._on_accent = "#000000"      # the ▶ on the accent-coloured play button
-        self.round = round               # circles instead of squares (artists)
+        self.round = round               # circles instead of squares (artists), except in a wall
 
         self.canvas = tk.Canvas(self, bg=bg, highlightthickness=0, yscrollincrement=24)
         self.scroll = ttk.Scrollbar(self, orient="vertical", command=self._yview)
@@ -45,7 +51,7 @@ class AlbumGrid(tk.Frame):
 
         self.albums = []                 # list of dicts: key, title, artist, year, count
         self._cols = 1
-        self.wall, self.size = False, "normal"      # see set_look()
+        self.wall, self.size, self.four = False, "normal", False      # see set_look()
         self.cover = SIZES[self.size]    # in a wall this depends on the width of the window
         self._cell_w = self._cell_h = self.cover    # including spacing and text
         self._pad = PAD
@@ -79,21 +85,40 @@ class AlbumGrid(tk.Frame):
         self._no_cover.clear()           # new covers may have been found since
         self._layout()
 
-    def set_look(self, wall, size):
-        """wall: only the covers, right against each other. size: one of SIZES."""
-        if (wall, size) != (self.wall, self.size):
-            self.wall, self.size = wall, size
+    def set_look(self, wall, size, four=False):
+        """wall: only the covers, right against each other. size: one of SIZES. four: in a wall, items
+        with four "covers" show those four in one square."""
+        four = four and wall
+        if (wall, size, four) != (self.wall, self.size, self.four):
+            self.wall, self.size, self.four = wall, size, four
             self._pictures.clear()       # those may be too small now
             self._photos.clear()
+            self._no_cover.clear()       # (covers may have been found since)
             for future in self._pending.values():
                 future.cancel()
             self._pending.clear()
             self.canvas.yview_moveto(0)
             self._layout()
 
-    @staticmethod
-    def _cover_key(item):
+    def _cover_key(self, item):
+        """What picture to show: an album key, None, or ("four", and four album keys) (see set_look)."""
+        if self.four and len(item.get("covers", ())) == 4:
+            return ("four", *item["covers"])
         return item.get("cover", item["key"])
+
+    def _picture(self, key, size):
+        """Load a picture (on a worker thread): one album's cover, or four in one square. Of the four,
+        one that can't be read leaves the others: then just the first that can."""
+        if not _four(key):
+            return self.covers.album_image(key, size)
+        half, albums = -(-size // 2), key[1:]
+        quarters = [self.covers.album_image(album, half) for album in albums]
+        if None in quarters:
+            return next((self.covers.album_image(album, size) for album, q in zip(albums, quarters) if q), None)
+        square = Image.new("RGB", (2 * half, 2 * half))
+        for i, quarter in enumerate(quarters):
+            square.paste(quarter.convert("RGB"), ((i % 2) * half, (i // 2) * half))
+        return square
 
     @staticmethod
     def _subtitle(item):
@@ -122,7 +147,7 @@ class AlbumGrid(tk.Frame):
             self._photos.move_to_end(key)
         elif key in self._pictures:
             image = self._fit(self._pictures[key])
-            self._photos[key] = ImageTk.PhotoImage(self._shape(image) if self.round else image)
+            self._photos[key] = ImageTk.PhotoImage(self._shape(image) if self.round and not self.wall else image)
         return self._photos.get(key)
 
     def recolor(self, bg_changed, accent_only=False):
@@ -141,9 +166,10 @@ class AlbumGrid(tk.Frame):
             self._layout()
 
     def forget_cover(self, key):
-        self._photos.pop(key, None)
-        self._pictures.pop(key, None)
-        self._no_cover.discard(key)
+        for cache in (self._photos, self._pictures):
+            for old in [k for k in cache if k == key or _four(k) and key in k]:
+                del cache[old]
+        self._no_cover = {k for k in self._no_cover if k != key and not (_four(k) and key in k)}
 
     def scroll_to_top(self):
         self.canvas.yview_moveto(0)
@@ -286,7 +312,7 @@ class AlbumGrid(tk.Frame):
                 self.canvas.itemconfigure(self._image_items[i], image=photo)
             elif key not in self._no_cover and key not in self._pending:
                 size = round(WALL_SIZES[self.size] * 1.4) if self.wall else SIZES[self.size]
-                self._pending[key] = self._pool.submit(self.covers.album_image, key, max(size, self.cover))
+                self._pending[key] = self._pool.submit(self._picture, key, max(size, self.cover))
         if self._pending and not self._polling:
             self._polling = True
             self.after(40, self._poll)
