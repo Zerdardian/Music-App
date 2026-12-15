@@ -9,6 +9,11 @@ wasn't kept.
 
 ## Music Player
 
+### 1.19.14 (2026-12-15)
+- Plugins can play a short piece of a song for you to listen to first, on the player's output and at its
+  volume. The music pauses meanwhile and goes on after; pressing Play stops the piece. - 1.19.14
+- Plugins can put an item in the menu of an album only, not in that of songs. - 1.19.14
+
 ### 1.19.13 (2026-12-15)
 - Two new layouts in Settings › Layout. “Big cover”: the player gets a column of its own on the other
   side of the songs, with the cover as wide as that column. In Edit layout you can drag the column wider
@@ -378,6 +383,24 @@ wasn't kept.
 - A chat message for each new song - 1.0.0
 
 ### YouTube downloader
+**1.3.0** (2026-12-15)
+- Follow a playlist: tick “Follow this playlist” under a YouTube playlist on the Find page. Songs that are
+  added to it later download by themselves, also into the player's playlist. Followed playlists are
+  checked every 6 hours while the player runs, and are on the new Followed page, with Check now and
+  Stop following. A song you have already is taken from your library; a song that's taken off the
+  playlist on YouTube stays in yours.
+- Cut out parts that aren't the song: Settings › Plugins › YouTube. With SponsorBlock (parts that other
+  people marked), talking, intros, outros and sponsors are cut out of music videos. Off until you turn
+  it on; Downloads says how much was cut out.
+- Right-click an album › “Find the rest on YouTube…”: the album on YouTube Music, with only the songs you
+  don't have yet ticked. They get the album's name and artist, so they join it, and go into the same
+  folder.
+- Right-click a song › “Find on YouTube…”: a search for its artist and title.
+- Listen first: ▶ Listen next to a song on the Find page plays 30 seconds of it (from 1:00, earlier in a
+  short song) without downloading it. Your music pauses meanwhile. ■ Stop, Esc or closing the panel
+  stops it.
+- Needs Music Player 1.19.14.
+
 **1.2.0** (2026-12-15)
 - Its settings, such as the folder for downloads and updating yt-dlp, are in Settings › Plugins ›
   YouTube.

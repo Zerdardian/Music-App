@@ -581,6 +581,7 @@ class MusicApp:
         self._played_last = None    # the song that played before those
         self._leaving = None        # (song, after how many seconds), if the user is skipping it
         self._skip_with = None      # next or previous, if the song being loaded may be skipped
+        self._preview = None        # while a plugin plays a preview: {"resume", "song", "ended"}, see preview()
         self._plan = []             # in shuffle: the songs chosen to come next
         self._plan_for = None       # from which list, and how many songs that had
         self._level_urgent = set()  # songs about to play, being measured
@@ -3872,6 +3873,42 @@ class MusicApp:
         self.player.current = None
         self._update_now_playing()
 
+    def preview(self, path, ended=None, seconds=30):
+        """Play a short sound file (a piece of a song to listen to first) on the same output and volume. The
+        music pauses meanwhile and goes on after, unless the user started something else. ended() once it's over.
+        False if it can't be played."""
+        self.stop_preview(resume=False)
+        resume = self.player.is_playing
+        try:
+            self.player.play_preview(path, seconds)
+        except Exception:
+            return False
+        if resume:
+            self.player.toggle_pause(soft=False)
+            self._update_play_button()
+        self._preview = {"resume": resume, "song": self.player.current, "ended": ended}
+        return True
+
+    def stop_preview(self, resume=True):
+        """Stop the preview, if one plays; the music goes on if it was playing before."""
+        preview, self._preview = self._preview, None
+        if preview is None:
+            return
+        self.player.stop_preview()
+        if resume and preview["resume"] and self.player.current == preview["song"] and self.player.paused:
+            self.player.toggle_pause()
+            self._update_play_button()
+        if preview["ended"] is not None:
+            preview["ended"]()
+
+    def _preview_step(self):
+        """In the tick: the preview is over, or the user started the music (then that goes on)."""
+        if self._preview is not None:
+            if self.player.is_playing:
+                self.stop_preview(resume=False)
+            elif not self.player.previewing:
+                self.stop_preview()
+
     def _current_pos(self, queue_list):
         """Position of the current song in the list, or where it used to be."""
         current = self.player.current
@@ -4528,6 +4565,7 @@ class MusicApp:
         self._handle_analysis()
         self._crossfade_step()
         self._sleep_step()
+        self._preview_step()
         if self._broken and self.player.is_playing and self.player.position > 1:
             self._broken.clear()        # the music goes on
         if self.player.finished():

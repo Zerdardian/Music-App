@@ -97,7 +97,8 @@ class PluginAPI:
         self._app = manager.app
         self._info = info
         self._items = []          # sidebar items: (label, callback)
-        self._song_items = []     # song menu items: (label, callback, when, also for albums)
+        self._song_items = []     # song menu items: (label, callback, when, for albums: False, True or "only")
+        self._listening = False   # a preview of this plugin plays (see listen)
         self._song_menus = []     # the same with a menu of their own: (label, build)
         self._settings = None     # its pages in Settings: {"pages", "build", "sidebar"}, see add_settings()
         self._tool = None         # its tab in the Tools panel: (name, build), see add_tool()
@@ -176,8 +177,9 @@ class PluginAPI:
 
     def add_song_menu_item(self, label, callback, when=None, albums=False):
         """An item in the menu when you right-click songs; callback(paths). when(paths): should it be there
-        for these songs? (It has to be quick.) albums: also in the menu of an album, with all its songs."""
-        self._song_items.append((str(label), callback, when, albums))
+        for these songs? (It has to be quick.) albums: also in the menu of an album, with all its songs;
+        "only": only there."""
+        self._song_items.append((str(label), callback, when, albums if albums == "only" else bool(albums)))
 
     def add_song_menu(self, label, build):
         """A menu inside the menu when you right-click songs, an album or an artist. build(paths, kind, name) makes
@@ -316,6 +318,24 @@ class PluginAPI:
     def cover_color(image):
         """A clear colour from a cover ("#rrggbb") that reads well on dark, or None if it has none."""
         return accent_from_cover(image, DEFAULT_THEME)
+
+    def listen(self, path, ended=None, seconds=30):
+        """Play a short sound file, such as a piece of a song to listen to before downloading it (not a song of the
+        library), on the player's output and at its volume, at most `seconds` long. The music pauses meanwhile
+        and goes on after. ended() when it's over: played to the end, stopped, or the user pressed Play. Returns
+        False if the file can't be played. One at a time: a new one stops the one before."""
+        def over():
+            self._listening = False
+            if ended is not None and not self._closed:
+                self._manager.guard(self._info, ended)
+        started = self._app.preview(os.path.normpath(path), over, seconds)
+        self._listening = started
+        return started
+
+    def stop_listening(self):
+        """Stop what listen() plays (if it's this plugin's); ended() is called."""
+        if self._listening:
+            self._app.stop_preview()
 
     def next_song(self):
         """Skip to the next song, like the Next button."""
@@ -694,6 +714,8 @@ class PluginManager:
 
     def _cleanup(self, api):
         api._closed = True
+        if api._listening and self.app is not None:
+            self.app.stop_preview()
         for win in list(api._windows):
             try:
                 win.destroy()
@@ -829,7 +851,7 @@ class PluginManager:
         found = []
         for info in list(self.plugins.values()):
             for label, callback, when, albums in list(info.api._song_items) if info.running else ():
-                if (albums or not album) and (when is None or self.guard(info, when, list(songs))):
+                if (albums if album else albums != "only") and (when is None or self.guard(info, when, list(songs))):
                     found.append((info, label, callback))
         return [item for item in found if item[0].running]      # (one can just have been stopped by an error)
 

@@ -220,6 +220,7 @@ class Player:
         self._gain = 1.0         # volume levelling for the current song (a factor)
         self._fade = 1.0         # sleep timer fading the music out (a factor)
         self._tail = None        # channel playing the end of the previous song (crossfade)
+        self._preview = None     # channel playing a piece of a song to listen to first (see play_preview)
         self._apply_volume()
 
     @staticmethod
@@ -228,7 +229,7 @@ class Player:
             pygame.mixer.init(devicename=device)
         else:
             pygame.mixer.init()
-        pygame.mixer.set_reserved(1)   # channel 0: the fading-out end of a song
+        pygame.mixer.set_reserved(2)   # channel 0: the fading-out end of a song; 1: a preview
 
     @property
     def audio_format(self):
@@ -248,6 +249,7 @@ class Player:
         position, paused = self.position, self.paused
 
         self.stop_tail()
+        self.stop_preview()
         pygame.mixer.music.stop()
         pygame.mixer.quit()
         ok = True
@@ -516,6 +518,36 @@ class Player:
                 pass
             self._tail = None
 
+    # --- a preview --------------------------------------------------------
+    def play_preview(self, path, seconds=30):
+        """Play a short sound file on a channel of its own, at the volume of the slider, at most `seconds` long.
+        The song that's loaded isn't touched: pause it first. Raises pygame.error if the file can't be played."""
+        self.stop_preview()
+        sound = pygame.mixer.Sound(path)
+        channel = pygame.mixer.Channel(1)
+        channel.set_volume(self._volume)
+        channel.play(sound, maxtime=int(seconds * 1000))
+        self._preview = channel
+
+    def stop_preview(self):
+        if self._preview is not None:
+            try:
+                self._preview.stop()
+            except pygame.error:
+                pass
+            self._preview = None
+
+    @property
+    def previewing(self):
+        """Is a preview playing?"""
+        if self._preview is not None:
+            try:
+                if not self._preview.get_busy():
+                    self._preview = None
+            except pygame.error:            # the mixer was closed
+                self._preview = None
+        return self._preview is not None
+
     @property
     def crossfading(self):
         """True while the end of the previous song is still fading out."""
@@ -614,7 +646,13 @@ class Player:
 
     def _apply_volume(self):
         pygame.mixer.music.set_volume(self._effective_volume())
+        if self._preview is not None:
+            try:
+                self._preview.set_volume(self._volume)
+            except pygame.error:
+                pass
 
     def quit(self):
         self.stop_tail()
+        self.stop_preview()
         pygame.mixer.quit()
