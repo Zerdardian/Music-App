@@ -56,6 +56,8 @@ from .ui.settings import SettingsWindow
 from .ui.tools import ToolsPanel
 from .ui.playlistfiles import ADD, KEEP, REPLACE, DropSign, ImportCheck, SaveChoice
 from .core import playlistfile
+from .core import smartlists
+from .ui.smarteditor import SmartBar, SmartEditor
 from .core.storage import Storage
 from .ui.layout import (NEXT, PAUSE, PLAY, PREVIOUS, REPEAT, REPEAT_ONE, SHUFFLE, SLEEP, SPEAKER, STOP, Arranger,
                         IconButton, ShortLabel, StatusCopy, StatusLabel)
@@ -158,6 +160,16 @@ def is_album(view):
     return isinstance(view, tuple) and len(view) == 3 and view[0] == "album"
 
 
+def is_smart(view):
+    """One of the user's own smart playlists: ("smart", name)."""
+    return isinstance(view, tuple) and len(view) == 2 and view[0] == "smart"
+
+
+def is_list(view):
+    """A list the app puts together (with an extra column): Favourites, the smart lists, own smart playlists."""
+    return view in LIST_VIEWS or is_smart(view)
+
+
 def fmt_when(timestamp):
     """When a song was last heard: "Today 14:32", "Yesterday 09:10", "Mon 20:15", "3 Dec"."""
     if not timestamp:
@@ -209,6 +221,8 @@ def view_to_json(view):
         return {"album": list(view)}
     if is_artist(view):
         return {"artist": view[1]}
+    if is_smart(view):
+        return {"smart": view[1]}
     return view  # None (All music) or a playlist name
 
 
@@ -223,6 +237,8 @@ def view_from_json(value):
                 return view
         if isinstance(value.get("artist"), str):
             return ("artist", value["artist"])
+        if isinstance(value.get("smart"), str):
+            return ("smart", value["smart"])
         if value.get("special") == "queue":
             return QUEUE
         if value.get("special") == "stats":
@@ -417,6 +433,9 @@ class MusicApp:
         self.library = []           # every song that has been added, in display order
         self._known = set()         # same paths, for fast lookups
         self.playlists = {}         # name -> list of paths (in playlist order)
+        self.smart = {}             # name -> rules of the user's own smart playlists (core/smartlists.py)
+        self._playlists_seen = None     # what the playlists were, for smart playlists with "In a playlist"
+        self._smart_job = None          # the open smart playlist is put together again, songs were loaded
         self.meta = {}              # path -> tags (title, artist, album, ...)
 
         # What's on screen: the current view and the paths shown in the table.
@@ -881,6 +900,8 @@ class MusicApp:
         self.stats_panel = StatsPanel(main, self, (BG, PANEL, FG, MUTED, ACCENT, TRACK_BG))
         self.stats_panel.hover = ACCENT_ACTIVE
 
+        # Only there in an own smart playlist: its rules
+        self.smart_bar = SmartBar(main, self, lambda: self.edit_smart(self.view[1]) if is_smart(self.view) else None)
         # Only there in Up next, when there's something in it
         self.queue_bar = ttk.Frame(main, padding=(16, 8, 16, 0))
         self.queue_shuffle_btn = ttk.Button(self.queue_bar, text="Shuffle", style="Main.TButton",
@@ -1207,6 +1228,8 @@ class MusicApp:
             return view in self.album_rows
         if is_artist(view):
             return view in self.artist_rows
+        if is_smart(view):
+            return view[1] in self.smart
         return isinstance(view, str) and view in self.playlists
 
     def _view_name(self, view):
@@ -1238,6 +1261,8 @@ class MusicApp:
             return self._album_info(view)["title"]
         if is_artist(view):
             return self._artist_name(view)
+        if is_smart(view):
+            return view[1]
         return view
 
     def show_view(self, view):
@@ -1249,7 +1274,7 @@ class MusicApp:
             self.search_var.set("")
             self.query = []
         self.view = view
-        if view in LIST_VIEWS and view != self.queue_src:
+        if is_list(view) and view != self.queue_src:
             # Opening the list shows it as it is now. (Not while playing from it:
             # then it keeps the order the music is going through.)
             self._history_lists.pop(view, None)
@@ -1268,6 +1293,8 @@ class MusicApp:
         self.nav_pl.selection_clear(0, "end")
         if self.view in SMART_VIEWS:
             self.nav_smart.selection_set(SMART_VIEWS.index(self.view))
+        elif is_smart(self.view) and self.view[1] in self.smart:
+            self.nav_smart.selection_set(len(SMART_VIEWS) + list(self.smart).index(self.view[1]))
         elif self.view in NAV_VIEWS:
             self.nav_lib.selection_set(NAV_VIEWS.index(self.view))
         elif is_album(self.view):
@@ -1287,7 +1314,29 @@ class MusicApp:
     def _on_smart_nav(self, event):
         sel = self.nav_smart.curselection()
         if sel:
-            self.show_view(SMART_VIEWS[sel[0]])
+            self.show_view(self._smart_nav_view(sel[0]))
+
+    def _smart_nav_view(self, index):
+        """The view of a line in SMART LISTS: one that comes with the player, or an own smart playlist."""
+        if index < len(SMART_VIEWS):
+            return SMART_VIEWS[index]
+        names = list(self.smart)
+        return ("smart", names[min(index - len(SMART_VIEWS), len(names) - 1)]) if names else SMART_VIEWS[-1]
+
+    def _smart_at(self, y):
+        """The own smart playlist at a height in SMART LISTS, or None."""
+        i = self.nav_smart.nearest(y)
+        bbox = self.nav_smart.bbox(i)
+        if i < len(SMART_VIEWS) or not bbox or not bbox[1] <= y <= bbox[1] + bbox[3]:
+            return None
+        return self._smart_nav_view(i)[1]
+
+    def _refresh_smart_nav(self):
+        self.nav_smart.delete(len(SMART_VIEWS), "end")
+        for name in self.smart:
+            self.nav_smart.insert("end", f"  ✦   {name}")
+        self.nav_smart.configure(height=len(SMART_VIEWS) + len(self.smart))
+        self._select_nav()
 
     def _view_paths(self, view):
         """Songs of a view that are loaded and can be shown/played."""
@@ -1301,7 +1350,7 @@ class MusicApp:
             return self._album_tracks(view)
         if is_artist(view):
             return self._artist_tracks(view)
-        if view in LIST_VIEWS:
+        if is_list(view):
             return self._history_list(view)
         return [p for p in self.playlists.get(view, []) if p in self.meta]
 
@@ -1323,8 +1372,14 @@ class MusicApp:
             self.queue_shuffle_btn.state(["!disabled" if waiting > 1 else "disabled"])
         else:
             self.queue_bar.pack_forget()
+        if is_smart(self.view):
+            self.smart_bar.show(self.smart[self.view[1]])
+            self.smart_bar.frame.pack(fill="x", before=self.table_frame)
+        else:
+            self.smart_bar.frame.pack_forget()
         requests = self.view == QUEUE and any(self.plugins.requested(p)[0] for p in self._view_paths(QUEUE))
-        shown = tuple(c for c in COLUMNS if c != "stat" or self.view in LIST_VIEWS or requests)
+        with_stat = self.view in LIST_VIEWS or (is_smart(self.view) and self._smart_stat(self.view) is not None)
+        shown = tuple(c for c in COLUMNS if c != "stat" or with_stat or requests)
         stat_width = REQUESTED_WIDTH if requests else COLUMNS["stat"][1]
         if shown != tuple(self.tree.cget("displaycolumns")) or \
                 ("stat" in shown and stat_width != self._stat_width):
@@ -1440,7 +1495,7 @@ class MusicApp:
                      else "Songs you play most show up here, once you've heard at least half of them")
             self.view_count.configure(text=count if total else empty)
         else:
-            self.view_count.configure(text=f"Playlist · {count}")
+            self.view_count.configure(text=f"Smart playlist · {count}" if is_smart(view) else f"Playlist · {count}")
         self.view_label.configure(text=self._view_name(view))
 
     # -------------------------------------------------------------- albums
@@ -1844,6 +1899,7 @@ class MusicApp:
         """＋ New: a new playlist, one from a file, or all of them saved as files."""
         menu = tk.Menu(self.root, tearoff=False)
         menu.add_command(label="New playlist", command=self.new_playlist)
+        menu.add_command(label="New smart playlist…", command=self.new_smart)
         menu.add_command(label="Import playlist file…   (.m3u, .m3u8)", command=self.import_playlist_files)
         menu.add_separator()
         menu.add_command(label="Save all playlists as files…", command=self.save_all_playlist_files,
@@ -1859,6 +1915,168 @@ class MusicApp:
         while f"{name} ({n})" in self.playlists:
             n += 1
         return f"{name} ({n})"
+
+    # Own smart playlists ---------------------------------------------------
+    def _smart_loaded(self):
+        self._smart_job = None
+        if is_smart(self.view) and self.view != self.queue_src and not self.drag.active:
+            self._history_lists.pop(self.view, None)
+            self._rebuild_in_place()
+
+    def _smart_views(self):
+        return tuple(("smart", name) for name in self.smart)
+
+    def _smart_context(self):
+        return smartlists.Context(
+            self.meta, self.history.plays, self.history.last_heard, self.added.get,
+            lambda p: p in self.favourites, self.playlists, lambda p: self._artist_names_of(p),
+            self.plugins.rule_fields())
+
+    def _artist_names_of(self, path):
+        return split_names((self.meta.get(path) or {}).get("artist") or "")
+
+    def _smart_songs(self, name, spec=None):
+        spec = self.smart[name] if spec is None else spec
+        picked = list(spec.get("picked", ()))
+        songs = smartlists.songs(spec, self.library, self._smart_context())
+        if spec is self.smart.get(name) and spec.get("picked", []) != picked:
+            self.root.after_idle(self._save_state)      # (not in the middle of filling a list)
+        return songs
+
+    def _smart_stat(self, view):
+        spec = self.smart.get(view[1])
+        return smartlists.stat_kind(spec) if spec else None
+
+    def _check_playlists_for_smart(self):
+        """Smart playlists that look at playlists are put together again when those change."""
+        if not any(r["field"] == "playlist" for spec in self.smart.values() for r in spec["rules"]):
+            return
+        seen = tuple((name, len(songs), songs[-1] if songs else None) for name, songs in self.playlists.items())
+        if seen != self._playlists_seen:
+            first = self._playlists_seen is None
+            self._playlists_seen = seen
+            if not first:
+                self._lists_changed()
+
+    def _taken_names(self):
+        return set(self.playlists) | set(self.smart)
+
+    def new_smart(self):
+        answer = SmartEditor(self, count=self._smart_preview, taken=self._taken_names(),
+                             plugin_fields=self.plugins.rule_fields()).ask()
+        if answer is None:
+            return None
+        name, spec = answer
+        self.smart[name] = spec
+        self._refresh_smart_nav()
+        self.show_view(("smart", name))
+        self._save_state()
+        return name
+
+    def _smart_preview(self, spec):
+        loose = dict(spec, limit=dict(spec["limit"], on=False))
+        loose.pop("picked", None)
+        context = self._smart_context()
+        matching = len(smartlists.songs(loose, self.library, context))
+        if not spec["limit"]["on"]:
+            return matching, matching
+        trial = dict(spec)
+        return matching, len(smartlists.songs(trial, self.library, context))
+
+    def edit_smart(self, name):
+        if name not in self.smart:
+            return
+        answer = SmartEditor(self, name, self.smart[name], count=self._smart_preview, taken=self._taken_names(),
+                             plugin_fields=self.plugins.rule_fields()).ask()
+        if answer is None:
+            return
+        new, spec = answer
+        old = self.smart[name]
+        if old.get("picked") and spec["rules"] == old["rules"] and spec["match"] == old["match"]:
+            spec["picked"] = old["picked"]      # same rules: the songs picked at random stay
+        else:
+            spec.pop("picked", None)
+        self.smart = {(new if k == name else k): (spec if k == name else v) for k, v in self.smart.items()}
+        self._renamed_smart(name, new)
+        self._history_lists.pop(("smart", name), None)
+        self._history_lists.pop(("smart", new), None)
+        self._refresh_smart_nav()
+        if self.view in (("smart", name), ("smart", new)):
+            self.view = ("smart", new)
+            self._rebuild_rows()
+        self._save_state()
+
+    def _renamed_smart(self, name, new):
+        if name == new:
+            return
+        if self.view == ("smart", name):
+            self.view = ("smart", new)
+        if self.queue_src == ("smart", name):
+            self.queue_src = ("smart", new)
+            if ("smart", name) in self._history_lists:
+                self._history_lists[("smart", new)] = self._history_lists.pop(("smart", name))
+            self._update_now_playing()
+        self._sorts[("smart", new)] = self._sorts.pop(("smart", name), (None, False))
+
+    def rename_smart(self, name):
+        while True:
+            new = ask_name(self.root, "Rename smart playlist", "New name:", name)
+            if new is None or new == name:
+                return
+            if new not in self._taken_names():
+                break
+            messagebox.showinfo("Rename smart playlist", f"There's already a playlist called “{new}”.")
+        self.smart = {(new if k == name else k): v for k, v in self.smart.items()}
+        self._renamed_smart(name, new)
+        self._refresh_smart_nav()
+        if self.view == ("smart", new):
+            self._update_view_header()
+        self._save_state()
+
+    def delete_smart(self, name):
+        if not messagebox.askyesno("Delete smart playlist", f"Delete the smart playlist “{name}”?\n\n"
+                                   "The songs stay in All music."):
+            return
+        view = ("smart", name)
+        del self.smart[name]
+        self._sorts.pop(view, None)
+        if self.queue_src == view:      # keep playing, carry on from the library
+            self.queue_src = LIBRARY
+            self._update_now_playing()
+        self._history_lists.pop(view, None)
+        self._refresh_smart_nav()
+        if self.view == view:
+            self.show_view(LIBRARY)
+        self._save_state()
+
+    def copy_smart(self, name):
+        """A normal playlist with the songs the smart playlist has right now."""
+        songs = self._list_songs(("smart", name))
+        new = name
+        n = 2
+        while new in self._taken_names():
+            new, n = f"{name} ({n})", n + 1
+        self.playlists[new] = list(songs)
+        self._refresh_playlist_nav()
+        self.show_view(new)
+        self._flash(f"Copied {plural(len(songs))} into “{new}”")
+        self._save_state()
+
+    def _own_smart_menu(self, name, event):
+        view = ("smart", name)
+        menu = tk.Menu(self.root, tearoff=False)
+        menu.add_command(label="Play", command=lambda: self._play_list(view))
+        menu.add_command(label="Play random song", command=lambda: self.play_random(view))
+        self._add_queue_items(menu, self._list_songs(view))
+        menu.add_separator()
+        menu.add_command(label="Edit rules…", command=lambda: self.edit_smart(name))
+        menu.add_command(label="Rename…", command=lambda: self.rename_smart(name))
+        menu.add_command(label="Copy as a normal playlist", command=lambda: self.copy_smart(name))
+        menu.add_command(label="Save as playlist file…",
+                         command=lambda: self.save_playlist_file(name, self._list_songs(view)))
+        menu.add_separator()
+        menu.add_command(label="Delete", command=lambda: self.delete_smart(name))
+        menu.tk_popup(event.x_root, event.y_root)
 
     # Playlist files (.m3u, .m3u8) ------------------------------------------
     def import_playlist_files(self, paths=None, into=None):
@@ -1916,8 +2134,8 @@ class MusicApp:
             self._save_state()
         return choices
 
-    def save_playlist_file(self, name):
-        songs = list(self.playlists.get(name, ()))
+    def save_playlist_file(self, name, songs=None):
+        songs = list(self.playlists.get(name, ()) if songs is None else songs)
         choices = self._ask_save_choices(f"Save “{name}” as a file", f"{plural(len(songs))} · then you choose where",
                                          "Save…")
         if choices is None:
@@ -2008,6 +2226,12 @@ class MusicApp:
         if not new or new == name:
             return
         self.playlists = {(new if k == name else k): v for k, v in self.playlists.items()}
+        for spec in self.smart.values():        # "In a playlist" rules follow the new name
+            for rule in spec["rules"]:
+                if rule["field"] == "playlist" and rule["value"] == name:
+                    rule["value"] = new
+        if self.smart_bar.frame.winfo_ismapped() and is_smart(self.view):
+            self.smart_bar.show(self.smart[self.view[1]])
         if self.view == name:
             self.view = new
             self._update_view_header()
@@ -2128,7 +2352,10 @@ class MusicApp:
         menu.tk_popup(event.x_root, event.y_root)
 
     def _on_smart_right_click(self, event):
-        view = SMART_VIEWS[self.nav_smart.nearest(event.y)]
+        own = self._smart_at(event.y)
+        if own is not None:
+            return self._own_smart_menu(own, event)
+        view = SMART_VIEWS[min(self.nav_smart.nearest(event.y), len(SMART_VIEWS) - 1)]
         menu = tk.Menu(self.root, tearoff=False)
         menu.add_command(label="Play", command=lambda: self._play_list(view))
         menu.add_command(label="Play random song", command=lambda: self.play_random(view))
@@ -2385,7 +2612,13 @@ class MusicApp:
                 members = set(self.album_rows.get(self.view, ()))
             elif is_artist(self.view):
                 members = set(self.artist_rows.get(self.view, ()))
-            elif self.view in LIST_VIEWS:
+            elif is_smart(self.view):
+                # Which songs belong in it is only known once they're loaded: put it together again
+                # (now and then, not for every few songs).
+                if self._smart_job is None:
+                    self._smart_job = self.root.after(700, self._smart_loaded)
+                members = ()
+            elif is_list(self.view):
                 members = set(self._history_lists.get(self.view) or ())
             else:
                 members = set(self.playlists.get(self.view, ()))
@@ -2431,6 +2664,14 @@ class MusicApp:
             stat = fmt_when(self.history.last_heard(path)) or "Never"
         elif self.view == MOST:
             stat = self.history.plays(path) or ""
+        elif is_smart(self.view):
+            kind = self._smart_stat(self.view)
+            if kind == "plays":
+                stat = self.history.plays(path) or ""
+            elif kind == "last":
+                stat = fmt_when(self.history.last_heard(path)) or "Never"
+            elif kind == "added":
+                stat = fmt_day(self.added.get(path))
         elif self.view == QUEUE:
             who, logo = self.plugins.requested(path)
             stat = who if logo is None else ""
@@ -2477,7 +2718,7 @@ class MusicApp:
         if self.view is LIBRARY:
             self.library.sort(key=key, reverse=desc)
             self.rows = self._visible_paths(self.view)  # same songs as shown, in the new order
-        elif is_album(self.view) or is_artist(self.view) or self.view in LIST_VIEWS:
+        elif is_album(self.view) or is_artist(self.view) or is_list(self.view):
             self.rows.sort(key=key, reverse=desc)  # just this view; the album keeps its track order
         else:
             # Sorting a playlist (or Up next) changes its saved order. Songs that
@@ -2629,6 +2870,8 @@ class MusicApp:
     # Reordering by dragging ----------------------------------------------
     def reorder_blocked(self):
         """Why songs can't be dragged into a new order here, or None if they can."""
+        if is_smart(self.view):
+            return "Smart playlists fill themselves"
         if not (self.view == QUEUE or (isinstance(self.view, str) and self.view in self.playlists)):
             return "other"  # All music and albums keep their own order
         if self.query:
@@ -2692,7 +2935,8 @@ class MusicApp:
     def _show_sort_arrow(self, column, desc):
         for col, (heading, *_rest) in COLUMNS.items():
             if col == "stat":
-                heading = STAT_HEADINGS.get(self.view, "")
+                heading = STAT_HEADINGS.get(self.view, "") if not is_smart(self.view) else \
+                    {"plays": "Plays", "last": "Last played", "added": "Added"}.get(self._smart_stat(self.view), "")
             arrow = (" ▼" if desc else " ▲") if col == column else ""
             self.tree.heading(col, text=heading + arrow)
 
@@ -2773,10 +3017,10 @@ class MusicApp:
         self.covers.save_thumb_cache(self.album_rows)
         self._level_todo = None     # new songs to measure for volume levelling
         self.added.save()
-        for view in (ADDED, NEVER):
+        for view in (ADDED, NEVER, *self._smart_views()):
             if self.queue_src != view:
                 self._history_lists.pop(view, None)   # put together again, now that every song is loaded
-        if self.view in LIST_VIEWS:
+        if is_list(self.view):
             self._rebuild_in_place()    # in list order, now that every song is loaded
         self._refresh_settings()
         self._update_queue_nav()
@@ -3131,7 +3375,7 @@ class MusicApp:
             return
         if self.view in (FAVOURITES, FORGOTTEN):
             self.remove_favourites(paths)
-        elif self.view is LIBRARY or is_album(self.view) or is_artist(self.view) or \
+        elif self.view is LIBRARY or is_album(self.view) or is_artist(self.view) or is_smart(self.view) or \
                 self.view in (ADDED, NEVER, REDISCOVER):
             self._remove_from_library(paths)
         elif self.view == QUEUE:
@@ -3515,7 +3759,9 @@ class MusicApp:
         self._lists_changed(RECENT, MOST, NEVER, REDISCOVER, FORGOTTEN)
 
     def _lists_changed(self, *views):
-        """What these lists are made of changed: they're put together again."""
+        """What these lists are made of changed: they're put together again (the user's own smart
+        playlists too: they can look at anything)."""
+        views = views + self._smart_views()
         for view in views:
             if view != self.queue_src:   # the list the music plays from keeps its order
                 self._history_lists.pop(view, None)
@@ -3534,6 +3780,10 @@ class MusicApp:
 
     def _history_list(self, view):
         rows = self._history_lists.get(view)
+        if rows is None and is_smart(view):
+            rows = self._smart_songs(view[1])
+            if self.library and not self.scanning:     # (while songs load, it's only known in part)
+                self._history_lists[view] = rows
         if rows is None:
             make = {ADDED: self._recently_added, RECENT: self.history.recent, MOST: self.history.most,
                     FAVOURITES: self.favourites.newest_first, NEVER: self._never_played,
@@ -4049,6 +4299,8 @@ class MusicApp:
         """Show the plugins' sidebar items (or hide the PLUGINS section)."""
         if self._closed:
             return
+        if any(r["field"].startswith(smartlists.PLUGIN_PREFIX) for s in self.smart.values() for r in s["rules"]):
+            self._lists_changed()       # a plugin that answers a rule came or went
         items = self.plugins.sidebar_items()
         self._plugin_nav_items = items
         box = self.nav_plugins
@@ -4497,6 +4749,8 @@ class MusicApp:
             return f"artist “{self._view_name(src)}”"
         if src in LIST_VIEWS:
             return self._view_name(src)
+        if is_smart(src):
+            return f"smart playlist “{src[1]}”"
         return f"playlist “{src}”"
 
     def _refresh_highlight(self):
@@ -4514,6 +4768,7 @@ class MusicApp:
 
     # ------------------------------------------------------------ persistence
     def _save_state(self):
+        self._check_playlists_for_smart()
         library = list(self.library)
         if self.scanning:
             # Closing mid-load: keep saved entries that haven't been loaded yet.
@@ -4522,6 +4777,7 @@ class MusicApp:
             "folders": self.folders,
             "library": library,
             "playlists": self.playlists,
+            "smart_playlists": self.smart,
             "up_next": self.up_next,
             "view": view_to_json(self.view),
             "media_keys": self.media_var.get(),
@@ -4643,6 +4899,10 @@ class MusicApp:
         self.playlists = {str(name): [os.path.normpath(p) for p in tracks]
                           for name, tracks in playlists.items()}
         self.up_next = [os.path.normpath(p) for p in data.get("up_next", [])]
+        smart = data.get("smart_playlists")
+        self.smart = {str(name): smartlists.clean(spec) for name, spec in smart.items()} \
+            if isinstance(smart, dict) else {}
+        self._refresh_smart_nav()
         self._refresh_playlist_nav()
         view = view_from_json(data.get("view"))
         if is_album(view) or is_artist(view):
@@ -4736,6 +4996,8 @@ class MusicApp:
             source_id = ""
         elif src in LIST_VIEWS:
             source_id = "smart:" + src[0]
+        elif is_smart(src):
+            source_id = "own:" + src[1]
         elif isinstance(src, str):
             source_id = src
         else:
@@ -4795,6 +5057,8 @@ class MusicApp:
                       for name in self.playlists]
             items += [{"id": "smart:" + view[0], "name": self._view_name(view), "kind": "smart:" + view[0],
                        "count": len(self._view_paths(view))} for view in SMART_VIEWS]
+            items += [{"id": "own:" + name, "name": name, "kind": "playlist",
+                       "count": len(self._view_paths(("smart", name)))} for name in self.smart]
             return {"ok": True, "playlists": list(self.playlists), "items": items,
                     "lists": [[name, self._view_name(view)] for name, view in REMOTE_LISTS.items()]}
         elif command == "outputs":
@@ -4881,6 +5145,10 @@ class MusicApp:
                     self._history_lists.pop(view, None)   # as it is right now
             elif target in self.playlists:
                 view = target
+            elif target.startswith("own:") and target[4:] in self.smart:
+                view = ("smart", target[4:])
+                if view != self.queue_src:
+                    self._history_lists.pop(view, None)
             else:
                 return {"ok": False, "error": f"no playlist called “{target}”"}
             if view != ALBUMS and not self._valid_view(view):
@@ -4890,6 +5158,8 @@ class MusicApp:
             name = p.get("name", "")
             if name in REMOTE_LISTS:
                 self._play_list(REMOTE_LISTS[name])
+            elif name.startswith("own:") and name[4:] in self.smart:
+                self._play_list(("smart", name[4:]))
             elif name in self.playlists:
                 self.play_playlist(name)
             else:

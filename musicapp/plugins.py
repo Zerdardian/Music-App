@@ -101,6 +101,7 @@ class PluginAPI:
         self._song_menus = []     # the same with a menu of their own: (label, build)
         self._settings = None     # its pages in Settings: {"pages", "build", "sidebar"}, see add_settings()
         self._tool = None         # its tab in the Tools panel: (name, build), see add_tool()
+        self._rule_fields = {}    # label -> test(path): yes-or-no rules for smart playlists, see add_rule_field()
         self._blocks = {}         # in the main window: id -> {"title", "build", "place", "height"}
         self._ready = False       # True when activate() is done: then the blocks can be made
         self._events = {e: [] for e in EVENTS}
@@ -156,6 +157,13 @@ class PluginAPI:
     def tool(self):
         """The host of this plugin's tool (see add_tool), or None while there's none."""
         return self._app.tools.host(self.id) if self._tool is not None else None
+
+    def add_rule_field(self, label, test):
+        """Something a rule of a smart playlist can look at, under OTHER LISTS: yes or no for each song.
+        test(path) answers it, so it has to be quick (it's asked for every song). While the plugin is off,
+        the answer is no."""
+        self._rule_fields[" ".join(str(label).split())] = test
+        self._manager.changed()
 
     def add_song_menu_item(self, label, callback, when=None, albums=False):
         """An item in the menu when you right-click songs; callback(paths). when(paths): should it be there
@@ -661,6 +669,7 @@ class PluginManager:
         api._blocks.clear()
         api._settings = None
         api._tool = None
+        api._rule_fields.clear()
         api.mark_requested({})
         for callbacks in api._events.values():
             callbacks.clear()
@@ -723,6 +732,14 @@ class PluginManager:
         """[(plugin info, the titles of its pages)] of the running plugins that have pages in Settings."""
         return [(info, list(info.api._settings["pages"])) for info in self.plugins.values()
                 if info.running and info.api._settings is not None]
+
+    def rule_fields(self):
+        """{label: test(path)} of the running plugins (see add_rule_field)."""
+        fields = {}
+        for info in self.plugins.values():
+            if info.running:
+                fields.update(info.api._rule_fields)
+        return fields
 
     def tools(self):
         """[(plugin info, name, build)] of the running plugins that have a tool."""

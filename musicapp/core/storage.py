@@ -51,6 +51,7 @@ class Storage:
         self.cache_file = os.path.join(root, "library", "metadata_cache.json")
         self.thumbs_file = os.path.join(root, "library", "cover_thumbs.json")
         self.playlists_dir = os.path.join(root, "playlists")
+        self.smart_file = os.path.join(root, "library", "smart_playlists.json")
         self.session_file = os.path.join(root, "session", "session.json")
         self.backup_dir = os.path.join(root, "backup")
         self.legacy_state = legacy_state
@@ -74,6 +75,10 @@ class Storage:
         session = self._read(self.session_file) or {}
         data.update({k: session[k] for k in SESSION_KEYS if k in session})
         data["playlists"] = self._load_playlists()
+        smart = self._read(self.smart_file) or {}
+        lists = smart.get("lists") if isinstance(smart, dict) else None
+        data["smart_playlists"] = {e["name"]: e for e in lists if isinstance(e, dict) and isinstance(e.get("name"), str)} \
+            if isinstance(lists, list) else {}
         return data
 
     def _load_playlists(self):
@@ -149,6 +154,9 @@ class Storage:
                     {"version": VERSION, **{k: data.get(k) for k in SESSION_KEYS if k in data}})
         if "playlists" in data:
             self._save_playlists(data["playlists"])
+        if "smart_playlists" in data:
+            self._write(self.smart_file, {"version": VERSION, "lists": [
+                {"name": name, **spec} for name, spec in data["smart_playlists"].items()]})
 
     def _save_playlists(self, playlists):
         used = {f.casefold() for n, f in self._playlist_files.items() if n in playlists}

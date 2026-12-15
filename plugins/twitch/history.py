@@ -46,12 +46,14 @@ class History:
             except OSError:
                 pass
         self.api.on("song_skipped", self._skipped)
+        self._paths = None       # the songs ever requested (for smart playlists), made when asked for
 
     def _find(self, request):
         asked = request.get("asked")
         return next((e for e in reversed(self.entries) if e["asked"] == asked), None) if asked else None
 
     def _changed(self):
+        self._paths = None
         try:
             os.makedirs(self.api.data_dir, exist_ok=True)
             with open(self._path + ".tmp", "w", encoding="utf-8") as f:
@@ -89,6 +91,12 @@ class History:
         """Forget everything, except what's still waiting."""
         self.entries = [e for e in self.entries if e.get("state") == WAITING]
         self._changed()
+
+    def requested(self, path):
+        """Was this song ever requested (as far as the history goes)? For the rule of smart playlists."""
+        if self._paths is None:
+            self._paths = {e["path"] for e in self.entries}
+        return path in self._paths
 
     # ------------------------------------------------------------ to show
     def days(self, text=""):

@@ -9,6 +9,21 @@ wasn't kept.
 
 ## Music Player
 
+### 1.19.1 (2026-12-15)
+- Smart playlists of your own: songs that match rules you choose, such as “Genre contains Game, played
+  at least 3 times, but not in the last 6 months”. Make one with “＋ New” › “New smart playlist…”. They're
+  under SMART LISTS, with a ✦ in front. - 1.19.1
+- A rule can look at the title, artist, album, album artist, genre, year, length, times played, last
+  played, when a song was added, Favourites, the folder, the format, or a playlist. Songs match all of
+  the rules, or any of them. While you set the rules, you see how many songs match. - 1.19.1
+- Keep it short with “At most”: a number of songs, minutes or hours, picked at random, most played,
+  newest added and more. Songs picked at random stay until they no longer match. - 1.19.1
+- They keep themselves up to date, but the list you're playing from doesn't change under the music.
+  The rules are shown above the songs, with “Edit rules”. Right-click one to edit, rename, copy it as a
+  normal playlist, save it as a playlist file, or delete it. - 1.19.1
+- The playlist dial of the Stream Deck shows them too. - 1.19.1
+- For makers of plugins: `add_rule_field()` adds something the rules can look at. - 1.19.1
+
 ### 1.19.0 (2026-12-15)
 - Playlist files (.m3u and .m3u8), which most players use. “＋ New” next to PLAYLISTS has a menu now:
   a new playlist, “Import playlist file…”, or “Save all playlists as files…” into a folder you choose.
@@ -218,6 +233,10 @@ wasn't kept.
 - The song that's playing as a wide bar, a card or only text, with colours from the cover. - 0.1.0
 
 ### Twitch
+**1.3.1** (2026-12-15)
+- Smart playlists (player 1.19.1) can have the rule “Requested on Twitch”: songs that are in the Request
+  history.
+
 **1.3.0** (2026-12-15)
 - Its pages are in Settings › Plugins › Twitch. Twitch in the sidebar opens them there.
 - `!sr random` picks a random song: `!sr random kirby` one of a game, an album or an artist, and `!sr random`

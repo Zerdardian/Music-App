@@ -112,6 +112,8 @@ class Twitch:
         self._events = queue.Queue()
         self.blocked = Blocked(self)
         self.history = History(self)
+        if hasattr(api, "add_rule_field"):          # (smart playlists: from player 1.19.1 on)
+            api.add_rule_field("Requested on Twitch", self.history.requested)
         self.played = Played(self)
         self.badges = Badges(api)
         self.requests = Requests(self)

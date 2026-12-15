@@ -224,6 +224,9 @@ class SongDrag:
         elif kind == "new":
             action, color = "New playlist with " + ("this song" if len(self._songs) == 1
                                                      else "these songs"), self.accent
+        elif self.app.root.winfo_containing(x_root, y_root) is self.app.nav_smart and \
+                self.app._smart_at(y_root - self.app.nav_smart.winfo_rooty()) is not None:
+            action, color = "Smart playlists fill themselves", self.muted
         else:
             action, color = "Drop on a playlist, Favourites or Up next", self.muted
         self._action.configure(text=action, fg=color)

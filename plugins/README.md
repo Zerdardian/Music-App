@@ -60,6 +60,7 @@ def deactivate(api):      # optional
 | `api.add_settings(pages, build, sidebar=False)` | Pages of the plugin in **Settings**, under Plugins, see [below](#pages-in-settings) (app 1.18.3 or newer). |
 | `api.open_settings(index=0)` | Opens Settings on one of those pages (app 1.18.3 or newer). |
 | `api.add_tool(name, build)` | A tool of the plugin in the **Tools** panel, see [below](#tools) (app 1.18.3 or newer). |
+| `api.add_rule_field(label, test)` | Something the rules of smart playlists can look at, under OTHER LISTS: `test(path)` answers yes or no for a song, and has to be quick. While the plugin is off, the answer is no (app 1.19.1 or newer). |
 | `api.open_tool()` | Opens the Tools panel on that tool. `api.tool()` is its host, or `None` (app 1.18.3 or newer). |
 | `api.add_song_menu_item(label, callback, when=None, albums=False)` | Adds an item when you right-click songs. `callback(paths)` gets the selected songs. `when(paths)` decides if the item is there for these songs, and `albums=True` also puts it in the menu of an album (both app 1.17.0 or newer). |
 | `api.add_song_menu(label, build)` | A menu inside the menu when you right-click songs, an album or an artist. `build(paths, kind, name)` returns what's in it: a list of `(text, ticked, callback)`, or an empty list for no menu. `kind` is `"songs"`, `"album"` or `"artist"`, and `name` is what that album or artist is called (app 1.18.1 or newer). |
