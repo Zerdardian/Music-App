@@ -23,6 +23,13 @@ wasn't kept.
   normal playlist, save it as a playlist file, or delete it. - 1.19.1
 - The playlist dial of the Stream Deck shows them too. - 1.19.1
 - For makers of plugins: `add_rule_field()` adds something the rules can look at. - 1.19.1
+- “Fill in from the file name” in Edit song info: “…\Wii Party (Wii) (gamerip) (2010)\001 - Theme Song.mp3”
+  gives track 1, the title “Theme Song”, the album “Wii Party” and the year 2010. What it filled in is
+  marked, with Undo, and nothing is saved until you press Save. Tick it to keep what's in brackets in
+  the album. A “Disc 2” or “CD2” folder gives the disc. - 1.19.1
+- With more songs selected, it shows what it found first: the album, year and (if you tick it) album
+  artist from the folder, and the track and title of each song from its file name. Fill in a whole
+  album in one go. Steam's soundtrack files are left as they are. - 1.19.1
 
 ### 1.19.0 (2026-12-15)
 - Playlist files (.m3u and .m3u8), which most players use. “＋ New” next to PLAYLISTS has a menu now:

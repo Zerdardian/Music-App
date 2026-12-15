@@ -2743,8 +2743,9 @@ class MusicApp:
     def edit_songs(self, songs):
         TagEditor(self, songs, (BG, PANEL, FG, MUTED, ACCENT, TRACK_BG))
 
-    def apply_tag_changes(self, paths, changes, cover):
-        """Write new tags / cover into files, then show the new info everywhere.
+    def apply_tag_changes(self, paths, changes, cover, per_song=None):
+        """Write new tags / cover into files, then show the new info everywhere. per_song: {path: {field: value}}
+        on top of the changes for all (such as titles from the file names).
         Returns [(path, error message)] for files that couldn't be changed."""
         # The playing song's file is open: let go of it while it's rewritten.
         resume = self.player.release() if self.player.current in paths else None
@@ -2752,7 +2753,7 @@ class MusicApp:
         try:
             for path in paths:
                 try:
-                    write_tags(path, changes, cover)
+                    write_tags(path, {**(per_song or {}).get(path, {}), **changes}, cover)
                     done.append(path)
                 except TagError as exc:
                     failed.append((path, str(exc)))
