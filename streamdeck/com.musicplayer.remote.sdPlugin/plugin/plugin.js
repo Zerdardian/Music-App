@@ -14,8 +14,9 @@ const LISTS = {
   "smart:most": "Most played", "smart:never": "Never played", "smart:rediscover": "Rediscover",
   "smart:forgotten": "Forgotten favourites",
 };
-// Shorter names where the full one doesn't fit on a key.
-const listName = (name) => ({ "smart:forgotten": "Forgotten favs" })[name] || LISTS[name] || name;
+// Shorter names where the full one doesn't fit on a key. "own:Name" is a smart playlist of your own.
+const listName = (name) => ({ "smart:forgotten": "Forgotten favs" })[name] || LISTS[name]
+  || (name.startsWith("own:") ? name.slice(4) : name);
 // Is this list (a playlist or one of the above) the one playing?
 const isPlaying = (name) => !!(state && state.loaded && name &&
   (state.source_id !== undefined ? state.source_id === name : state.source === name));
@@ -27,7 +28,7 @@ const G = {
   volUp: "", volDown: "", mute: "", note: "",
   playlist: "", random: "", speaker: "", headphones: "",
   heart: "\uEB51", heartFill: "\uEB52", album: "\uE93C", moon: "\uE708",
-  recent: "\uE81C", star: "\uE734", playOutline: "\uE768", refresh: "\uE72C",
+  recent: "\uE81C", smart: "\u2726", star: "\uE734", playOutline: "\uE768", refresh: "\uE72C",
   add: "", check: "",
 };
 
@@ -336,7 +337,7 @@ async function playChosen(context, a, random) {
 const KIND_GLYPH = {
   playlist: G.playlist, "smart:favourites": G.heartFill, "smart:added": G.add, "smart:recent": G.recent,
   "smart:most": G.star, "smart:never": G.playOutline, "smart:rediscover": G.refresh,
-  "smart:forgotten": G.heart,
+  "smart:forgotten": G.heart, "smart:own": G.smart,
 };
 
 // ------------------------------------------------------------ drawing
@@ -495,7 +496,7 @@ const DRAW = {
   playlist: (ctx, a) => {
     const name = a.settings.name;
     const playing = isPlaying(name);
-    const glyph = name === "smart:favourites" ? G.heartFill : G.playlist;
+    const glyph = name === "smart:favourites" ? G.heartFill : name && name.startsWith("own:") ? G.smart : G.playlist;
     setImage(ctx, a, drawKey({ glyph, color: playing ? ACCENT : FG,
                                label: name ? listName(name) : "Pick one", labelColor: playing ? ACCENT : name ? MUTED : RED }));
   },

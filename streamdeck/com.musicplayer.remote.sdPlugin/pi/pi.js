@@ -156,7 +156,8 @@ function build() {
       }
       // Keep a saved choice even when the app is closed or the device is unplugged.
       if (value && ![...select.options].some((o) => o.value === value)) {
-        add(value, f.lists === "outputs" ? `${value} (not plugged in)` : value);  // a deleted playlist
+        add(value, f.lists === "outputs" ? `${value} (not plugged in)`
+                   : value.startsWith("own:") ? value.slice(4) : value);  // a deleted playlist
       }
       select.value = value;
       select.onchange = () => {

@@ -5080,10 +5080,13 @@ class MusicApp:
                       for name in self.playlists]
             items += [{"id": "smart:" + view[0], "name": self._view_name(view), "kind": "smart:" + view[0],
                        "count": len(self._view_paths(view))} for view in SMART_VIEWS]
-            items += [{"id": "own:" + name, "name": name, "kind": "playlist",
+            # Own smart playlists: "own:" so they can't clash with a playlist, and with the smart lists
+            # (the dial's "Favourites and smart lists" shows them).
+            items += [{"id": "own:" + name, "name": name, "kind": "smart:own",
                        "count": len(self._view_paths(("smart", name)))} for name in self.smart]
-            return {"ok": True, "playlists": list(self.playlists), "items": items,
-                    "lists": [[name, self._view_name(view)] for name, view in REMOTE_LISTS.items()]}
+            lists = [[name, self._view_name(view)] for name, view in REMOTE_LISTS.items()]
+            lists += [["own:" + name, name] for name in self.smart]
+            return {"ok": True, "playlists": list(self.playlists), "items": items, "lists": lists}
         elif command == "outputs":
             return {"ok": True, "outputs": output_devices(), "current": self.player.device}
         elif command == "play-pause":

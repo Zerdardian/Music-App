@@ -9,6 +9,11 @@ wasn't kept.
 
 ## Music Player
 
+### 1.19.11 (2026-12-15)
+- Your own smart playlists can be chosen for the Playlist and Random keys of the Stream Deck too, and
+  the playlist dial shows them with “Favourites and smart lists”. Update the Stream Deck plugin in
+  Settings › Controls for their names and ✦ on the keys. - 1.19.11
+
 ### 1.19.1 (2026-12-15)
 - Smart playlists of your own: songs that match rules you choose, such as “Genre contains Game, played
   at least 3 times, but not in the last 6 months”. Make one with “＋ New” › “New smart playlist…”. They're
@@ -373,6 +378,10 @@ wasn't kept.
 - A small plugin to start from.
 
 ## Stream Deck plugin
+
+### 1.4 (2026-12-15)
+- Keys set to one of your own smart playlists show its name with a ✦, and the dial shows the ✦ too.
+  Needs Music Player 1.19.11. - 1.4
 
 ### 1.3 (2026-12-13)
 - The plugin is one file now (`com.musicplayer.remote.streamDeckPlugin`): double-click it to install
