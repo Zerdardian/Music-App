@@ -561,14 +561,20 @@ class SettingsWindow:
             combo.pack(side="left", padx=(0, 14))
             combo.bind("<<ComboboxSelected>>", lambda e, k=key: self._on_look(k))
         self.look_btn = ttk.Button(rows[0], text="Standard", command=self._standard_look)
-        self._hint(bottom, "For the player's window, in every layout. In a cover wall, point at an album to see its name.",
-                   indent=False).pack_configure(pady=(8, 6))
+        self.look_hint = self._hint(bottom, indent=False)
+        self.look_hint.pack_configure(pady=(8, 6))
         self._show_look()
         self.layout_list.pack(fill="both", expand=True)
         self.win.bind("<FocusIn>", self._look_for_layouts, add="+")
 
     def _show_look(self):
         look, standard = self.app.look, fonts.clean({})
+        own = self.app.own_look() is not None
+        name = layouts.LAYOUTS[self.app.layout_id]["name"]
+        self.look_hint.configure(
+            text=f"“{name}” has rows and a text size of its own: what you choose here for those is for "
+                 f"“{name}” only. In a cover wall, point at an album to see its name." if own else
+                 "For the player's window, in every layout. In a cover wall, point at an album to see its name.")
         names = {height: name for name, height in fonts.ROWS.items()}
         self.look_combos["font"].set(look["font"])
         self.look_combos["text_size"].set(look["text_size"])
@@ -594,7 +600,7 @@ class SettingsWindow:
         self._show_look()
 
     def _standard_look(self):
-        self.app.set_look(**fonts.clean({}))
+        self.app.standard_look()
         self._show_look()
 
     def _look_for_layouts(self, event=None):
@@ -631,6 +637,7 @@ class SettingsWindow:
         if name:
             self.app.set_layout(name)
             self._draw_layouts()
+            self._show_look()
 
     def _draw_layouts(self):
         """A small drawing of each layout, with the chosen one ringed."""
@@ -677,7 +684,8 @@ class SettingsWindow:
         def block(x0, y0, x1, y1, color):
             box.create_rectangle(x + x0, y + y0, x + x1, y + y1, fill=pal[color], outline="")
         block(1, 1, 131, 71, "BG")
-        under, beside = layout["player"] == "side", layout["beside"]
+        under, panel, slim = layout["player"] == "side", layout["player"] == "panel", layouts.slim(layout)
+        beside = layout["beside"] and not slim
         real = 0 if "cover" in hidden else layouts.cover_size(layout)
         wide = max(18, layout["sidebar_width"] * 31 // 210)
         left = layout["sidebar"] == "left"
@@ -688,6 +696,16 @@ class SettingsWindow:
             x0, x1 = (3, 3 + wide) if left else (129 - wide, 129)
             body, player = (3, 69), (69 - (size + 18 if large else 24), 69)
             side_end = player[0] - 1
+        elif panel:             # a column of its own, on the other side
+            column = max(30, layout["panel_width"] * 31 // 210)
+            x0, x1 = (129 - column, 129) if left else (3, 3 + column)
+            size = column - 6 if real else 0
+            body, player, side_end = (3, 69), (3, 69), 69
+        elif slim:              # one line
+            size = 6 if real else 0
+            x0, x1 = 3, 129
+            body, player = ((14, 69), (3, 12)) if layout["player"] == "top" else ((3, 58), (60, 69))
+            side_end = body[1]
         else:
             size = min(22, real * 13 // 96)
             x0, x1 = 3, 129
@@ -704,6 +722,8 @@ class SettingsWindow:
                     block(side_x + 4, body[0] + 6 + line * 8, side_x + wide - 5, body[0] + 8 + line * 8, "MUTED")
         taken = wide if sidebar or under else 0
         songs = (3 + taken, 129) if left else (3, 129 - taken)
+        if panel:
+            songs = (songs[0], x0 - 1) if left else (x1 + 1, songs[1])
         # The blocks from plugins: in the sidebar, in a column next to the songs, and below them
         blocks = {place: [b for b in layout["blocks"] if b["place"] == place] for place in layouts.BLOCK_PLACES}
         if sidebar and blocks["sidebar"] and side_end - body[0] > 40:
@@ -738,6 +758,8 @@ class SettingsWindow:
         if beside and not under and layout["controls"] == "center":
             middle = start + 12
         low = player[1] - 9
+        if slim:                # the buttons on the same line, after the title
+            middle, low = text_x + 46, player[0] + 1
         block(middle - 5, low, middle + 5, low + 7, "ACCENT")
         if "skip" not in hidden:
             block(middle - 12, low + 1, middle - 7, low + 6, "MUTED")

@@ -16,14 +16,21 @@ LARGEST_FILE = 100_000          # bytes; a layout has about 500
 BLOCK_SIZE = (60, 400)         # the height of a block from a plugin
 SHARE, USUAL_SHARE = (10, 12000), 1000     # of the column's height, compared to the other blocks in it
 SIDE_WIDTH = (160, 420)        # of the column next to the songs
+PANEL_WIDTH = (300, 460)       # of the player's own column ("panel"): the cover is as wide as that
+PANEL_EDGE = 22                 # room around the cover there
+SLIM_COVER = (32, 64)          # in the slim player, on one line
+ROW_HEIGHTS = (20, 80)
 LARGE = 100                     # under the sidebar: a cover larger than this is above the title, not next to it
 
 STANDARD = {"name": "Standard", "sidebar": "left", "sidebar_width": 210, "player": "bottom",
             "beside": False, "cover": "left", "cover_size": 96, "controls": "center", "hidden": [],
-            "side_width": 240, "blocks": []}
-# player: "side" is under the sidebar, so the songs have the full height. beside: the line with the time
-# and the buttons are next to the cover, not below it (only when the player is at the top or bottom).
-PLACES = {"sidebar": ("left", "right"), "player": ("bottom", "top", "side"), "cover": ("left", "right"),
+            "side_width": 240, "blocks": [], "panel_width": 380, "slim": False}
+# player: "side" is under the sidebar, so the songs have the full height; "panel" is a column of its own on
+# the other side of the songs, with a cover as wide as that column. beside: the line with the time and the
+# buttons are next to the cover, not below it; slim: everything on one line (both only at the top or bottom).
+# own_look: while this layout is in use, its own rows and text: {"row_height": pixels, "smaller_text": points}
+# (see app.current_look). Changing them then changes them for this layout only.
+PLACES = {"sidebar": ("left", "right"), "player": ("bottom", "top", "side", "panel"), "cover": ("left", "right"),
           "controls": ("left", "center", "right")}
 # blocks: from plugins, [{"block": "plugin/block", "place": …, "size": its height}], from top to bottom. In
 # the column next to the songs ("side", on the other side than the sidebar) they share the height: evenly,
@@ -43,17 +50,30 @@ LAYOUTS = {DEFAULT: STANDARD,
            "right": {**STANDARD, "name": "Sidebar right", "sidebar": "right"},
            "top": {**STANDARD, "name": "Player on top", "player": "top"},
            "long": {**STANDARD, "name": "Long list", "player": "side", "sidebar_width": 220, "cover_size": 56},
-           "cover": {**STANDARD, "name": "Big cover", "beside": True, "cover_size": 164, "controls": "left"},
+           "cover": {**STANDARD, "name": "Cover and buttons", "beside": True, "cover_size": 164, "controls": "left"},
            "both": {**STANDARD, "name": "List and cover", "player": "side", "sidebar_width": 240,
                     "cover_size": 216},
            "next": {**STANDARD, "name": "Up next beside",
                     "blocks": [{"block": "player/next", "place": "side", "size": 182}]},
            "covers": {**STANDARD, "name": "Up next below", "player": "side", "sidebar_width": 220, "cover_size": 56,
-                      "blocks": [{"block": "player/next", "place": "below", "size": 182}]}}
+                      "blocks": [{"block": "player/next", "place": "below", "size": 182}]},
+           "bigcover": {**STANDARD, "name": "Big cover", "player": "panel", "sidebar_width": 200, "panel_width": 380},
+           "compact": {**STANDARD, "name": "Compact", "sidebar_width": 170, "slim": True, "cover_size": 42,
+                       "hidden": ["random", "mini", "stop"], "own_look": {"row_height": 26, "smaller_text": 1}}}
+
+
+def slim(layout):
+    """Is the player on one line?"""
+    return layout.get("slim") is True and layout["player"] in ("bottom", "top")
 
 
 def cover_limits(layout):
     """The least and most the cover can be here."""
+    if layout["player"] == "panel":
+        most = max(COVER_SIZE[0], layout.get("panel_width", STANDARD["panel_width"]) - 2 * PANEL_EDGE)
+        return most, most                   # (as wide as the column)
+    if slim(layout):
+        return SLIM_COVER
     if layout["player"] == "side":
         return COVER_SIZE[0], min(COVER_SIZE[1], layout["sidebar_width"] - 24)
     return (110, 260) if layout["beside"] else (56, 200)
@@ -66,7 +86,7 @@ def cover_size(layout):
 
 def large_cover(layout):
     """Is the cover above the title?"""
-    return layout["player"] == "side" and cover_size(layout) > LARGE
+    return layout["player"] == "panel" or layout["player"] == "side" and cover_size(layout) > LARGE
 
 
 def share_heights(height, shares):
@@ -114,10 +134,16 @@ def clean(content):
     for key, places in PLACES.items():
         if content.get(key) in places:
             layout[key] = content[key]
-    for key, limits in (("sidebar_width", SIDEBAR_WIDTH), ("cover_size", COVER_SIZE), ("side_width", SIDE_WIDTH)):
+    for key, limits in (("sidebar_width", SIDEBAR_WIDTH), ("cover_size", COVER_SIZE), ("side_width", SIDE_WIDTH),
+                        ("panel_width", PANEL_WIDTH)):
         layout[key] = _size(content.get(key), limits, STANDARD[key])
     layout["blocks"] = _clean_blocks(content.get("blocks"))
     layout["beside"] = content.get("beside") is True
+    layout["slim"] = content.get("slim") is True
+    own = content.get("own_look")
+    if isinstance(own, dict):
+        layout["own_look"] = {"row_height": _size(own.get("row_height"), ROW_HEIGHTS, 26),
+                              "smaller_text": _size(own.get("smaller_text"), (0, 4), 0)}
     hidden = content.get("hidden")
     layout["hidden"] = [part for part in HIDEABLE if part in hidden] if isinstance(hidden, list) else []
     name = content.get("name")

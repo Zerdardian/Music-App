@@ -64,6 +64,7 @@ class LayoutEditor:
         self.grips = {"sidebar_width": tk.Frame(root, bg=pal["ACCENT"], cursor="sb_h_double_arrow"),
                       "cover_size": tk.Frame(root, bg=pal["ACCENT"], cursor="sizing"),
                       "side_width": tk.Frame(root, bg=pal["ACCENT"], cursor="sb_h_double_arrow"),
+                      "panel_width": tk.Frame(root, bg=pal["ACCENT"], cursor="sb_h_double_arrow"),
                       "player": tk.Frame(root, bg=pal["ACCENT"], cursor="sb_v_double_arrow")}
         for key, grip in self.grips.items():
             self.make_grip(grip, key)
@@ -209,6 +210,7 @@ class LayoutEditor:
                 box = box if box[3] - box[1] > 14 else None
             boxes[key] = box
         boxes["side"] = self._box(self.blocks.places["side"])
+        boxes["panel"] = self._box(parts["panel"]) if self.layout["player"] == "panel" else None
         if boxes != self._drawn:
             self._drawn = boxes
             self._draw(boxes)
@@ -274,14 +276,20 @@ class LayoutEditor:
         else:
             x = side[2] - 5 if self.layout["sidebar"] == "left" else side[0]
             put(self.grips["sidebar_width"], x, (side[1] + side[3]) // 2 - 30, 5, 60)
-        if cover is None:
+        panel = boxes["panel"]
+        if panel is None:
+            self.grips["panel_width"].place_forget()
+        else:           # (the cover is as wide as this column: this makes it larger too)
+            x = panel[0] if self.layout["sidebar"] == "left" else panel[2] - 5
+            put(self.grips["panel_width"], x, (panel[1] + panel[3]) // 2 - 30, 5, 60)
+        if cover is None or panel is not None:
             self.grips["cover_size"].place_forget()
         else:
             x = cover[2] - 12 if self.layout["cover"] == "left" else cover[0]
             put(self.grips["cover_size"], x, cover[3] - 12, 12, 12)
 
         player = boxes["player"]
-        if player is None or cover is None:     # (its height depends on the cover)
+        if player is None or cover is None or panel is not None:     # (its height depends on the cover)
             self.grips["player"].place_forget()
         else:
             put(self.grips["player"], (player[0] + player[2]) // 2 - 30,
@@ -414,6 +422,8 @@ class LayoutEditor:
             return
         if key == "side_width":
             change, limits = -more if self.layout["sidebar"] == "left" else more, layouts.SIDE_WIDTH
+        elif key == "panel_width":
+            change, limits = -more if self.layout["sidebar"] == "left" else more, layouts.PANEL_WIDTH
         elif key == "sidebar_width":
             change, limits = more if self.layout["sidebar"] == "left" else -more, layouts.SIDEBAR_WIDTH
         else:
@@ -514,8 +524,13 @@ class LayoutEditor:
             x0 = body[0] if self.layout["sidebar"] == "left" else body[2] - wide
             x1, y1 = self.app.root.winfo_width(), self.app.root.winfo_height()
             middle = (top + y1) // 2
+            # The other side, for a column of its own (as wide as it'll be there)
+            column = self.layout["panel_width"]
+            px0 = x1 - column if self.layout["sidebar"] == "left" else 0
             # (the corner under the sidebar comes first: it's also in the lower half)
             return {"side": ((x0, middle, x0 + wide, y1), (x0, y1 - 180, x0 + wide, y1)),
+                    "panel": ((px0, top, px0 + column, y1),
+                              (px0, top, px0 + 8, y1) if px0 else (column - 8, top, column, y1)),
                     "top": ((0, 0, x1, middle), (0, top, x1, top + 8)),
                     "bottom": ((0, middle, x1, y1), (0, y1 - 8, x1, y1))}
         area = {"sidebar": "body", "cover": "player", "controls": "controls_row"}[block]

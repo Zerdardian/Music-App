@@ -9,6 +9,19 @@ wasn't kept.
 
 ## Music Player
 
+### 1.19.13 (2026-12-15)
+- Two new layouts in Settings › Layout. “Big cover”: the player gets a column of its own on the other
+  side of the songs, with the cover as wide as that column. In Edit layout you can drag the column wider
+  or narrower, and the cover grows along. The player can also be dragged there in your own layouts.
+  - 1.19.13
+- “Compact”, for a small window next to a game or OBS: the player on one line under everything, a
+  narrow sidebar, lower rows and smaller text. Play random, Stop and the mini player button are hidden.
+  The window can be as small as 700 × 440. - 1.19.13
+- Compact has rows and a text size of its own: what you choose in Settings › Layout while Compact is in
+  use is for Compact only, and your own come back with another layout. - 1.19.13
+- The layout that was called “Big cover” is now called “Cover and buttons”: it's still the same.
+  - 1.19.13
+
 ### 1.19.12 (2026-12-15)
 - Rename files from their song info: right-click › “Rename files…” (Ctrl+R). Type the new name with the
   song info in braces, such as “{track} - {title}”, or click Track, Title, Artist… to add it, and choose

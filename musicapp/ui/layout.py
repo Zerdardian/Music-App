@@ -4,7 +4,7 @@ import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import ttk
 
-from ..core.layouts import STANDARD, cover_size, large_cover
+from ..core.layouts import PANEL_EDGE, STANDARD, cover_size, large_cover, slim
 from .blocks import BlockHost
 from .fonts import SMALL, SMALL_TITLE, short
 
@@ -173,13 +173,15 @@ class Arranger:
     def apply(self):
         layout, p, root = self.layout, self.parts, self.app.root
         under = layout["player"] == "side"          # the player under the sidebar, in one column with it
+        panel = layout["player"] == "panel"         # the player in a column of its own, on the other side
         side, width = layout["sidebar"], layout["sidebar_width"]
         p["sidebar"].configure(width=width)
         p["column"].configure(width=width)
+        p["panel"].configure(width=layout["panel_width"])
         self.app.status_label.configure(wraplength=width - 30)
-        for part in ("player", "body", "sidebar", "column", "main"):
+        for part in ("player", "body", "sidebar", "column", "panel", "main"):
             p[part].pack_forget()
-        if not under:       # the player first, so it keeps its height when the window is small
+        if not under and not panel:     # the player first, so it keeps its height when the window is small
             p["player"].pack(side=layout["player"], fill="x")
         p["body"].pack(side="top", fill="both", expand=True)
         if under:
@@ -192,6 +194,10 @@ class Arranger:
                 p["sidebar"].pack(in_=p["column"], side="top", fill="both", expand=True)
         elif not self.hidden("sidebar"):
             p["sidebar"].pack(side=side, fill="y")
+        if panel:
+            p["panel"].pack(side="right" if side == "left" else "left", fill="y")
+            p["player"].pack(in_=p["panel"], fill="both", expand=True)
+            p["player"].lift(p["body"])
         p["main"].pack(side="left", fill="both", expand=True)
         self.app.status_copy.show(self.app.status_label.cget("text"), on=self.hidden("sidebar"))
         if self.hidden("smart"):
@@ -205,13 +211,19 @@ class Arranger:
         more_wide, more_high = self.blocks.apply(layout, p["head"])
 
         size = 0 if self.hidden("cover") else cover_size(layout)
+        sidebar = 0 if self.hidden("sidebar") else width
+        lowest = 560
         if under:
             wide, high = 610 + width, 360 + (size if large_cover(layout) else 0)
+        elif panel:
+            wide, high = 450 + sidebar + layout["panel_width"], size + 320
+        elif slim(layout):              # (made to fit a small window)
+            wide, high, lowest = 520 + sidebar, 440, 440
         else:
-            wide = 610 if self.hidden("sidebar") else 610 + width
+            wide = 610 + sidebar
             high = 560 + max(0, size - (150 if layout["beside"] else STANDARD["cover_size"]))
         larger = max(0, self.app.fonts.size - 10)       # (of the text: see Settings › Layout)
-        wide, high = max(700, wide) + 25 * larger, max(560, high) + 8 * larger
+        wide, high = max(700, wide) + 25 * larger, max(lowest, high) + 8 * larger
         # (with many blocks: not larger than the screen)
         root.minsize(max(wide, min(wide + more_wide, root.winfo_screenwidth() - 40)),
                      max(high, min(high + more_high, root.winfo_screenheight() - 120)))
@@ -249,42 +261,56 @@ class Arranger:
     def _place_player(self):
         layout, p, app = self.layout, self.parts, self.app
         under, above = layout["player"] == "side", large_cover(layout)
-        beside = layout["beside"] and not under
+        panel, one_line = layout["player"] == "panel", slim(layout)
+        beside = layout["beside"] and not under and not panel and not one_line
         shown, right, size = not self.hidden("cover"), layout["cover"] == "right", cover_size(layout)
         app.set_cover_size(size)
-        edge = 12 if under else 16
+        edge = PANEL_EDGE if panel else 12 if under else 16
         box = p["player"]
         for part in ("cover", "text", "seek", "controls_row"):
             p[part].grid_forget()
-        # Two columns: the cover and the rest. Three or four rows: the title, the time, the buttons.
+        p["seek"].pack_forget()
+        self._seek_in_line(one_line)
+        # Two columns: the cover and the rest. Three or four rows: the title, the time, the buttons. (In one
+        # line: the cover, the title and a row with the buttons, the time and the rest.)
         first, other = (1, 0) if right and not above else (0, 1)
         box.columnconfigure(first, weight=1 if above else 0)
-        box.columnconfigure(other, weight=0 if above else 1)
+        box.columnconfigure(other, weight=0 if above or one_line else 1)
+        box.columnconfigure(2, weight=1 if one_line else 0)
         box.rowconfigure(1, weight=1 if beside else 0)
-        gap = 10 if under else 20 if beside else 14
+        box.rowconfigure(2, weight=1 if panel else 0)       # (the room between the title and the time)
+        gap = 10 if under or one_line else 20 if beside else 14
         if shown:
             around = (gap, edge) if right else (edge, gap)
             if above:
-                p["cover"].grid(row=0, column=0, columnspan=2, padx=edge, pady=(12, 0))
+                p["cover"].grid(row=0, column=0, columnspan=2, padx=edge, pady=(PANEL_EDGE if panel else 12, 0))
             elif beside:
                 p["cover"].grid(row=0, column=first, rowspan=3, padx=around, pady=(8, 12))
+            elif one_line:
+                p["cover"].grid(row=0, column=0, padx=(12, gap), pady=8)
             else:
                 p["cover"].grid(row=0, column=first, padx=around, pady=(12 if under else 6, 0))
         near = 0 if shown else edge         # next to the cover there's already some room
         sides = (edge, near) if right else (near, edge)
-        row = 1 if above else 0
+        row = 3 if panel else 1 if above else 0
         if above:
-            p["text"].grid(row=1, column=0, columnspan=2, sticky="ew", padx=edge, pady=(8, 0))
+            p["text"].grid(row=1, column=0, columnspan=2, sticky="ew", padx=edge, pady=(18 if panel else 8, 0))
+        elif one_line:
+            p["text"].grid(row=0, column=1, sticky="w", padx=(0 if shown else 12, 14))
         else:
             p["text"].grid(row=0, column=other, sticky="ew", padx=sides, pady=(8 if beside else 12 if under else 6, 0))
-        if beside:
+        if one_line:
+            p["controls_row"].configure(padding=(0, 0, 12, 0))
+            p["controls_row"].grid(row=0, column=2, sticky="ew")
+        elif beside:
             p["seek"].configure(padding=(sides[0], 2, sides[1], 0))
             p["controls_row"].configure(padding=(sides[0], 2, sides[1], 12))
             p["seek"].grid(row=1, column=other, sticky="ew")
             p["controls_row"].grid(row=2, column=other, sticky="ew")
         else:
-            p["seek"].configure(padding=(edge, 8, edge, 0))
-            p["controls_row"].configure(padding=(edge, 2, edge, 8) if under else (16, 6, 16, 16))
+            p["seek"].configure(padding=(edge, 16 if panel else 8, edge, 0))
+            p["controls_row"].configure(padding=(edge, 2, edge, 8) if under else
+                                        (edge, 10, edge, PANEL_EDGE) if panel else (16, 6, 16, 16))
             p["seek"].grid(row=row + 1, column=0, columnspan=2, sticky="ew")
             p["controls_row"].grid(row=row + 2, column=0, columnspan=2, sticky="ew")
 
@@ -292,31 +318,43 @@ class Arranger:
         room = None
         if under:
             room = layout["sidebar_width"] - 2 * edge - 6 - (size + gap if shown and not above else 0)
-        app.title_label.make_room(room and room - 30, SMALL_TITLE if under else "")
-        app.heart.configure(font=("Segoe UI Symbol", 12 if under else 16))
+        elif panel:
+            room = layout["panel_width"] - 2 * edge - 6
+        elif one_line:
+            room = 190
+        small = under or one_line
+        app.title_label.make_room(room and room - 30, SMALL_TITLE if small else "")
+        app.heart.configure(font=("Segoe UI Symbol", 12 if small else 16))
         app.sub_label.make_room(room)
         app.from_label.pack_forget()
-        if not under:
+        if not small:
             app.from_label.pack(anchor="w")
 
         # The buttons
-        narrow = under and layout["sidebar_width"] < 210
+        narrow = under and layout["sidebar_width"] < 210 or one_line
         for part in ("previous", "play", "next", "stop"):
             style = "Play.TButton" if part == "play" else "Control.TButton"
             p[part].configure(style="Narrow." + style if narrow else style)
-        button = {"side": "left", "padx": 4 if not under else 1 if narrow else 2}
+        button = {"side": "left", "padx": 4 if not under and not one_line else 1 if narrow else 2}
         self._row(("skip", p["previous"], button), (None, p["play"], button), ("skip", p["next"], button),
                   ("stop", p["stop"], button))
-        p["volume_bar"].configure(width=min(160, layout["sidebar_width"] - 135) if under else 140)
+        p["volume_bar"].configure(width=min(160, layout["sidebar_width"] - 135) if under else 70 if one_line else 140)
         space = {"side": "left", "padx": (0, 2)}
         self._row(("shuffle", p["shuffle"], space), ("repeat", p["repeat"], space), ("sleep", p["sleep"], space),
-                  ("volume", p["volume"], {"side": "left", "padx": (12, 0)} if beside else {"side": "right"}))
+                  ("volume", p["volume"], {"side": "left", "padx": (12, 0)} if beside or one_line else {"side": "right"}))
         self.place_sleep_label()
         p["options"].pack_forget()
         p["controls"].pack_forget()
         place = layout["controls"]
         any_option = not all(self.hidden(part) for part in ("shuffle", "repeat", "sleep", "volume"))
-        if beside:
+        if one_line:                # the buttons, the time in what's left, then shuffle and the rest
+            p["controls"].pack(side="left")
+            if any_option:
+                p["options"].pack(side="right", padx=(10, 0))
+            p["seek"].configure(padding=(12, 0, 2, 0))
+            p["seek"].pack(in_=p["controls_row"], side="left", fill="x", expand=True)
+            p["seek"].lift(p["controls_row"])
+        elif beside:
             p["controls"].pack(side="right" if place == "right" else "left")
             if any_option:
                 p["options"].pack(side="left" if place == "right" else "right")
@@ -324,3 +362,19 @@ class Arranger:
             p["controls"].pack(anchor={"left": "w", "center": "center", "right": "e"}[place])
             if any_option:
                 p["options"].pack(fill="x", pady=(6 if under else 10, 0))
+
+    def _seek_in_line(self, on):
+        """In one line, the time bar is between the two times instead of above them."""
+        bar, times = self.app.seekbar, self.app.pos_label.master
+        if on:
+            bar.pack_forget()
+            if not times.winfo_manager():
+                times.pack(fill="x")
+            width = max(self.app.pos_label.winfo_reqwidth(), self.app.len_label.winfo_reqwidth()) + 8
+            bar.place(in_=times, x=width, rely=0.5, relwidth=1, width=-2 * width, anchor="w")
+            bar.tk.call("raise", bar._w, times._w)        # (a canvas's own lift() is about its drawings)
+        elif bar.winfo_manager() != "pack":
+            bar.place_forget()
+            times.pack_forget()
+            bar.pack(fill="x")
+            times.pack(fill="x")

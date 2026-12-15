@@ -476,7 +476,12 @@ class MusicApp:
             saved = self._saved.get(name)
             good = isinstance(saved, list) and len(saved) == 2 and saved[0] in list(orders) and isinstance(saved[1], bool)
             self.grid_sorts[name] = list(saved) if good else [next(iter(orders)), False]
-        self.look = fonts.clean(self._saved)        # Settings › Layout: the font, the text size and the row height
+        self.base_look = fonts.clean(self._saved)   # Settings › Layout: the font, the text size and the row height
+        looks = self._saved.get("layout_looks")
+        # layouts with rows and text of their own (Compact): layout id -> {"row_height", "text_size"}
+        self.layout_looks = {k: v for k, v in looks.items() if isinstance(k, str) and isinstance(v, dict)} \
+            if isinstance(looks, dict) else {}
+        self.look = self.base_look                  # what's in use now: with those of the layout
         # Settings › Library: artist names that are never split (before any song is read)
         whole = self._saved.get("whole_artists")
         self.whole_artists = [n for n in whole if isinstance(n, str) and n.strip()] if isinstance(whole, list) \
@@ -872,7 +877,9 @@ class MusicApp:
         main.pack(side="left", fill="both", expand=True)
         column = ttk.Frame(body)        # for the player under the sidebar
         column.pack_propagate(False)
-        parts.update(player=bottom_area, body=body, main=main, column=column)
+        panel = ttk.Frame(body)         # for the player in a column of its own (Big cover)
+        panel.pack_propagate(False)
+        parts.update(player=bottom_area, body=body, main=main, column=column, panel=panel)
 
         head = ttk.Frame(main, padding=(16, 16, 10, 0))
         head.pack(fill="x")
@@ -4654,10 +4661,48 @@ class MusicApp:
         return max(self.look["row_height"], self.fonts.height(fonts.LIST) + 4)
 
     def set_look(self, **changes):
-        """The font, the rows and the albums, from Settings › Layout (see fonts.clean)."""
-        self.look = fonts.clean({**self.look, **changes})
+        """The font, the rows and the albums, from Settings › Layout (see fonts.clean). In a layout with rows
+        and text of its own (Compact), those two change for that layout only."""
+        own = {k: changes.pop(k) for k in ("row_height", "text_size") if k in changes} \
+            if self.own_look() is not None else {}
+        if own:
+            self.layout_looks[self.layout_id] = {**self.own_look(), **own}
+        self.base_look = fonts.clean({**self.base_look, **changes})
+        self.look = self.current_look()
         self.apply_look()
         self._save_state()
+
+    def standard_look(self):
+        """Settings › Layout › Standard: also the rows and text a layout comes with."""
+        self.layout_looks.pop(self.layout_id, None)
+        self.base_look = fonts.clean({})
+        self.look = self.current_look()
+        self.apply_look()
+        self._save_state()
+
+    def own_look(self, layout_id=None):
+        """The rows and text of a layout that has its own ({"row_height", "text_size"}), else None."""
+        layout_id = layout_id or self.layout_id
+        own = layouts.LAYOUTS.get(layout_id, {}).get("own_look")
+        if own is None:
+            return None
+        chosen = self.layout_looks.get(layout_id, {})
+        size = chosen.get("text_size")
+        sizes = fonts.SIZES
+        return {"row_height": chosen["row_height"] if isinstance(chosen.get("row_height"), int)
+                and fonts.ROW_LIMITS[0] <= chosen["row_height"] <= fonts.ROW_LIMITS[1] else own["row_height"],
+                "text_size": size if size in sizes else
+                max(sizes[0], min(sizes[-1], self.base_look["text_size"] - own["smaller_text"]))}
+
+    def current_look(self):
+        return {**self.base_look, **(self.own_look() or {})}
+
+    def _layout_look(self):
+        """Another layout is in use: its own rows and text, or the usual ones again."""
+        look = self.current_look()
+        if look != self.look:
+            self.look = look
+            self.apply_look()
 
     def apply_look(self):
         self.fonts.use(self.look["font"], self.look["text_size"])
@@ -4698,12 +4743,14 @@ class MusicApp:
             self.layout_id = layouts.DEFAULT
         if layouts.LAYOUTS[self.layout_id] != before:
             self.arranger.use(layouts.LAYOUTS[self.layout_id])
+            self._layout_look()
 
     def set_layout(self, layout_id):
         if self.layout_editor is not None:
             self.layout_editor.cancel()
         self.layout_id = layout_id if layout_id in layouts.LAYOUTS else layouts.DEFAULT
         self.arranger.use(layouts.LAYOUTS[self.layout_id])
+        self._layout_look()
         self._save_state()
 
     def edit_layout(self):
@@ -5018,7 +5065,8 @@ class MusicApp:
             "theme_accent": self._accent_before if self._theme_before else self.theme_accent.get(),
             "accent": self.accent_var.get(),
             "layout": self.layout_id,
-            **self.look,
+            **self.base_look,
+            "layout_looks": self.layout_looks,
             **self.grid_sorts,
             "cover_accent": self.cover_accent.get(),
             "watch_folders": self.watch_var.get(),
@@ -5074,6 +5122,8 @@ class MusicApp:
         self.layout_problems = layouts.load(self.layouts_dir)
         layout = data.get("layout")
         self.layout_id = layout if isinstance(layout, str) and layout in layouts.LAYOUTS else layouts.DEFAULT
+        self.look = self.current_look()
+        self.covers.set_thumb_size(self.look["row_height"] - COVER_MARGIN)
         self.fonts.use(self.look["font"], self.look["text_size"])
         ttk.Style().configure("Songs.Treeview", rowheight=self._row_height())
         self.album_grid.set_look(self.look["albums"] == "wall", self.look["album_covers"])
