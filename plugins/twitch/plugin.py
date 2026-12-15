@@ -22,6 +22,7 @@ from .blocked import Blocked, about_song
 from .chat import Chat
 from .cleanup import Cleanup
 from .history import History
+from .likes import Likes, count as like_count
 from .played import Played
 from .points import REWARDS, Points
 from .questions import LONGEST as LONGEST_QUESTION, MOST as MOST_QUESTIONS, STANDARD, Questions, useful
@@ -33,6 +34,7 @@ from .window import PAGES, TwitchWindow
 # The commands: id -> (standard name, what it does). Names and on/off can be changed.
 COMMANDS = {"song": ("!song", "Tells which song is playing"),
             "last": ("!last", "Tells which song played before this one"),
+            "like": ("!like", "Likes the song that's playing (once for each viewer)"),
             "sr": ("!sr", "Requests a song:  !sr artist title, a link, or random"),
             "queue": ("!queue", "Tells which songs are up next"),
             "when": ("!when", "Tells viewers when their own song plays"),
@@ -40,7 +42,7 @@ COMMANDS = {"song": ("!song", "Tells which song is playing"),
             "skip": ("!skip", "Skips the song that's playing, or votes for it"),
             "requests": ("!requests", "For you and your mods: !requests on, or off")}
 MODS = {"broadcaster", "moderator"}
-PER_VIEWER = {"sr", "when", "wrongsong", "skip"}     # for these, the waiting time counts for each viewer separately
+PER_VIEWER = {"sr", "when", "wrongsong", "skip", "like"}     # for these, the waiting time counts for each viewer separately
 QUEUE_SHOWN = 3          # songs in the answer to !queue
 ANNOUNCE_AFTER = 4       # seconds a song has to play before chat hears about it
 MOST_SENT = 480          # characters to compare with what comes back: Twitch cuts off a long message
@@ -116,8 +118,10 @@ class Twitch:
         self._events = queue.Queue()
         self.blocked = Blocked(self)
         self.history = History(self)
+        self.likes = Likes(self)
         if hasattr(api, "add_rule_field"):          # (smart playlists: from player 1.19.1 on)
             api.add_rule_field("Requested on Twitch", self.history.requested)
+            api.add_rule_field("Liked on Twitch", self.likes.liked)
         self.played = Played(self)
         self.badges = Badges(api)
         self.requests = Requests(self)
@@ -596,6 +600,16 @@ class Twitch:
             answer(self.texts.say("no_last"))
             return
         answer(self.texts.say("last_song", song, requested=user and self.texts.part("requested", user=user)))
+
+    def do_like(self, message, rest, answer):
+        """The viewer likes the song that's playing. Not the user's own Favourites: chat can't change those."""
+        song = self.api.current_song()
+        if song is None:
+            answer(self.texts.say("nothing_playing"))
+            return
+        new = self.likes.like(song["path"], message["user_id"], message["user"])
+        answer(self.texts.say("liked" if new else "liked_before", song,
+                              likes=like_count(self.likes.count(song["path"]))))
 
     def do_when(self, message, rest, answer):
         answer(self.requests.when(message))

@@ -282,6 +282,12 @@ wasn't kept.
 - The song that's playing as a wide bar, a card or only text, with colours from the cover. - 0.1.0
 
 ### Twitch
+**1.4.0** (2026-12-15)
+- `!like`: a viewer likes the song that's playing, once for each song, and chat hears how many likes it
+  has. It isn't your own Favourites: chat can't change those. The command and its texts can be changed on
+  the Commands and Messages pages.
+- A smart playlist rule “Liked on Twitch”, for the songs chat liked. Likes follow renamed files.
+
 **1.3.2** (2026-12-15)
 - Requests and the Request history follow songs whose file was renamed (player 1.19.12).
 

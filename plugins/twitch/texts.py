@@ -22,12 +22,13 @@ FIELDS = {
     "place": "“First in the queue” or “Further in the queue”", "number": "a number", "numbers": "numbers",
     "requested": "“Who requested it”, if somebody did", "choices": "the other songs", "command": "the command to type",
     "songs": "the first songs", "more": "“And more”, if there are more", "yours": "“The viewer's own”, if there are any",
-    "minutes": "minutes", "reason": "why", "who": "who can do it", "votes": "votes so far", "needed": "votes needed"}
+    "minutes": "minutes", "reason": "why", "who": "who can do it", "votes": "votes so far", "needed": "votes needed",
+    "likes": "how many likes, such as “3 likes”"}
 SONG = ("song", "title", "artist", "album")
 # An example of each, to show what a text looks like.
 EXAMPLE = {"song": "Get Lucky by Daft Punk", "title": "Get Lucky", "artist": "Daft Punk", "album": "Random Access Memories",
            "user": "Ann", "number": "3", "numbers": "5 and 8", "minutes": "8", "votes": "2", "needed": "5",
-           "command": "!sr", "who": "subscribers and VIPs", "reason": "This video is private."}
+           "command": "!sr", "who": "subscribers and VIPs", "reason": "This video is private.", "likes": "3 likes"}
 
 PART = "part"
 # (group, [(id, when it's sent, the text, the fields besides {user}, PART if it's a part of others)])
@@ -38,6 +39,8 @@ GROUPS = (
         ("nothing_playing", "Nothing is playing", "Nothing is playing right now.", ()),
         ("requested", "Who requested it", ", requested by {user}", (), PART),
         ("last_song", "The song before this one", "The last song was {song}{requested}.", (*SONG, "requested")),
+        ("liked", "A viewer likes the song", "You like {song}! It has {likes} now.", (*SONG, "likes")),
+        ("liked_before", "They liked it before", "You already like {song}. It has {likes}.", (*SONG, "likes")),
         ("no_last", "No song before this one", "No other song has played yet.", ()),
         ("new_song", "A new song starts", "Now playing: {song}{requested}", (*SONG, "requested")),
         ("new_song_requested", "Who requested the new song", ", requested by @{user}", (), PART))),
