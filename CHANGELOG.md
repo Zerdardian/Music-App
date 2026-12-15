@@ -245,6 +245,11 @@ wasn't kept.
 **1.3.1** (2026-12-15)
 - Smart playlists (player 1.19.1) can have the rule “Requested on Twitch”: songs that are in the Request
   history.
+- Shared chat: Twitch shows the player's answers in every channel of a shared chat. Fill in the Client secret
+  of your app (Connection › SHARED CHAT) and log in again, and during a shared chat the answers and
+  announcements stay in your own chat. The page shows when you're in a shared chat, and with whom.
+- If that doesn't work during a shared chat, the player stays quiet rather than answering in every channel,
+  and tells you why. Outside of a shared chat, nothing changes.
 
 **1.3.0** (2026-12-15)
 - Its pages are in Settings › Plugins › Twitch. Twitch in the sidebar opens them there.

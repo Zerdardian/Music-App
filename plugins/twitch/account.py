@@ -22,6 +22,8 @@ POINTS = "channel:manage:redemptions"         # channel points
 # Only asked for if the user wants announcements: sending them, and seeing where this account is a moderator.
 ANNOUNCE = ("moderator:manage:announcements", "user:read:moderated_channels")
 SCOPES = f"user:read:chat user:write:chat {POINTS}"      # read chat, and send messages
+# Only asked for with a Client secret: answering in the own chat only, during a shared chat (with the app's own login).
+BOT = ("user:bot", "channel:bot")
 
 
 class Offline(Exception):
@@ -101,10 +103,20 @@ def decrypt(data):
 class Account:
     """The logged-in account. Safe to use from several threads."""
 
-    def __init__(self, data_dir, file="login.dat"):
+    def __init__(self, data_dir, file="login.dat", secret_from=None):
+        """secret_from: the account whose Client secret this one uses too (it's the same app)."""
+        self._secret_from = secret_from
         self._path = os.path.join(data_dir, file)
         self._lock = threading.RLock()
         self._login = {}         # client_id, access, refresh, user_id, name, scopes (a list)
+        # The Client secret of the user's app (only for the account that does the chat), and the app's own login.
+        self._secret_path = os.path.join(data_dir, "secret.dat") if file == "login.dat" else None
+        self._secret, self._app = "", ("", 0.0)
+        try:
+            with open(self._secret_path, "rb") as f:
+                self._secret = decrypt(f.read()).decode()
+        except (OSError, TypeError, ValueError, AttributeError):
+            pass
         try:
             with open(self._path, "rb") as f:
                 saved = json.loads(decrypt(f.read()))
@@ -137,6 +149,60 @@ class Account:
     def can_announce(self):
         return set(ANNOUNCE) <= set(self._login.get("scopes", ()))
 
+    @property
+    def secret(self):
+        return self._secret_from.secret if self._secret_from is not None else self._secret
+
+    @property
+    def can_bot(self):
+        """May the app's own login send for this account (in its own chat only, during a shared chat)?"""
+        return "user:bot" in self._login.get("scopes", ())
+
+    def set_secret(self, secret):
+        """Keep the Client secret (encrypted, like the login), or forget it with ""."""
+        with self._lock:
+            self._secret, self._app = secret, ("", 0.0)
+            if not self._secret_path:
+                return
+            if not secret:
+                try:
+                    os.remove(self._secret_path)
+                except OSError:
+                    pass
+                return
+            os.makedirs(os.path.dirname(self._secret_path), exist_ok=True)
+            with open(self._secret_path + ".tmp", "wb") as f:
+                f.write(encrypt(secret.encode()))
+            os.replace(self._secret_path + ".tmp", self._secret_path)
+
+    @staticmethod
+    def app_login(client_id, secret):
+        """The app's own login: (access token, until when). TwitchError if Twitch doesn't accept the secret."""
+        token = request("POST", LOGIN_URL + "/token", {
+            "client_id": client_id, "client_secret": secret, "grant_type": "client_credentials"})
+        return token["access_token"], time.monotonic() + max(60, token.get("expires_in", 3600) - 300)
+
+    def app_api(self, method, path, query=None, body=None, timeout=15):
+        """Like api(), but with the app's own login (needs the secret)."""
+        url = f"{API_URL}/{path}" + (f"?{urllib.parse.urlencode(query)}" if query else "")
+        for attempt in (1, 2):
+            with self._lock:
+                if not self.secret or not self._login:
+                    raise LoginNeeded()
+                access, until = self._app
+                if not access or time.monotonic() > until:
+                    self._app = self.app_login(self._login["client_id"], self.secret)
+                    access = self._app[0]
+                client_id = self._login["client_id"]
+            try:
+                return request(method, url, body=body, timeout=timeout, headers={
+                    "Authorization": f"Bearer {access}", "Client-Id": client_id})
+            except TwitchError as exc:
+                if exc.status != 401 or attempt == 2:
+                    raise
+                with self._lock:
+                    self._app = ("", 0.0)
+
     def _keep(self, login):
         self._login = login
         os.makedirs(os.path.dirname(self._path), exist_ok=True)
@@ -155,7 +221,8 @@ class Account:
         """Ask for a code, show_code(code, link), and wait until it's approved. True if it
         was; False when cancelled() or when the code ran out. must_be: the only account that's fine.
         announce: also ask if it may send announcements."""
-        scopes = " ".join((SCOPES, *ANNOUNCE)) if announce else SCOPES
+        scopes = " ".join((SCOPES, *(ANNOUNCE if announce else ()), *(BOT if self.secret else ())))
+        secret = {"client_secret": self.secret} if self.secret else {}
         code = request("POST", LOGIN_URL + "/device", {"client_id": client_id, "scopes": scopes})
         show_code(code["user_code"], code["verification_uri"])
         wait, end = max(1, code.get("interval", 5)), time.monotonic() + code.get("expires_in", 1800)
@@ -170,7 +237,7 @@ class Account:
             try:
                 token = request("POST", LOGIN_URL + "/token", {
                     "client_id": client_id, "scopes": scopes, "device_code": code["device_code"],
-                    "grant_type": "urn:ietf:params:oauth:grant-type:device_code"})
+                    "grant_type": "urn:ietf:params:oauth:grant-type:device_code", **secret})
                 break
             except Offline:
                 continue
@@ -183,14 +250,15 @@ class Account:
                     continue
                 if "invalid device code" in reason:      # refused or run out
                     return False
+                if "secret" in reason:
+                    raise TwitchError(exc.status, self._secret_problem()) from None
                 raise
         # Renewing it once right away shows whether that will work later on.
         try:
-            token = self._renewed(client_id, token["refresh_token"])
+            token = self._renewed(client_id, token["refresh_token"], self.secret)
         except TwitchError as exc:
             if "secret" in str(exc).lower():
-                raise TwitchError(exc.status, "Set the Client Type of your app to Public on Twitch's "
-                                              "developer site, and connect again.") from None
+                raise TwitchError(exc.status, self._secret_problem()) from None
             raise
         who = request("GET", LOGIN_URL + "/validate", headers={"Authorization": f"OAuth {token['access_token']}"})
         if cancelled():
@@ -202,10 +270,17 @@ class Account:
                         "user_id": who["user_id"], "name": who["login"], "scopes": who.get("scopes") or []})
         return True
 
+    def _secret_problem(self):
+        if self.secret:
+            return "Twitch doesn't accept the Client secret. Copy it again with New Secret on Twitch's developer site."
+        return ("Your app on Twitch is Confidential: fill in its Client secret as well, or set its Client Type to "
+                "Public on Twitch's developer site, and connect again.")
+
     @staticmethod
-    def _renewed(client_id, refresh_token):
+    def _renewed(client_id, refresh_token, secret=""):
         return request("POST", LOGIN_URL + "/token", {
-            "client_id": client_id, "grant_type": "refresh_token", "refresh_token": refresh_token})
+            "client_id": client_id, "grant_type": "refresh_token", "refresh_token": refresh_token,
+            **({"client_secret": secret} if secret else {})})
 
     def _renew(self, old):
         """A new access token in place of `old` (they last about 4 hours)."""
@@ -215,7 +290,7 @@ class Account:
             if self._login["access"] != old:
                 return               # another thread just did it
             try:
-                token = self._renewed(self._login["client_id"], self._login["refresh"])
+                token = self._renewed(self._login["client_id"], self._login["refresh"], self.secret)
             except TwitchError as exc:
                 if exc.status in (400, 401):
                     self._drop()
@@ -260,6 +335,7 @@ class Account:
         with self._lock:
             login = dict(self._login)
             self._drop()
+            self.set_secret("")         # (it belongs to the app of that login)
 
         def revoke():
             if login:

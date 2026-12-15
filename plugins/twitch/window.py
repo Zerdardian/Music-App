@@ -16,6 +16,13 @@ from .viewers import SAME, WHO
 PAGES = ("Requests", "Request history", "Connection", "Commands", "Request rules", "Who can request", "Blocked", "Questions", "Messages", "Channel points")
 REQUESTS, HISTORY, CONNECTION, COMMANDS, RULES, VIEWERS, BLOCKED, QUESTIONS, MESSAGES, POINTS = range(10)
 CONSOLE_URL = "https://dev.twitch.tv/console/apps/create"
+APPS_URL = "https://dev.twitch.tv/console/apps"
+RED, YELLOW = "#ff6b6b", "#f2c14e"
+SECRET_STEPS = (
+    "On Twitch's developer site, click Manage next to your app.",
+    "Set Client Type to Confidential and click New Secret. Is Client Type greyed out? Register a new app the same "
+    "way, but with Client Type: Confidential, and put its Client ID and secret on the first page after you log out.",
+    "Paste the secret here and click Log in again. Twitch asks to let the player answer as a bot as well.")
 WIDTH = 575                # of longer texts
 COOLDOWNS = (0, 5, 10, 15, 30, 60)
 PER_VIEWER = (1, 2, 3, 5, 10, 0)
@@ -353,6 +360,16 @@ class TwitchWindow:
         box.pack(side="left", fill="x", expand=True)
         self.client_entry.insert(0, self.plugin.settings["client_id"])
         self.client_entry.bind("<Return>", lambda e: self._connect())
+        row = ttk.Frame(self.setup)
+        row.pack(fill="x", pady=(8, 0))
+        ttk.Label(row, text="Client secret").pack(side="left", padx=(0, 12))
+        box, self.setup_secret = self._entry(row, 36)
+        self.setup_secret.configure(show="•")
+        box.pack(side="left", fill="x", expand=True)
+        self.setup_secret.bind("<Return>", lambda e: self._connect())
+        ttk.Label(self.setup, style="Muted.TLabel", wraplength=WIDTH, justify="left",
+                  text="Only if your app is Confidential: then the player answers in your own chat only during a "
+                       "shared chat. Leave it empty otherwise.").pack(anchor="w", pady=(6, 0))
         self.login_label = ttk.Label(self.setup, wraplength=WIDTH, justify="left")
         self.login_label.pack(anchor="w", pady=(12, 0))
         ttk.Label(self.setup, style="Muted.TLabel", wraplength=WIDTH, justify="left",
@@ -398,10 +415,129 @@ class TwitchWindow:
                   text="The chat to answer in. If you logged in with a bot account, put your own channel here."
                   ).pack(anchor="w", pady=(6, 0))
 
+        self._build_shared(self.connected)
+
         self._heading(self.connected, "LAST COMMANDS")
         self.recent = self._table(self.connected, [("time", "TIME", 65, False), ("user", "VIEWER", 110, False),
                                                    ("typed", "TYPED", 170, True), ("answer", "ANSWER", 300, True)],
                                   5, "none")
+
+    def _build_shared(self, page):
+        self._heading(page, "SHARED CHAT")
+        self.shared_label = ttk.Label(page, wraplength=WIDTH, justify="left")
+        self.shared_label.pack(anchor="w")
+        self.shared_info = ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left")
+        self.shared_steps = ttk.Frame(page)
+        for i, text in enumerate(SECRET_STEPS, 1):
+            row = ttk.Frame(self.shared_steps)
+            row.pack(fill="x", pady=(6, 0))
+            ttk.Label(row, text=f"{i}.", width=3).pack(side="left", anchor="n")
+            ttk.Label(row, text=text, wraplength=WIDTH - 30, justify="left").pack(side="left", anchor="w")
+        self.secret_row = row = ttk.Frame(page)
+        ttk.Label(row, text="Client secret").pack(side="left", padx=(0, 12))
+        box, self.secret_entry = self._entry(row, 26)
+        self.secret_entry.configure(show="•", disabledbackground=self.colors["PANEL"],
+                                    disabledforeground=self.colors["MUTED"])
+        box.pack(side="left")
+        self.secret_entry.bind("<Return>", lambda e: self._use_secret())
+        self.secret_button = ttk.Button(row, takefocus=0)
+        self.secret_button.pack(side="left", padx=8)
+        self.apps_button = ttk.Button(row, text="Open Twitch's developer site", takefocus=0,
+                                      command=lambda: webbrowser.open(APPS_URL))
+        self.shared_note = ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left")
+        self.shared_note.pack(anchor="w", pady=(6, 0))
+        self.shared_error = ttk.Label(page, wraplength=WIDTH, justify="left", foreground=RED)
+
+    @staticmethod
+    def _names(names):
+        if not names:
+            return "other channels"
+        return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+    def refresh_shared(self):
+        plugin = self.plugin
+        has, names = bool(plugin.account.secret), plugin.shared
+        if names is None:
+            self.shared_label.configure(text="Not in a shared chat right now.", foreground=self.colors["FG"])
+        else:
+            self.shared_label.configure(text=f"●  In a shared chat with {self._names(names)}",
+                                        foreground=self.colors["ACCENT"] if has else YELLOW)
+        if names is not None and has:
+            info = "Answers and announcements stay in your own chat. Viewers in the other channels can't request songs."
+        elif names is not None:
+            where = f"{names[0]}'s chat" if len(names) == 1 else f"the chats of {self._names(names)}"
+            info = (f"Twitch shows the player's answers in {where} too. To keep them in your own chat, fill in the "
+                    "Client secret below.")
+        elif not has:
+            info = ("In a shared chat, Twitch shows the player's answers in the chat of every channel in it. To keep "
+                    "them in your own chat, the player needs the Client secret of your app:")
+        else:
+            info = ""
+        if info:
+            self.shared_info.configure(text=info)
+            self.shared_info.pack(anchor="w", pady=(4, 0), after=self.shared_label)
+        else:
+            self.shared_info.pack_forget()
+        self.secret_row.pack(fill="x", pady=(12, 0), before=self.shared_note)
+        if has:
+            self.shared_steps.pack_forget()
+        else:
+            self.shared_steps.pack(fill="x", before=self.secret_row)
+
+        entry = self.secret_entry
+        if has:
+            entry.configure(state="normal")
+            entry.delete(0, "end")
+            entry.insert(0, "•" * 20)
+            entry.configure(state="disabled")
+            self.secret_button.configure(text="Remove", style="TButton", command=self._remove_secret)
+            self.apps_button.pack_forget()
+        else:
+            if str(entry.cget("state")) == "disabled":
+                entry.configure(state="normal")
+                entry.delete(0, "end")
+            self.secret_button.configure(text="Log in again", style="Accent.TButton", command=self._use_secret)
+            self.apps_button.pack(side="left")
+        if has and not plugin.account.can_bot:
+            note, color = "Log in again so Twitch can ask for the bot permission: until then, the player stays quiet " \
+                          "during a shared chat.", YELLOW
+        elif has:
+            note, color = "✓ Set up: during a shared chat, the player answers in your own chat only. Outside of one, " \
+                          "nothing changes.", self.colors["MUTED"]
+        else:
+            note, color = "The secret is kept on this PC, encrypted for your Windows account, just like your login.", \
+                self.colors["MUTED"]
+        self.shared_note.configure(text=note, foreground=color)
+        if has and not plugin.account.can_bot:
+            self.secret_button.configure(text="Log in again", style="Accent.TButton",
+                                         command=lambda: self.plugin.log_in(self.plugin.settings["client_id"]))
+
+        if plugin.secret_error:
+            error = plugin.secret_error
+        elif plugin.shared_problem and names is not None:
+            error = (f"An answer wasn't sent: {plugin.shared_problem}\nWhile in a shared chat, the player stays quiet "
+                     "rather than answering in every channel. Requests still work and still show in Up next.")
+        else:
+            error = ""
+        if error:
+            self.shared_error.configure(text=error)
+            self.shared_error.pack(anchor="w", pady=(8, 0), after=self.shared_note)
+        else:
+            self.shared_error.pack_forget()
+
+    def _use_secret(self):
+        secret = self.secret_entry.get().strip()
+        if not secret:
+            self.plugin.secret_error = "Paste the Client secret first: a row of letters and numbers."
+            self.refresh_shared()
+            return
+        self.plugin.use_secret(self.plugin.settings["client_id"], secret)
+
+    def _remove_secret(self):
+        if messagebox.askyesno("Remove the Client secret", "Forget the Client secret? In a shared chat, the "
+                               "player's answers then go to every channel again. If your app on Twitch is still "
+                               "Confidential, Twitch may ask you to log in again.", parent=self.win):
+            self.plugin.remove_secret()
 
     def refresh(self):
         """Show how things are now."""
@@ -428,9 +564,10 @@ class TwitchWindow:
         self.connect_button.configure(text="Connecting…" if asking else "Connect")
         self.connect_button.state(["disabled" if asking else "!disabled"])
         ended = "Your Twitch login has ended. Click Connect to log in again." if plugin.state == "login" else ""
-        self.login_label.configure(text=plugin.login_error or ended)
+        self.login_label.configure(text=plugin.login_error or plugin.secret_error or ended)
 
         self._requests_text()
+        self.refresh_shared()
         self.refresh_points()
         self.refresh_messages()
         channel = plugin.settings["channel"] or plugin.account.name
@@ -454,6 +591,7 @@ class TwitchWindow:
 
     def _connect(self):
         client_id = self.client_entry.get().strip()
+        secret = self.setup_secret.get().strip()
         if self.plugin.state == "asking":
             return
         if not (client_id.isascii() and client_id.isalnum()):
@@ -461,7 +599,10 @@ class TwitchWindow:
                                        "Paste the Client ID first: a row of letters and numbers.")
             self.refresh()
             return
-        self.plugin.log_in(client_id)
+        if secret:
+            self.plugin.use_secret(client_id, secret)
+        else:
+            self.plugin.log_in(client_id)
 
     def open_login_page(self):
         self.show_page(CONNECTION)          # it shows the code

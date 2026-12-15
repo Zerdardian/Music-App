@@ -9,6 +9,11 @@ Two threads do the work; what happens is put in `events` as (this Chat, ...), fo
     "points_ready"            from now on Twitch tells when channel points are used
     "points_refused", text    it doesn't
     "points", use             a reward was used: a dict from Twitch
+    "shared", names           a shared chat started or changed (names: of the other channels in it), or ended (None)
+    "own_only", text          during a shared chat, a message couldn't be sent to this chat only (so it wasn't sent)
+
+In a shared chat, Twitch shows what's sent with the user's login in every channel of it. With the Client secret, the
+app's own login sends it instead, to this channel only. It never falls back to every channel.
 """
 
 import json
@@ -25,6 +30,8 @@ from .account import LoginNeeded, Offline, TwitchError
 EVENTS_URL = "wss://eventsub.wss.twitch.tv/ws"
 REWARD_USED = "channel.channel_points_custom_reward_redemption.add"
 STREAM_ON, STREAM_OFF = "stream.online", "stream.offline"
+SHARED = ("channel.shared_chat.begin", "channel.shared_chat.update", "channel.shared_chat.end")
+CHECK_SHARED = 60         # seconds between asking Twitch if there's a shared chat (it also tells, if it may)
 KEEPALIVE = 30            # Twitch sends something at least this often (seconds)
 CHECK_EVERY = 3600        # seconds between checks of the login
 WAITS = (2, 5, 10, 30, 60)
@@ -48,6 +55,8 @@ class Chat:
         self._stop = threading.Event()
         self._outbox = queue.Queue()
         self._seen = deque(maxlen=200)      # Twitch can send an event twice
+        self.shared = None                  # names of the other channels in a shared chat; None: not in one
+        self._shared_check = 0.0            # when to ask Twitch again (0: right away)
 
     def start(self):
         for work in (self._run, self._send_all):
@@ -157,6 +166,13 @@ class Chat:
                         self._subscribe(session, kind)
                     except TwitchError as exc:
                         self.events.put((self, "log", f"Twitch doesn't tell when the stream starts or ends: {exc}"))
+                for kind in SHARED:                 # (it's asked now and then as well)
+                    try:
+                        self._subscribe(session, kind)
+                    except TwitchError as exc:
+                        self.events.put((self, "log", f"Twitch doesn't tell when a shared chat starts: {exc}"))
+                        break
+                self._shared_check = 0.0
             if points:
                 self._subscribe_points(session)
             self._connected = True
@@ -226,6 +242,9 @@ class Chat:
         if kind == "notification" and about["message_id"] not in self._seen:
             self._seen.append(about["message_id"])
             if about.get("subscription_type") == "channel.chat.message":
+                source = payload["event"].get("source_broadcaster_user_id")
+                if source and source != payload["event"]["broadcaster_user_id"] and self.shared is None:
+                    self._shared_check = 0.0     # from another channel: a shared chat we didn't hear about
                 chat = self._message(payload["event"])
                 if chat is not None and not self._stop.is_set():
                     self.events.put((self, "chat", chat))
@@ -233,6 +252,13 @@ class Chat:
                 self.events.put((self, "stream", about["subscription_type"] == STREAM_ON))
             elif about.get("subscription_type") == REWARD_USED and not self._stop.is_set():
                 self.events.put((self, "points", payload["event"]))
+            elif about.get("subscription_type") in SHARED[:2]:
+                event = payload["event"]
+                self._set_shared([p.get("broadcaster_user_name") or p.get("broadcaster_user_login") or "?"
+                                  for p in event.get("participants") or []
+                                  if p.get("broadcaster_user_id") != self._channel_id])
+            elif about.get("subscription_type") == SHARED[2]:
+                self._set_shared(None)
         return None
 
     @staticmethod
@@ -253,17 +279,63 @@ class Chat:
                 "user": event["chatter_user_name"] or event["chatter_user_login"], "roles": roles,
                 "reward": event.get("channel_points_custom_reward_id") or ""}
 
+    # ------------------------------------------------------------ shared chat
+    def _set_shared(self, names):
+        if names is not None:
+            names = sorted(set(names), key=str.lower)
+        if names != self.shared:
+            self.shared = names
+            if not self._stop.is_set():
+                self.events.put((self, "shared", names))
+
+    def _ask_shared(self):
+        """Ask Twitch if this chat is in a shared chat now."""
+        self._shared_check = time.monotonic() + CHECK_SHARED
+        try:
+            found = self.account.api("GET", "shared_chat/session", {"broadcaster_id": self._channel_id})["data"]
+            if not found:
+                self._set_shared(None)
+                return
+            others = [p["broadcaster_id"] for p in found[0].get("participants") or []
+                      if p.get("broadcaster_id") != self._channel_id]
+            names = {}
+            if others:
+                users = self.account.api("GET", "users", [("id", i) for i in others[:100]])["data"]
+                names = {u["id"]: u.get("display_name") or u.get("login") for u in users}
+            self._set_shared([names.get(i, "?") for i in others])
+        except (Offline, TwitchError, KeyError, IndexError, TypeError) as exc:
+            self.events.put((self, "log", f"can't see if there's a shared chat: {exc}"))
+
+    def _own_only(self):
+        """Send with the app's own login, to this chat only? "" = no (not in a shared chat, or no secret);
+        otherwise "yes", or why it can't be done (then nothing is sent)."""
+        if self.shared is None or not self.account.secret:
+            return ""
+        return "yes" if self.account.can_bot else "Log in again so Twitch can ask for the bot permission."
+
+    def _send_own_only(self, method, path, query=None, body=None):
+        """Send with the app's own login, to this chat only. Twitch's answer, or TwitchError / Offline."""
+        try:
+            return self.account.app_api(method, path, query, {**(body or {}), "for_source_only": True})
+        except LoginNeeded:
+            raise TwitchError(401, "the Client secret is missing") from None
+
     # ------------------------------------------------------------ sending
     def _announce(self, text, color):
         """Returns False if that doesn't work: then it has to be sent as a normal message."""
         problem = ""
+        own_only = self._own_only()
+        if own_only not in ("", "yes"):
+            return False                        # (the normal message isn't sent either: see _send_all)
         if not self.account.can_announce:       # (without asking: Twitch would say that the login isn't right)
             problem = "Log in again to allow announcements."
         else:
             try:
-                self.account.api("POST", "chat/announcements", {
-                    "broadcaster_id": self._channel_id, "moderator_id": self.account.user_id},
-                    {"message": text, "color": color})
+                where = {"broadcaster_id": self._channel_id, "moderator_id": self.account.user_id}
+                if own_only:
+                    self._send_own_only("POST", "chat/announcements", where, {"message": text, "color": color})
+                else:
+                    self.account.api("POST", "chat/announcements", where, {"message": text, "color": color})
             except (TwitchError, LoginNeeded) as exc:
                 problem = f"Twitch doesn't allow it. Is {self.account.name} a moderator of this channel?" \
                     if not isinstance(exc, TwitchError) or exc.status in (401, 403) else f"Twitch says: {exc}"
@@ -275,6 +347,8 @@ class Chat:
 
     def _send_all(self):
         while not self._stop.is_set():
+            if self._wants[0] and self._connected and self._channel_id and time.monotonic() > self._shared_check:
+                self._ask_shared()
             try:
                 text, reply_to, color = self._outbox.get(timeout=0.5)
             except queue.Empty:
@@ -289,8 +363,21 @@ class Chat:
             if reply_to:
                 body["reply_parent_message_id"] = reply_to
             problem = None
+            own_only = self._own_only()
+            if own_only not in ("", "yes"):
+                self.events.put((self, "own_only", own_only))
+                continue
             try:
-                sent = self.account.api("POST", "chat/messages", body=body)["data"][0]
+                if own_only:
+                    try:
+                        sent = self._send_own_only("POST", "chat/messages", body=body)["data"][0]
+                    except (TwitchError, Offline) as exc:
+                        if not self._stop.is_set():
+                            self.events.put((self, "own_only", f"Twitch says: {exc}" if isinstance(exc, TwitchError)
+                                             else str(exc)))
+                        continue
+                else:
+                    sent = self.account.api("POST", "chat/messages", body=body)["data"][0]
                 if not sent.get("is_sent"):
                     problem = (sent.get("drop_reason") or {}).get("message") or "Twitch held it back"
             except LoginNeeded:

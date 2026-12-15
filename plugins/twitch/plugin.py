@@ -92,12 +92,16 @@ class Twitch:
         self._tested = -1e9                     # when the user sent a test
         self._checking = None                   # the connection we're asking it for
         self._told_role = False
-        self.second = Account(api.data_dir, "channel.dat")    # the channel itself, if a bot does the chat
+        self.second = Account(api.data_dir, "channel.dat", secret_from=self.account)    # the channel itself, if a bot does the chat
         self.chat = None
         self.second_chat = None                 # its connection, for channel points
         self.state, self.detail = "off", ""     # see chat.py; also "off" (not connected) and "asking" (a login)
         self.code = None                        # (code, link) while waiting for the approval
         self.login_error = ""
+        self.shared = None                      # the other channels of a shared chat we're in; None: not in one
+        self.shared_problem = ""                # why an answer wasn't sent during the shared chat
+        self.secret_error = ""                  # Twitch doesn't accept the Client secret
+        self._told_shared = False               # (the Windows notice about it: once for each shared chat)
         self.recent = deque(maxlen=50)          # (time, user, what they typed, the answer)
         self._login = 0                         # which login attempt counts
         self._skipped = -1e9                    # when a song was last skipped with !skip
@@ -184,6 +188,37 @@ class Twitch:
         own = self.own_account()
         return own.ready and (own is self.account or own.name == self.settings["channel"])
 
+    def use_secret(self, client_id, secret):
+        """Check the Client secret with Twitch (in the background); if it's right, keep it and log in again, so
+        Twitch can ask for the bot permission."""
+        self.secret_error = ""
+        self._login += 1
+        attempt = self._login
+
+        def done(_, error):
+            if attempt != self._login:
+                return
+            if isinstance(error, Offline):
+                self.secret_error = "Twitch can't be reached. Check your internet connection and try again."
+            elif isinstance(error, TwitchError):
+                self.secret_error = ("Twitch doesn't accept this secret. Copy it again with New Secret: Twitch shows "
+                                     "it only once." if error.status in (400, 401, 403) else f"Twitch says: {error}")
+            elif error is not None:
+                self.secret_error = f"That didn't work: {error}"
+            else:
+                self.account.set_secret(secret)
+                self.api.log("Client secret kept: answers stay in the own chat during a shared chat")
+                self.log_in(client_id)
+                return
+            self._show()
+        self.api.run_in_background(lambda: Account.app_login(client_id, secret), done)
+
+    def remove_secret(self):
+        self.account.set_secret("")
+        self.secret_error = self.shared_problem = ""
+        self.api.log("Client secret forgotten")
+        self._show()
+
     def log_in(self, client_id, second=False):
         """Get a code from Twitch and wait (in the background) until the user approved it.
         second: for the channel's own account, next to a bot that does the chat."""
@@ -211,7 +246,7 @@ class Twitch:
                 self.login_error = str(error)
             elif isinstance(error, Offline):
                 self.login_error = "Twitch can't be reached. Check your internet connection and try again."
-            elif isinstance(error, TwitchError) and "public" in str(error).lower():
+            elif isinstance(error, TwitchError) and ("public" in str(error).lower() or "secret" in str(error).lower()):
                 self.login_error = str(error)
             elif isinstance(error, TwitchError) and "client" in str(error).lower():
                 self.login_error = "Twitch doesn't know this Client ID. Check that you copied all of it."
@@ -284,6 +319,7 @@ class Twitch:
     def connect(self):
         self.disconnect(show=False, pause=False)
         self.role, self.role_problem, self.announce_problem = None, "", ""      # (can be another channel)
+        self.shared, self.shared_problem, self._told_shared = None, "", False
         self._told_role = False
         self.state, self.detail = "connecting", ""
         own = self.own_account()
@@ -304,6 +340,7 @@ class Twitch:
             if chat is not None:
                 chat.stop()
         self.chat = self.second_chat = None
+        self.shared, self.shared_problem = None, ""
         self.points.lost()
         self.state, self.detail = "off", ""
         if show:
@@ -375,12 +412,39 @@ class Twitch:
                 self.stream_changed(values[0])
             elif kind == "log":
                 self.api.log(values[0])
+            elif kind == "shared":
+                self._shared_changed(values[0])
+            elif kind == "own_only":
+                self._not_own_only(values[0])
             elif kind == "problem":
                 self.api.log(f"a message wasn't sent: {values[0]}")
                 self.note("", "", f"Not sent: {values[0]}")
                 if self.window is not None and time.monotonic() - self._tested < 10:
                     self.window.test_failed(values[0])
         self.api.after(100, self._poll)
+
+    def _shared_changed(self, names):
+        self.shared = names
+        if names is None:
+            self.api.log("the shared chat ended")
+            self.shared_problem, self._told_shared = "", False
+        else:
+            how = "answers stay in this chat" if self.account.secret else "Twitch shows the answers in every channel"
+            self.api.log(f"in a shared chat with {', '.join(names) or 'other channels'}: {how}")
+        if self.window is not None:
+            self.window.refresh_shared()
+
+    def _not_own_only(self, why):
+        """An answer wasn't sent, as it couldn't go to this chat only."""
+        self.api.log(f"an answer wasn't sent during the shared chat: {why}")
+        self.note("", "", f"Not sent (shared chat): {why}")
+        self.shared_problem = why
+        if self.window is not None:
+            self.window.refresh_shared()
+        elif not self._told_shared:
+            self._told_shared = True
+            self.api.notify("Twitch answers aren't sent", "You're in a shared chat, and Twitch didn't allow the "
+                            "player to answer in your own chat only. Open Twitch › Connection.")
 
     def _tidy(self):
         """The user can change Up next at any time: follow that."""
