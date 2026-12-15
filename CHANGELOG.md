@@ -9,6 +9,18 @@ wasn't kept.
 
 ## Music Player
 
+### 1.19.12 (2026-12-15)
+- Rename files from their song info: right-click › “Rename files…” (Ctrl+R). Type the new name with the
+  song info in braces, such as “{track} - {title}”, or click Track, Title, Artist… to add it, and choose
+  “Track as” 1, 01 or 001. A preview shows the new name of every file before anything happens. - 1.19.12
+- Only the name changes: the folder, the file type and what's in the file stay. A file without a title,
+  or whose new name another file has, stays as it is; Steam's soundtrack files are left out. Characters
+  Windows doesn't allow are left out, and “/” and “:” become “-”. - 1.19.12
+- Playlists, smart playlists, Favourites, play counts and stats, Up next, the song that's playing, hidden
+  doubles and loudness move along with the file. “Undo” under the message puts the old names back. The
+  player remembers the last name you used. - 1.19.12
+- For makers of plugins: the event `"songs_moved"` tells which files got another name. - 1.19.12
+
 ### 1.19.11 (2026-12-15)
 - Your own smart playlists can be chosen for the Playlist and Random keys of the Stream Deck too, and
   the playlist dial shows them with “Favourites and smart lists”. Update the Stream Deck plugin in
@@ -247,6 +259,9 @@ wasn't kept.
 - The song that's playing as a wide bar, a card or only text, with colours from the cover. - 0.1.0
 
 ### Twitch
+**1.3.2** (2026-12-15)
+- Requests and the Request history follow songs whose file was renamed (player 1.19.12).
+
 **1.3.1** (2026-12-15)
 - Smart playlists (player 1.19.1) can have the rule “Requested on Twitch”: songs that are in the Request
   history.

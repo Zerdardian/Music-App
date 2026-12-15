@@ -52,6 +52,10 @@ class Requests:
         self._mark()
         self.api.on("library_changed", self._library_changed)
         self.api.on("song_started", self._song_started)
+        try:
+            self.api.on("songs_moved", self._moved)        # (player 1.19.12 or newer)
+        except ValueError:
+            pass
 
     # ------------------------------------------------------------ kept for next time
     def _load(self):
@@ -83,6 +87,20 @@ class Requests:
             self.plugin.window.refresh_requests()
 
     # ------------------------------------------------------------ what the player does
+    def _moved(self, moved):
+        """Files got another name: the requests waiting for them follow."""
+        changed = False
+        for request in self.open + ([self.current] if self.current else []):
+            if request.get("path") in moved:
+                request["path"] = moved[request["path"]]
+                changed = True
+        for choice in self._choices.values():
+            if choice.get("path") in moved:
+                choice["path"] = moved[choice["path"]]
+        if changed:
+            self._changed()
+            self._share()
+
     def _library_changed(self):
         self._index = None
         self._version += 1

@@ -79,6 +79,15 @@ class AddedDates:
     def get(self, path):
         return self.dates.get(path)
 
+    def move(self, moved):
+        """Files that got another name: {old path: new path}."""
+        with self._lock:
+            for old, new in moved.items():
+                if old in self.dates:
+                    self.dates[new] = self.dates.pop(old)
+                    self._dirty = True
+        self.save()
+
     def save(self, force=False):
         if not self._dirty and not force:
             return

@@ -155,6 +155,14 @@ class Doubles:
             self._index()
             self.save()
 
+    def move(self, moved):
+        """Files that got another name: {old path: new path}."""
+        if any(path in moved or entry["best"] in moved for path, entry in self.songs.items()):
+            self.songs = {moved.get(path, path): dict(entry, best=moved.get(entry["best"], entry["best"]))
+                          for path, entry in self.songs.items()}
+            self._index()
+            self.save()
+
     def save(self):
         write_json(self.path, {"version": 1, "checked": self.VERSION if self.checked else 0, "songs": self.songs})
 

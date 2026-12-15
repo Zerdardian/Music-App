@@ -20,6 +20,7 @@ from .ui.albums import AlbumGrid
 from .core.added import AddedDates
 from .core.favourites import Favourites
 from .core.formats import Doubles, find_pairs
+from .core import renaming
 from .core.analysis import MAX_LEVEL_SECONDS, MAX_TAIL_SECONDS, Analyzer
 from .core.listens import ListenLog
 from .core.watcher import FolderWatcher, is_there
@@ -65,6 +66,7 @@ from .ui import fonts
 from .ui.layouteditor import LayoutEditor
 from .ui.pluginquestion import short
 from .ui.tageditor import TagEditor
+from .ui.renamer import RenameFiles
 from .ui.themeeditor import ThemeEditor
 from .core.tags import TagError, write_tags
 from .core.updater import Updater
@@ -597,6 +599,9 @@ class MusicApp:
         self.tools = ToolsPanel(self)       # the tools of plugins, on top of the window
         self.drop_sign = DropSign(self)     # while a playlist file is dragged over the window
         self.pl_files = {"relative": False, "info": True, "folder": ""}     # how playlist files are saved
+        self.rename_choice = {"pattern": renaming.DEFAULT, "digits": 2}     # the last new name used for files
+        self._undo_job = None       # hides the Undo link after a while
+        self._undo_action = None    # what the Undo link does
         self.arranger = Arranger(self)      # puts the blocks of this window in their places
         self.layout_id = layouts.DEFAULT    # Settings › Layout (see core/layouts.py)
         self.layouts_dir = os.path.join(DATA_DIR, "layouts")    # the user's own
@@ -977,6 +982,10 @@ class MusicApp:
         self.update_label = ttk.Label(outside, style="Update.TLabel", cursor="hand2", padding=(16, 4, 12, 0),
                                       font=fonts.SMALL)
         self.update_label.bind("<Button-1>", lambda e: self.open_settings("updates"))
+        # "Undo", under a message about something that can be taken back (renamed files).
+        self.undo_label = ttk.Label(outside, text="Undo", style="Update.TLabel", cursor="hand2",
+                                    padding=(16, 0, 12, 12), font=fonts.SMALL)
+        self.undo_label.bind("<Button-1>", lambda e: self._undo())
         # Only there when the player was started without plugins.
         self.no_plugins_label = ttk.Label(outside, text="Started without plugins", style="Update.TLabel",
                                           cursor="hand2", padding=(16, 4, 12, 0), font=fonts.SMALL)
@@ -1132,6 +1141,7 @@ class MusicApp:
         r.bind("<Control-o>", lambda e: self.add_files())
         r.bind("<Control-comma>", lambda e: self.open_settings())
         r.bind("<Control-i>", lambda e: self.edit_selected())
+        r.bind("<Control-r>", lambda e: self.rename_selected())
         r.bind("<Control-l>", lambda e: self.toggle_favourite())
         r.bind("<Control-m>", lambda e: self.show_mini())
         r.bind("<Control-f>", lambda e: self.focus_search())
@@ -2415,6 +2425,8 @@ class MusicApp:
                              accelerator="Ctrl+L")
         menu.add_command(label="Edit song info…" if n == 1 else f"Edit info of {plural(n)}…",
                          command=lambda: self.edit_songs(songs), accelerator="Ctrl+I")
+        menu.add_command(label="Rename file…" if n == 1 else f"Rename {plural(n, 'file')}…",
+                         command=lambda: self.rename_songs(songs), accelerator="Ctrl+R")
         menu.add_separator()
         if self.view == QUEUE:
             menu.add_command(label="Remove from Up next", command=self.remove_selected)
@@ -2742,6 +2754,186 @@ class MusicApp:
 
     def edit_songs(self, songs):
         TagEditor(self, songs, (BG, PANEL, FG, MUTED, ACCENT, TRACK_BG))
+
+    # ---------------------------------------------------------- renaming files
+    def rename_selected(self):
+        songs = self._selected_paths()
+        if songs and not self._grid_shown:
+            self.rename_songs(songs)
+
+    def rename_songs(self, songs):
+        """Right-click › Rename files…: new file names from the song info, after a preview."""
+        songs = [p for p in songs if p in self.meta]
+        if not songs:
+            return
+        answer = RenameFiles(self, songs, self.rename_choice).ask()
+        if answer is None:
+            return
+        pattern, digits, moves = answer
+        self.rename_choice = {"pattern": pattern, "digits": digits}
+        self._save_state()
+        if not moves:
+            return
+        renamed, failed = self.rename_files(moves)
+        if renamed:
+            back = {new: old for old, new in renamed.items()}
+            self._flash_undo(f"Renamed {plural(len(renamed), 'file')}.", lambda: self._rename_back(back))
+        if failed:
+            lines = "\n".join(f"{os.path.basename(p)}: {why}" for p, why in failed[:8])
+            more = f"\n…and {len(failed) - 8:,} more" if len(failed) > 8 else ""
+            messagebox.showwarning("Rename files", f"{plural(len(failed), 'file')} couldn't be renamed:\n\n"
+                                   f"{lines}{more}", parent=self.root)
+
+    def _rename_back(self, back):
+        """Undo: the files get their old names again (the ones that are still where they were left)."""
+        back = {new: old for new, old in back.items() if new in self._known and os.path.exists(new)}
+        renamed, failed = self.rename_files(back)
+        if failed:
+            messagebox.showwarning("Rename files", f"{plural(len(failed), 'file')} couldn't get the old name back.",
+                                   parent=self.root)
+        elif renamed:
+            self._flash(f"{plural(len(renamed), 'file')} got the old name back.")
+
+    def rename_files(self, moves):
+        """Give files new names ({old path: new path}), and everything that knows them follows along.
+        Returns ({old: new} of the ones that worked, [(old path, why not)])."""
+        moves = {old: new for old, new in moves.items() if old != new and old in self._known}
+        where = {old: old for old in moves}         # each file, where it is now
+        failed = {}
+        # The playing song's file is open: let go of it while it's renamed.
+        resume = self.player.release() if self.player.current in moves else None
+        try:
+            for src, dst in renaming.order(moves):
+                old = next(o for o, w in where.items() if w == src)
+                if old in failed:
+                    continue
+                try:
+                    if os.path.exists(dst) and os.path.normcase(dst) != os.path.normcase(src):
+                        raise FileExistsError("another file already has that name")
+                    os.rename(src, dst)
+                    where[old] = dst
+                except OSError as exc:
+                    failed[old] = exc.strerror or str(exc)
+            for old, now in list(where.items()):
+                if now.endswith(".renaming"):       # half way round a circle of names: back to where it was
+                    try:
+                        os.rename(now, old)
+                        where[old] = old
+                    except OSError:
+                        pass
+                    failed.setdefault(old, "its new name was taken")
+        finally:
+            if resume is not None:
+                resume = (where.get(resume[0], resume[0]),) + tuple(resume[1:])
+                self.player.restore(resume)
+        renamed = {old: now for old, now in where.items() if now != old and not now.endswith(".renaming")}
+        self.files_renamed(renamed)
+        return renamed, list(failed.items())
+
+    def files_renamed(self, moved):
+        """Files that got another name ({old path: new path}): everything that knows them by their path
+        follows: the library, playlists, Favourites, the listening history and stats, Up next, hidden
+        doubles, loudness, and plugins (the "songs_moved" event)."""
+        if not moved:
+            return
+        get = lambda p: moved.get(p, p)
+        selected = [get(p) for p in self.tree.selection()]
+        top = self.tree.yview()[0]
+        touched = set()
+        for old, new in moved.items():
+            meta = self.meta.pop(old, None)
+            if meta is None:
+                continue
+            self.meta[new] = meta
+            self._search_text.pop(old, None)
+            self._row_image.pop(old, None)
+            self.loader.forget(old)
+            keys = self.track_artists.pop(old, ())
+            self.track_artists[new] = keys
+            for key in keys:
+                rows = self.artist_rows.get(key)
+                if rows is not None:
+                    rows.discard(old)
+                    rows.add(new)
+            key, new_key = self.track_album.pop(old, None), album_key(new, meta)
+            rows = self.album_rows.get(key)
+            if rows is not None:
+                rows.discard(old)
+                if not rows:
+                    del self.album_rows[key]
+                    self.covers.forget(key)
+            self.track_album[new] = new_key
+            self.album_rows[new_key].add(new)
+            if key != new_key:                      # a song without an album: its cover goes by its file
+                touched.add(new_key)
+        self._known = {get(p) for p in self._known}
+        self.library[:] = [get(p) for p in self.library]
+        if self.rows is not self.library:
+            self.rows[:] = [get(p) for p in self.rows]
+        for tracks in self.playlists.values():
+            tracks[:] = [get(p) for p in tracks]
+        for spec in self.smart.values():
+            if isinstance(spec.get("picked"), list):
+                spec["picked"] = [get(p) for p in spec["picked"]]
+        for view, rows in self._history_lists.items():
+            self._history_lists[view] = [get(p) for p in rows]
+        self.up_next[:] = [get(p) for p in self.up_next]
+        self._plan[:] = [get(p) for p in self._plan]
+        self._broken = {get(p) for p in self._broken}
+        self._gone_playing = {get(p) for p in self._gone_playing}
+        self._played_last = get(self._played_last) if self._played_last else self._played_last
+        if self._listen:
+            self._listen[0] = get(self._listen[0])
+        if self._tail:
+            self._tail = (get(self._tail[0]),) + tuple(self._tail[1:])
+        if self._tail_asked:
+            self._tail_asked = get(self._tail_asked)
+        if any(p in moved for group in self.not_duplicates for p in group):
+            self.not_duplicates = [{get(p) for p in group} for group in self.not_duplicates]
+            write_json(self._not_dupes_file, {"version": 1, "groups": [sorted(g) for g in self.not_duplicates]})
+        self.history.move(moved)
+        self.listens.replace(moved)
+        self.favourites.move(moved)
+        self.added.move(moved)
+        self.loudness.move(moved)
+        self.cache.move(moved)
+        self.doubles.move(moved)
+        for key in touched:
+            self.album_grid.forget_cover(key)
+            self.covers.reload(key, sorted(self.album_rows[key]))
+
+        self._rebuild_rows()
+        if self._grid_shown is None:
+            self.tree.yview_moveto(top)
+            self.tree.selection_set([p for p in selected if self.tree.exists(p)])
+        self._update_now_playing()
+        self._update_queue_nav()
+        self.cache.save(self.library + self._unloaded_saved)
+        self._save_state()
+        self.plugins.emit("songs_moved", dict(moved))
+        self.plugins.emit("library_changed")
+
+    def _flash_undo(self, text, undo, ms=15000):
+        """A message with "Undo" under it, for a while."""
+        self._flash(text, ms)
+        self._undo_action = undo
+        self.undo_label.pack(side="bottom", fill="x", before=self.status_label)
+        if self._undo_job is not None:
+            self.root.after_cancel(self._undo_job)
+        self._undo_job = self.root.after(ms, self._hide_undo)
+
+    def _hide_undo(self):
+        self._undo_job = None
+        self._undo_action = None
+        self.undo_label.pack_forget()
+
+    def _undo(self):
+        undo = self._undo_action
+        if self._undo_job is not None:
+            self.root.after_cancel(self._undo_job)
+        self._hide_undo()
+        if undo is not None:
+            undo()
 
     def apply_tag_changes(self, paths, changes, cover, per_song=None, progress=None, done=None):
         """Write new tags / cover into files, then show the new info everywhere. per_song: {path: {field: value}}
@@ -4840,6 +5032,7 @@ class MusicApp:
             "whole_artists": self.whole_artists,
             "tools_width": self.tools.width,
             "playlist_files": self.pl_files,
+            "rename_files": self.rename_choice,
             "now_playing": self._now_playing_state(),
         }
         self.storage.save(data)  # writes only the files that changed
@@ -4905,6 +5098,12 @@ class MusicApp:
         files = files if isinstance(files, dict) else {}
         self.pl_files = {"relative": files.get("relative") is True, "info": files.get("info") is not False,
                          "folder": files["folder"] if isinstance(files.get("folder"), str) else ""}
+        rename = data.get("rename_files")
+        rename = rename if isinstance(rename, dict) else {}
+        self.rename_choice = {
+            "pattern": rename["pattern"] if isinstance(rename.get("pattern"), str) and rename["pattern"].strip()
+            and not renaming.unknown_words(rename["pattern"]) else renaming.DEFAULT,
+            "digits": rename["digits"] if rename.get("digits") in renaming.DIGITS else 2}
         width = data.get("tools_width")
         self.tools.width = width if isinstance(width, int) and not isinstance(width, bool) and width >= 0 else 0
         in_sidebar = data.get("plugins_in_sidebar")

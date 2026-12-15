@@ -42,6 +42,13 @@ class Favourites:
     def newest_first(self):
         return sorted(self.songs, key=self.songs.get, reverse=True)
 
+    def move(self, moved):
+        """Files that got another name: {old path: new path}."""
+        for old, new in moved.items():
+            if old in self.songs:
+                self.songs[new] = self.songs.pop(old)
+        self.save()
+
     def replace(self, old, new):
         """A song's copy was cleaned up: the kept copy takes over its place."""
         when = self.songs.pop(old, None)

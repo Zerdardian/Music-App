@@ -56,6 +56,13 @@ class PlayHistory:
             self.songs.pop(p, None)
         self.save()
 
+    def move(self, moved):
+        """Files that got another name: {old path: new path}."""
+        for old, new in moved.items():
+            if old in self.songs:
+                self.songs[new] = self.songs.pop(old)
+        self.save()
+
     def clear(self):
         self.songs.clear()
         self.save()

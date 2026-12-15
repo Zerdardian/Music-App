@@ -41,7 +41,7 @@ from .core.tags import prepare_cover
 from .core.themes import DEFAULT_THEME, accent_from_cover
 from .ui import fonts
 
-EVENTS = ("song_started", "song_skipped", "library_changed", "app_closing")
+EVENTS = ("song_started", "song_skipped", "library_changed", "songs_moved", "app_closing")
 _ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
 
 
@@ -409,7 +409,8 @@ class PluginAPI:
     # ---------------------------------------------------------------- events
     def on(self, event, callback):
         """Get told when something happens: "song_started" (callback(song dict)),
-        "library_changed" (callback()), "app_closing" (callback())."""
+        "library_changed" (callback()), "songs_moved" (callback({old path: new path}): files got another
+        name, keep what you saved about them), "app_closing" (callback())."""
         if event not in self._events:
             raise ValueError(f"unknown event {event!r}; choose from {', '.join(EVENTS)}")
         self._events[event].append(callback)

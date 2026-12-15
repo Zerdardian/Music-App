@@ -71,6 +71,14 @@ class LoudnessStore:
                              if len(values) >= 20 else DEFAULT_GAIN)
         return self._typical
 
+    def move(self, moved):
+        """Files that got another name: {old path: new path}. (The music in them is the same.)"""
+        for old, new in moved.items():
+            if old in self.tracks:
+                self.tracks[new] = self.tracks.pop(old)
+                self._dirty += 1
+        self.save(force=True)
+
     def save(self, force=False):
         """Write the file if there's news: right away with force, else at most once a minute."""
         if not self._dirty or (not force and time.monotonic() - self._last_save < 60):

@@ -47,6 +47,13 @@ class MetaCache:
             self._entries[path] = {"mtime": stat.st_mtime, "size": stat.st_size,
                                    "meta": meta, "art": art}
 
+    def move(self, moved):
+        """Files that got another name: {old path: new path}. (Renaming keeps a file's date and size.)"""
+        with self._lock:
+            for old, new in moved.items():
+                if old in self._entries:
+                    self._entries[new] = self._entries.pop(old)
+
     def set_art(self, path, art):
         with self._lock:
             if path in self._entries:

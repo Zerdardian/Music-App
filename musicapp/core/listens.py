@@ -59,7 +59,7 @@ class ListenLog:
             self._rewrite()
 
     def replace(self, mapping):
-        """Songs that were merged (duplicates): their listens move to the kept copy."""
+        """Songs that were merged (duplicates), or files that got another name: their listens move along."""
         changed = False
         for e in self.entries:
             if e[1] in mapping:

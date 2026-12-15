@@ -46,7 +46,21 @@ class History:
             except OSError:
                 pass
         self.api.on("song_skipped", self._skipped)
+        try:
+            self.api.on("songs_moved", self._moved)        # (player 1.19.12 or newer)
+        except ValueError:
+            pass
         self._paths = None       # the songs ever requested (for smart playlists), made when asked for
+
+    def _moved(self, moved):
+        """Files got another name: the history keeps up."""
+        changed = False
+        for entry in self.entries:
+            if entry["path"] in moved:
+                entry["path"] = moved[entry["path"]]
+                changed = True
+        if changed:
+            self._changed()
 
     def _find(self, request):
         asked = request.get("asked")
