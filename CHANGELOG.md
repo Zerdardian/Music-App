@@ -25,6 +25,12 @@ wasn't kept.
   against each other; point at one for the name and a play button. - 1.19.13
 - Or “Cover wall, four covers”: an artist with four or more albums shows their four biggest albums in
   one square. - 1.19.13
+- An artist's page starts with their picture, name, numbers and a few lines about them (More shows the
+  whole text), Play, Shuffle and Edit info…, and their albums as a row of covers. In a lower window it
+  leaves out the albums, and in a low one it's smaller. - 1.19.13
+- Edit artist info… (also when you right-click an artist): a picture of your own or one of their album
+  covers, the name as it's shown (the tags stay as they are), and a text about them. It's kept in the
+  player's data and in backups, never in the music files. - 1.19.13
 
 ### 1.19.12 (2026-12-15)
 - Rename files from their song info: right-click › “Rename files…” (Ctrl+R). Type the new name with the
@@ -389,6 +395,13 @@ wasn't kept.
 - Searches YouTube Music and YouTube, and downloads songs, albums and playlists as MP3 with details
   and cover.
 - Recognises songs you already have.
+
+### Artist info
+**1.0.0** (2026-12-15)
+- Looks up pictures of an artist at Deezer and Wikipedia, and a text about them at Last.fm (with a
+  Last.fm key of your own), from “Look up online…” in the player's Artist info window.
+- The tool “Artists without info” goes through the artists without a picture or text, the most songs
+  first.
 
 ### Missing covers
 **1.1.0** (2026-12-15)

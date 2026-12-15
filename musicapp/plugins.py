@@ -102,6 +102,7 @@ class PluginAPI:
         self._settings = None     # its pages in Settings: {"pages", "build", "sidebar"}, see add_settings()
         self._tool = None         # its tab in the Tools panel: (name, build), see add_tool()
         self._rule_fields = {}    # label -> test(path): yes-or-no rules for smart playlists, see add_rule_field()
+        self._artist_lookup = None    # lookup(name, parent, use), see add_artist_lookup()
         self._blocks = {}         # in the main window: id -> {"title", "build", "place", "height"}
         self._ready = False       # True when activate() is done: then the blocks can be made
         self._events = {e: [] for e in EVENTS}
@@ -163,6 +164,14 @@ class PluginAPI:
         test(path) answers it, so it has to be quick (it's asked for every song). While the plugin is off,
         the answer is no."""
         self._rule_fields[" ".join(str(label).split())] = test
+        self._manager.changed()
+
+    def add_artist_lookup(self, lookup):
+        """“Look up online…” in the window where the user edits an artist's info. lookup(name, parent, use) is
+        called when it's clicked: show your own window over parent (a Toplevel) and return it; the edit window
+        waits until it's closed. Call use(picture=a PIL picture, about=a text, about_from="where it's from")
+        with what the user picked: it's put in the edit window, and saved when they press Save there."""
+        self._artist_lookup = lookup
         self._manager.changed()
 
     def add_song_menu_item(self, label, callback, when=None, albums=False):
@@ -386,6 +395,33 @@ class PluginAPI:
                 for name in split_names(meta["artist"]) + split_names(meta.get("albumartist") or ""):
                     spellings.setdefault(name.casefold(), Counter())[name] += 1
         return [names.most_common(1)[0][0] for names in spellings.values()]
+
+    def artist_list(self):
+        """Every artist (not “Unknown artist”), with what's known about them: [{"name" (as it's shown),
+        "key" (for artist_info and set_artist_info), "songs", "albums", "picture" (do they have a picture of
+        their own, or a chosen cover?), "about" (a text?)}]."""
+        app = self._app
+        found = []
+        for key in list(app.artist_rows):
+            if key[1]:
+                info, own = app._artist_info(key), app.artist_info.get(key)
+                found.append({"name": info["title"], "key": key[1], "songs": info["count"],
+                              "albums": len(info["albums"]), "picture": bool(own.get("picture") or own.get("cover")),
+                              "about": bool(own.get("about"))})
+        return found
+
+    def artist_info(self, key):
+        """What's known about an artist (key from artist_list, or a name): {"name", "about", "about_from",
+        "picture" (a path to their own picture, or "")}."""
+        own = self._app.artist_info.get(("artist", str(key).casefold()))
+        return {"name": own.get("name", ""), "about": own.get("about", ""), "about_from": own.get("about_from", ""),
+                "picture": own.get("picture", "")}
+
+    def set_artist_info(self, key, picture=None, about=None, about_from=""):
+        """Give an artist a picture (a PIL picture) and/or a text; what isn't given stays as it is. Returns True
+        if it was saved."""
+        return self._app.set_artist_info(("artist", str(key).casefold()), picture=picture, about=about,
+                                         about_from=about_from)
 
     def playlists(self):
         """The names of the user's playlists."""
@@ -746,6 +782,21 @@ class PluginManager:
         """[(plugin info, name, build)] of the running plugins that have a tool."""
         return [(info, *info.api._tool) for info in self.plugins.values()
                 if info.running and info.api._tool is not None]
+
+    def artist_lookup(self):
+        """(name of the plugin, its lookup) of a running plugin that looks up artist info, or None."""
+        return next(((info.name, (info, info.api._artist_lookup)) for info in self.plugins.values()
+                     if info.running and info.api._artist_lookup is not None), None)
+
+    def guard_lookup(self, lookup, name, parent, use):
+        """Call a plugin's artist lookup (see artist_lookup); its window, or None."""
+        info, callback = lookup[1]
+
+        def guarded_use(**what):
+            if info.running:            # (turned off in the meantime: nothing)
+                use(**what)
+        window = self.guard(info, callback, name, parent, guarded_use)
+        return window if hasattr(window, "winfo_exists") else None
 
     def shows_in_sidebar(self, info):
         return self.in_sidebar.get(info.id, info.api is not None and info.api._settings is not None

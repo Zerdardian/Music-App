@@ -61,6 +61,7 @@ def deactivate(api):      # optional
 | `api.open_settings(index=0)` | Opens Settings on one of those pages (app 1.18.3 or newer). |
 | `api.add_tool(name, build)` | A tool of the plugin in the **Tools** panel, see [below](#tools) (app 1.18.3 or newer). |
 | `api.add_rule_field(label, test)` | Something the rules of smart playlists can look at, under OTHER LISTS: `test(path)` answers yes or no for a song, and has to be quick. While the plugin is off, the answer is no (app 1.19.1 or newer). |
+| `api.add_artist_lookup(lookup)` | “Look up online…” in the window where the user edits an artist's info: `lookup(name, parent, use)` shows your own window over `parent` and returns it; call `use(picture=..., about=..., about_from=...)` with what the user picked (a PIL picture and/or a text). It's put in the edit window and saved when the user presses Save (app 1.19.13 or newer). |
 | `api.open_tool()` | Opens the Tools panel on that tool. `api.tool()` is its host, or `None` (app 1.18.3 or newer). |
 | `api.add_song_menu_item(label, callback, when=None, albums=False)` | Adds an item when you right-click songs. `callback(paths)` gets the selected songs. `when(paths)` decides if the item is there for these songs, and `albums=True` also puts it in the menu of an album (both app 1.17.0 or newer). |
 | `api.add_song_menu(label, build)` | A menu inside the menu when you right-click songs, an album or an artist. `build(paths, kind, name)` returns what's in it: a list of `(text, ticked, callback)`, or an empty list for no menu. `kind` is `"songs"`, `"album"` or `"artist"`, and `name` is what that album or artist is called (app 1.18.1 or newer). |
@@ -75,6 +76,9 @@ def deactivate(api):      # optional
 | `api.artist_names(text)` | The separate artists in a song's artist: `"A, B feat. C"` is A, B and C (app 1.18.1 or newer). |
 | `api.is_favourite(path)` / `api.plays(path)` | Whether a song is one of the user's favourites, and how often it was played. Also fine in `run_in_background` (app 1.18.0 or newer). |
 | `api.artists()` | The names of all artists in the library (app 1.2.1 or newer). |
+| `api.artist_list()` | Every artist with what's known about them: `[{"name", "key", "songs", "albums", "picture", "about"}]`; picture and about say whether they have one (app 1.19.13 or newer). |
+| `api.artist_info(key)` | What the user gave an artist (key from `artist_list`, or a name): `{"name", "about", "about_from", "picture"}` (picture: a path, or "") (app 1.19.13 or newer). |
+| `api.set_artist_info(key, picture=None, about=None, about_from="")` | Give an artist a picture (a PIL picture) and/or a text; the rest stays. Kept in the player's data, never in the music files. Returns True if it was saved (app 1.19.13 or newer). |
 | `api.playlists()` | The names of the playlists (app 1.2.4 or newer). |
 | `api.get_playlist(name)` / `api.save_playlist(name, paths)` | A playlist's song paths (`None`: no such playlist), or make or change one (app 1.2.2 or newer). |
 | `api.add_songs(paths)` | Adds music files to the library, for example ones the plugin just downloaded. |

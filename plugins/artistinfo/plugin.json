@@ -1,0 +1,8 @@
+{
+  "id": "artistinfo",
+  "name": "Artist info",
+  "version": "1.0.0",
+  "description": "Looks up pictures of artists (Deezer, Wikipedia) and a text about them (Last.fm, with your own key).",
+  "author": "Music Player",
+  "min_app_version": "1.19.13"
+}

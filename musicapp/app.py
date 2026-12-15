@@ -22,7 +22,8 @@ from .core.favourites import Favourites
 from .core.formats import Doubles, find_pairs
 from .core import renaming
 from .core.analysis import MAX_LEVEL_SECONDS, MAX_TAIL_SECONDS, Analyzer
-from .core.listens import ListenLog
+from .core.listens import ListenLog, fmt_duration
+from .core.artistinfo import ArtistInfo
 from .core.watcher import FolderWatcher, is_there
 from . import __version__
 from .plugins import PluginManager
@@ -66,6 +67,8 @@ from .ui import fonts
 from .ui.layouteditor import LayoutEditor
 from .ui.pluginquestion import short
 from .ui.tageditor import TagEditor
+from .ui.artistedit import ArtistEditor
+from .ui.artisthead import ArtistHead
 from .ui.renamer import RenameFiles
 from .ui.themeeditor import ThemeEditor
 from .core.tags import TagError, write_tags
@@ -496,6 +499,7 @@ class MusicApp:
         self.favourites = Favourites(os.path.join(library_dir, "favourites.json"))
         self.loudness = LoudnessStore(os.path.join(library_dir, "loudness.json"))
         self.listens = ListenLog(os.path.join(library_dir, "listens.jsonl"))   # for the stats
+        self.artist_info = ArtistInfo(library_dir)  # pictures, names and texts the user gave artists
         self._stats_refreshed = 0.0
         self.analyzer = Analyzer()  # helper process: loudness + the ends of songs for crossfades
         # Songs removed from the library that sit in a music folder: the folder
@@ -914,6 +918,11 @@ class MusicApp:
 
         # Only there in an own smart playlist: its rules
         self.smart_bar = SmartBar(main, self, lambda: self.edit_smart(self.view[1]) if is_smart(self.view) else None)
+        # Only there for an artist: their picture, name, text and albums
+        self.artist_head = ArtistHead(main, self, on_play=self.play_artist,
+                                      on_shuffle=lambda key: self.play_artist(key, shuffle=True),
+                                      on_edit=self.edit_artist, on_album=self.show_view)
+        main.bind("<Configure>", lambda e: e.widget is main and self.artist_head.resized(), add="+")
         # Only there in Up next, when there's something in it
         self.queue_bar = ttk.Frame(main, padding=(16, 8, 16, 0))
         self.queue_shuffle_btn = ttk.Button(self.queue_bar, text="Shuffle", style="Main.TButton",
@@ -1389,6 +1398,11 @@ class MusicApp:
             self.queue_shuffle_btn.state(["!disabled" if waiting > 1 else "disabled"])
         else:
             self.queue_bar.pack_forget()
+        if is_artist(self.view) and self.view != UNKNOWN_ARTIST:
+            self._show_artist_head()
+            self.artist_head.frame.pack(fill="x", before=self.table_frame)
+        else:
+            self.artist_head.frame.pack_forget()
         if is_smart(self.view):
             self.smart_bar.show(self.smart[self.view[1]])
             self.smart_bar.frame.pack(fill="x", before=self.table_frame)
@@ -1486,6 +1500,8 @@ class MusicApp:
             info = self._album_info(view)
             extra = " · ".join(x for x in (info["artist"], info["year"]) if x)
             self.view_count.configure(text=f"Album · {extra} · {count}" if extra else f"Album · {count}")
+        elif is_artist(view) and view != UNKNOWN_ARTIST and not self.query:
+            self.view_count.configure(text="")      # (it's all in the header under it: see ArtistHead)
         elif is_artist(view):
             albums = len({self.track_album[p] for p in self.artist_rows.get(view, ())
                           if is_album(self.track_album.get(p))})
@@ -1513,7 +1529,8 @@ class MusicApp:
             self.view_count.configure(text=count if total else empty)
         else:
             self.view_count.configure(text=f"Smart playlist · {count}" if is_smart(view) else f"Playlist · {count}")
-        self.view_label.configure(text=self._view_name(view))
+        shown_below = is_artist(view) and view != UNKNOWN_ARTIST and not self.query   # (see ArtistHead)
+        self.view_label.configure(text="" if shown_below else self._view_name(view))
 
     # -------------------------------------------------------------- albums
     def _album_tracks(self, key):
@@ -1696,7 +1713,8 @@ class MusicApp:
         return sorted((p for p in self.artist_rows.get(key, ()) if p in self.meta), key=order)
 
     def _artist_name(self, key):
-        return display_name(key, (self.meta[p] for p in self.artist_rows.get(key, ()) if p in self.meta))
+        return self.artist_info.name(key) or \
+            display_name(key, (self.meta[p] for p in self.artist_rows.get(key, ()) if p in self.meta))
 
     def _artist_info(self, key):
         info = self._artist_infos.get(key)
@@ -1709,7 +1727,74 @@ class MusicApp:
         # For the wall with four covers: their four biggest albums that have one.
         if len(info["albums"]) >= 4:
             info["covers"] = [a for a in info["albums"] if self.covers.has_cover(a)][:4]
+        # A picture the user gave them (Edit artist info) goes before all that.
+        own = self.artist_info.get(key)
+        if own.get("picture"):
+            info["cover"] = ("file", own["picture"])
+            info.pop("covers", None)
+        elif own.get("cover") and self.covers.has_cover(own["cover"]):
+            info["cover"] = own["cover"]
+            info.pop("covers", None)
         return info
+
+    def artist_picture(self, key):
+        """Their picture: ("file", path) of their own, ("album", album key) of a chosen or their biggest album,
+        or None."""
+        cover = self._artist_info(key)["cover"]
+        if cover is None:
+            return None
+        return cover if cover[:1] == ("file",) else ("album", cover)
+
+    def _show_artist_head(self, again=False):
+        """The header of an artist's songs (see ArtistHead). Only when something in it changed, or again."""
+        key = self.view
+        tracks = self._artist_tracks(key)
+        albums = list(dict.fromkeys(self.track_album[p] for p in tracks if is_album(self.track_album.get(p))))
+        seconds = sum(self.meta[p]["length"] or 0 for p in tracks)
+        numbers = " · ".join(x for x in (plural(len(albums), "album") if albums else "", plural(len(tracks)),
+                                          fmt_duration(seconds) if seconds >= 60 else "") if x)
+        shown = (key, self._artist_name(key), numbers, self.artist_info.get(key).get("about", ""),
+                 tuple((a, self._album_info(a)["title"]) for a in albums), self.artist_picture(key))
+        if again or shown != getattr(self.artist_head, "_shown", None):
+            self.artist_head.show(*shown)
+
+    def edit_artist(self, key):
+        """Edit artist info… (see ui/artistedit.py)."""
+        if not is_artist(key) or key == UNKNOWN_ARTIST or key not in self.artist_rows:
+            return
+        albums = [a for a in self._make_artist_info(key)["albums"] if self.covers.has_cover(a)]
+        tag_name = display_name(key, (self.meta[p] for p in self.artist_rows.get(key, ()) if p in self.meta))
+        result = ArtistEditor(self, key, tag_name, self.artist_info.get(key), albums,
+                              self.plugins.artist_lookup()).ask()
+        if result is None:
+            return
+        if not self.artist_info.save(key, **result):
+            self._flash("Couldn't save the artist info")
+            return
+        self.artist_info_changed(key)
+        self._flash(f"Saved the info of {self._artist_name(key)}")
+
+    def set_artist_info(self, key, picture=None, about=None, about_from=""):
+        """From a plugin: a picture and/or a text for an artist; the rest stays. True if it was saved."""
+        if not is_artist(key) or key == UNKNOWN_ARTIST:
+            return False
+        own = self.artist_info.get(key)
+        keep = own.get("picture") if picture is None else picture
+        ok = self.artist_info.save(key, name=own.get("name", ""),
+                                   about=own.get("about", "") if about is None else about,
+                                   about_from=own.get("about_from", "") if about is None else about_from,
+                                   picture=keep, cover=None if keep else own.get("cover"))
+        if ok:
+            self.artist_info_changed(key)
+        return ok
+
+    def artist_info_changed(self, key):
+        self._artist_infos.pop(key, None)
+        if self.view == ARTISTS:
+            self._refresh_artist_grid()
+        elif self.view == key:
+            self._show_artist_head(again=True)
+            self._update_view_header()
 
     def _make_artist_info(self, key):
         paths = [p for p in self.artist_rows.get(key, ()) if p in self.meta]
@@ -1720,7 +1805,7 @@ class MusicApp:
                 album_counts[album] += 1
         albums = len(album_counts)
         subtitle = f"{plural(albums, 'album')} · {plural(len(paths))}" if albums else plural(len(paths))
-        return {"key": key, "title": display_name(key, (self.meta[p] for p in paths)),
+        return {"key": key, "title": self.artist_info.name(key) or display_name(key, (self.meta[p] for p in paths)),
                 "subtitle": subtitle, "count": len(paths),
                 "albums": sorted(album_counts, key=album_counts.get, reverse=True)}
 
@@ -1749,8 +1834,9 @@ class MusicApp:
         tracks = self._artist_tracks(key)
         menu = tk.Menu(self.root, tearoff=False)
         menu.add_command(label="Play", command=lambda: self.play_artist(key))
-        menu.add_command(label="Shuffle", command=lambda: self.play_artist(key, shuffle=True))
         menu.add_command(label="Open", command=lambda: self.show_view(key))
+        if key != UNKNOWN_ARTIST:
+            menu.add_command(label="Edit artist info…", command=lambda: self.edit_artist(key))
         menu.add_separator()
         self._add_queue_items(menu, tracks)
         menu.add_cascade(label=f"Add {plural(len(tracks))} to playlist",
@@ -4605,6 +4691,7 @@ class MusicApp:
             accent_only = all(old[r] == new[r] for r in ROLES if not r.startswith("ACCENT") and r != "ON_ACCENT")
             for grid in grids:
                 grid.recolor(bg_changed, accent_only)
+            self.artist_head.recolor()
             self.seekbar.redraw()
             self.volume_bar.redraw()
             self._update_heart()

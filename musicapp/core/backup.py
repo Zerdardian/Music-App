@@ -1,6 +1,6 @@
 """Backups of the user's data: one zip per backup, in a folder the user chooses.
 
-In it: the song list, music folders, playlists, favourites, history, stats, settings, own
+In it: the song list, music folders, playlists, favourites, history, stats, settings, artist info, own
 themes, plugin settings, and what took hours to measure (loudness). Not in it: the music itself, what the player
 makes again by itself (tags, small covers), logs, and logins (.dat files of plugins).
 
@@ -18,7 +18,7 @@ import zipfile
 
 LIBRARY = {"songs.json", "folders.json", "favourites.json", "history.json", "listens.jsonl", "added.json",
            "removed.json", "hidden.json", "not_duplicates.json", "loudness.json",
-           "smart_playlists.json"}
+           "smart_playlists.json", "artists.json"}
 DEFAULT_FOLDER = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "Music Player", "Backups")
 EVERY = 24 * 3600        # seconds between automatic backups
 AGAIN = 3600             # and after one that didn't work
@@ -43,6 +43,8 @@ def covered(name):
         return (folder == "library" and file in LIBRARY) \
             or (folder in ("playlists", "themes", "layouts") and file.endswith(".json")) \
             or name in ("settings/settings.json", "session/session.json")
+    if len(parts) == 3 and parts[:2] == ["library", "artist_pictures"]:
+        return parts[2].endswith(".jpg")          # pictures given to artists (core/artistinfo.py)
     return len(parts) == 3 and parts[0] == "plugins" and not parts[2].endswith((".dat", ".tmp", ".damaged"))
 
 

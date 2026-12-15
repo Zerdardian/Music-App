@@ -17,7 +17,7 @@ from tkinter import font as tkfont
 from tkinter import ttk
 from concurrent.futures import ThreadPoolExecutor
 
-from PIL import Image, ImageDraw, ImageTk
+from PIL import Image, ImageDraw, ImageOps, ImageTk
 
 from .fonts import LIST, LIST_BOLD, SMALL, short
 
@@ -109,6 +109,12 @@ class AlbumGrid(tk.Frame):
     def _picture(self, key, size):
         """Load a picture (on a worker thread): one album's cover, or four in one square. Of the four,
         one that can't be read leaves the others: then just the first that can."""
+        if isinstance(key, tuple) and key[:1] == ("file",):     # a picture of their own (artists)
+            try:
+                with Image.open(key[1]) as image:
+                    return ImageOps.fit(image.convert("RGB"), (size, size), Image.LANCZOS)
+            except Exception:
+                return None
         if not _four(key):
             return self.covers.album_image(key, size)
         half, albums = -(-size // 2), key[1:]
