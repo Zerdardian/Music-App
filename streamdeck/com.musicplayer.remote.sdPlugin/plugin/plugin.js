@@ -27,7 +27,7 @@ const G = {
   shuffle: "", repeatAll: "", repeatOne: "",
   volUp: "", volDown: "", mute: "", note: "",
   playlist: "", random: "", speaker: "", headphones: "",
-  heart: "\uEB51", heartFill: "\uEB52", album: "\uE93C", moon: "\uE708",
+  heart: "\uEB51", heartFill: "\uEB52", album: "\uE93C", moon: "\uE708", cup: "\uEC32",
   recent: "\uE81C", smart: "\u2726", star: "\uE734", playOutline: "\uE768", refresh: "\uE72C",
   add: "", check: "",
 };
@@ -210,6 +210,11 @@ function keyDown(context, a) {
       if ((timer === "song" || timer === "album") && !(state && state.loaded)) return send("showAlert", context);
       return run(context, "sleep", timer === "song" || timer === "album"
         ? { mode: timer } : { mode: "time", minutes: timer });
+    }
+    case "break": {
+      const minutes = s.minutes || "last";  // "last": as it was chosen in the app
+      const on = !(state && state.break != null);
+      return run(context, "break", on && minutes !== "last" ? { on: 1, minutes } : { on: on ? 1 : 0 });
     }
   }
 }
@@ -532,6 +537,15 @@ const DRAW = {
     else if (mode === "album") label = "End of album";
     else label = timer === "song" ? "Song end" : timer === "album" ? "Album end" : `${timer} min`;
     setImage(ctx, a, drawKey({ glyph: G.moon, color: on ? ACCENT : FG, label,
+                               labelColor: on ? ACCENT : MUTED }));
+  },
+
+  break: (ctx, a) => {
+    const on = state && state.break != null;
+    const minutes = a.settings.minutes && a.settings.minutes !== "last" ? a.settings.minutes
+      : (state && state.break_minutes) || 5;
+    setImage(ctx, a, drawKey({ glyph: G.cup, color: on ? ACCENT : FG,
+                               label: on ? fmtTime(state.break) : `${minutes} min`,
                                labelColor: on ? ACCENT : MUTED }));
   },
 

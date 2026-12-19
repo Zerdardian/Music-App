@@ -1,15 +1,16 @@
-"""The overlay's pages in Settings, under Plugins › OBS overlay: Overlay (the link for OBS, and the
-choices), Countdown (the same for the countdown to the start of the stream) and Styling (the user's own CSS or
-SCSS for both)."""
+"""The overlay's pages in Settings, under Plugins › OBS overlay: Overlay (the link for OBS, and the choices),
+Countdown and Big screen (the same for those), Scenes and Styles (see pages.py) and Styling (the user's own CSS or
+SCSS for all three)."""
 
 import tkinter as tk
 import webbrowser
 from tkinter import messagebox, ttk
 
 from . import styling
+from .pages import ScenesPage, StylesPage
 
-PAGES = ("Overlay", "Countdown", "Styling")
-OVERLAY, COUNTDOWN, STYLING = range(3)
+PAGES = ("Overlay", "Countdown", "Big screen", "Scenes", "Styles", "Styling")
+OVERLAY, COUNTDOWN, BIG, SCENES, STYLES, STYLING = range(6)
 WIDTH = 570                     # of longer texts
 SIZES = {"bar": (640, 140), "card": (300, 410), "words": (640, 100)}      # same as in overlay.html
 # setting -> (label, {value: text})
@@ -31,11 +32,19 @@ COUNT_CHOICES = {
 TICKS = {"progress": "Show how far the song is",
          "requester": "Show who requested the song (with the Twitch plugin)",
          "picture": "With their profile picture",
+         "likes": "Show likes from chat (with the Twitch plugin)",
+         "liker": "Say who liked it",
          "paused": "Also show it while the music is paused"}
+BIG_SIZE = (1920, 1080)         # same as in big.html
+BIG_BACKS = {"cover": "The cover, blurred", "color": "The colour of the cover", "dark": "Dark",
+             "none": "None: see-through"}
+BIG_TICKS = {"big_count": "Show the countdown (“Starting soon” or a break)",
+             "big_album": "Show the album",
+             "big_likes": "Show the likes from chat (with the Twitch plugin)"}
 
 
 class StyleEditor:
-    """The editor for one of the two stylings. setting: the one that turns it on; about: (the example with an overview
+    """The editor for one of the stylings. setting: the one that turns it on; about: (the example with an overview
     of the parts, the page with the standard look)."""
 
     def __init__(self, plugin, page, win, style, setting, about, preview, example=False):
@@ -169,6 +178,12 @@ class StyleEditor:
         self.editor.see("1.0")
         self.editor.focus_set()
 
+    def put(self, text):
+        """Another text, which can be undone with Ctrl+Z."""
+        self.editor.edit_separator()
+        self.editor.replace("1.0", "end-1c", text)
+        self.editor.edit_separator()
+
     def refresh(self):
         """Tell how the styling is doing."""
         style = self.style
@@ -223,7 +238,10 @@ class OverlayWindow:
         self._typing = None
         self._build_overlay(self.pages[OVERLAY])
         self._build_countdown(self.pages[COUNTDOWN])
+        self._build_big(self.pages[BIG])
         self._build_styling(self.pages[STYLING])
+        self.scenes = ScenesPage(plugin, self.pages[SCENES], self.win)
+        self.styles = StylesPage(plugin, self.pages[STYLES], self.win, lambda: self.show_page(STYLING))
         self.refresh()
         self.refresh_styling()
 
@@ -247,14 +265,17 @@ class OverlayWindow:
         for key, (label, values) in CHOICES.items():
             self._choice_row(page, key, label, values)
         self.ticks = {}
-        for key, label in TICKS.items():
+        self._ticks(page, TICKS)
+        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
+                  text="Changes show in OBS right away. The overlay hides by itself when the music stops or the "
+                       "player is closed.").pack(anchor="w", pady=(12, 0))
+
+    def _ticks(self, page, ticks):
+        for key, label in ticks.items():
             var = self.ticks[key] = tk.BooleanVar(self.win, self.plugin.settings[key])
             ttk.Checkbutton(page, text=label, variable=var, takefocus=0,
                             command=lambda k=key: self.plugin.change(**{k: self.ticks[k].get()})).pack(
                 anchor="w", pady=(4, 0))
-        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
-                  text="Changes show in OBS right away. The overlay hides by itself when the music stops or the "
-                       "player is closed.").pack(anchor="w", pady=(12, 0))
 
     def _link_row(self, page, link, preview):
         """The link for OBS, with Copy and Preview. Returns the box with the link."""
@@ -299,7 +320,8 @@ class OverlayWindow:
         self.steps.configure(text="Under Sources, click + and choose Browser. Paste this link as the URL, and set "
                                   f"Width to {width} and Height to {height}. For a bigger one, use double those numbers. It doesn't matter "
                                   "whether you open OBS or the player first.")
-        for box, link in ((self.link, self.plugin.link), (self.count_link, self.plugin.count_link)):
+        for box, link in ((self.link, self.plugin.link), (self.count_link, self.plugin.count_link),
+                          (self.big_link, self.plugin.big_link)):
             box.configure(state="normal")
             box.delete(0, "end")
             box.insert(0, link)
@@ -317,25 +339,25 @@ class OverlayWindow:
         box.selection_clear()
         self.refresh()
 
-    def _preview(self, countdown=False):
-        webbrowser.open((self.plugin.count_page if countdown else self.plugin.page) + "?preview")
+    def _preview(self, page=None):
+        webbrowser.open((page or self.plugin.page) + "?preview")
 
     # ------------------------------------------------------------ Countdown
     def _build_countdown(self, page):
         settings = self.plugin.settings
         self.count_var = tk.BooleanVar(self.win, settings["countdown"])
-        ttk.Checkbutton(page, text="Show the countdown to the start of my stream", variable=self.count_var, takefocus=0,
+        ttk.Checkbutton(page, text="Show the countdown: to the start of my stream, or of a break", variable=self.count_var, takefocus=0,
                         command=lambda: self.plugin.change(countdown=self.count_var.get())).pack(anchor="w")
         ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
-                  text="Start it in the player: click the moon, then “Starting soon…”. Viewers see the time that's left, "
-                       "and then your other text for half a minute.").pack(anchor="w", pady=(4, 0))
+                  text="Start it in the player: click the moon, then “Starting soon…” or “Break…”. A break has a text of its "
+                       "own, and stays at 0:00 until you're back.").pack(anchor="w", pady=(4, 0))
         self._heading(page, "IN OBS")
         width, height = COUNTDOWN_SIZE
         ttk.Label(page, wraplength=WIDTH, justify="left",
-                  text="It's a source of its own, so you can put it in your “Starting soon” scene. Under Sources, click + "
+                  text="It's a source of its own, so you can put it in your “Starting soon” and break scenes. Under Sources, click + "
                        f"and choose Browser. Paste this link as the URL, and set Width to {width} and Height to {height}. "
                        "For a bigger one, use double those numbers.").pack(anchor="w")
-        self.count_link = self._link_row(page, lambda: self.plugin.count_link, lambda: self._preview(True))
+        self.count_link = self._link_row(page, lambda: self.plugin.count_link, lambda: self._preview(self.plugin.count_page))
         self._heading(page, "LOOK")
         self.count_texts = {}
         for key, label in COUNT_TEXTS.items():
@@ -355,8 +377,8 @@ class OverlayWindow:
                         command=lambda: self.plugin.change(countdown_bar=self.ticks["countdown_bar"].get())).pack(
             anchor="w", pady=(4, 0))
         ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
-                  text="The colours are those of the song overlay. Want more? Change the CSS on the Styling page, under "
-                       "Countdown.").pack(anchor="w", pady=(12, 0))
+                  text="The colours are those of the song overlay. Want more? Choose a style on the Styles page, or write "
+                       "your own CSS on the Styling page.").pack(anchor="w", pady=(12, 0))
 
     def _count_typed(self, key):
         if self._typing is not None:
@@ -367,15 +389,34 @@ class OverlayWindow:
         self._typing = None
         self.plugin.change(**{key: var.get().strip()[:80] for key, var in self.count_texts.items()})
 
+    # ------------------------------------------------------------ Big screen
+    def _build_big(self, page):
+        width, height = BIG_SIZE
+        ttk.Label(page, wraplength=WIDTH, justify="left",
+                  text="The song with a large cover on a whole screen, for your “Starting soon” and break scenes. A countdown "
+                       "that's on shows there too, so you don't need the other source in the same scene.").pack(anchor="w")
+        self._heading(page, "IN OBS")
+        ttk.Label(page, wraplength=WIDTH, justify="left",
+                  text="Under Sources, click + and choose Browser. Paste this link as the URL, and set "
+                       f"Width to {width} and Height to {height}.").pack(anchor="w")
+        self.big_link = self._link_row(page, lambda: self.plugin.big_link, lambda: self._preview(self.plugin.big_page))
+        self._heading(page, "LOOK")
+        self._choice_row(page, "big_back", "Background", BIG_BACKS)
+        self._ticks(page, BIG_TICKS)
+        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
+                  text="Choose “None” for your own picture or video behind it: put this source above it in OBS. The colours "
+                       "are those of the song overlay, and it has its own CSS on the Styling page.").pack(
+            anchor="w", pady=(12, 0))
+
     # ------------------------------------------------------------ Styling
     def _build_styling(self, page):
-        """Two editors: for the song, and for the countdown."""
+        """An editor for each: the song, the countdown and the big screen."""
         row = ttk.Frame(page)
         row.pack(fill="x", pady=(0, 10))
         ttk.Label(row, text="Styling of").pack(side="left", padx=(0, 10))
         self.which = tk.StringVar(self.win, OverlayWindow.last_style)
         self.style_frames = {}
-        for key, text in (("song", "The song"), ("countdown", "The countdown")):
+        for key, text in (("song", "The song"), ("countdown", "The countdown"), ("big", "The big screen")):
             ttk.Radiobutton(row, text=text, variable=self.which, value=key, takefocus=0,
                             command=self._show_style).pack(side="left", padx=(0, 14))
             self.style_frames[key] = ttk.Frame(page)
@@ -384,7 +425,9 @@ class OverlayWindow:
             "song": StyleEditor(plugin, frames["song"], self.win, plugin.styling, "own_style",
                                 (styling.OVERVIEW, "overlay.html"), self._preview, example=True),
             "countdown": StyleEditor(plugin, frames["countdown"], self.win, plugin.count_styling, "countdown_own_style",
-                                     (styling.COUNTDOWN, "countdown.html"), lambda: self._preview(True))}
+                                     (styling.COUNTDOWN, "countdown.html"), lambda: self._preview(plugin.count_page)),
+            "big": StyleEditor(plugin, frames["big"], self.win, plugin.big_styling, "big_own_style",
+                               (styling.BIG, "big.html"), lambda: self._preview(plugin.big_page))}
         self._show_style()
 
     def _show_style(self):
@@ -394,6 +437,15 @@ class OverlayWindow:
 
     def refresh_styling(self):
         for editor in self.editors.values():
+            editor.refresh()
+
+    def refresh_scenes(self):
+        self.scenes.refresh()
+
+    def show_ticks(self):
+        """“Use my own styling” was changed on the Styles page."""
+        for editor in self.editors.values():
+            editor.own_var.set(self.plugin.settings[editor.setting])
             editor.refresh()
 
     # ------------------------------------------------------------ Settings is closed

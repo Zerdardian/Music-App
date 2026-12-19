@@ -607,7 +607,8 @@ class Twitch:
         if song is None:
             answer(self.texts.say("nothing_playing"))
             return
-        new = self.likes.like(song["path"], message["user_id"], message["user"])
+        new = self.likes.like(song["path"], message["user_id"],
+                              message["user"], hidden=self.blocked.refuses_viewer(message["user_id"]))
         answer(self.texts.say("liked" if new else "liked_before", song,
                               likes=like_count(self.likes.count(song["path"]))))
 

@@ -326,9 +326,11 @@ class Arranger:
         app.title_label.make_room(room and room - 30, SMALL_TITLE if small else "")
         app.heart.configure(font=("Segoe UI Symbol", 12 if small else 16))
         app.sub_label.make_room(room)
-        app.from_label.pack_forget()
+        app.from_row.pack_forget()
         if not small:
-            app.from_label.pack(anchor="w")
+            app.from_row.pack(anchor="w")
+        app.notes_short = small
+        app.show_notes()
 
         # The buttons
         narrow = under and layout["sidebar_width"] < 210 or one_line

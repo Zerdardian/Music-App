@@ -14,6 +14,7 @@ SUPPORTED_EXTENSIONS = {".mp3", ".ogg", ".wav", ".flac", ".opus"}
 CROSSFADE_CHOICES = (0, 2, 3, 4, 5, 6, 8, 10, 12)   # crossfade lengths offered, in seconds; 0 = off
 SOFT_CHOICES = (0, 0.2, 0.3, 0.5, 1)   # fade lengths offered for play / pause / stop, in seconds; 0 = off
 SOFT_STEP = 15   # ms between the volume steps of such a fade
+GLIDE_STEP = 40           # ms; the same for a volume that changes slowly
 
 
 def track_length(path):
@@ -223,6 +224,12 @@ class Player:
         self._volume = 0.7
         self._gain = 1.0         # volume levelling for the current song (a factor)
         self._fade = 1.0         # sleep timer fading the music out (a factor)
+        # More factors, which change slowly: "level" (a scene of the stream wants it softer) and "end" (the music
+        # fades out, see MusicApp.ending). name -> [now, where to, how much in a second, what to do then]
+        self._glides = {"level": [1.0, 1.0, 0.0, None], "end": [1.0, 1.0, 0.0, None]}
+        self._glide_time = 0.0
+        self._glide_timer = False
+        self._tail_at = 1.0      # those factors when the tail started
         self._tail = None        # channel playing the end of the previous song (crossfade)
         self._preview = None     # channel playing a piece of a song to listen to first (see play_preview)
         self._apply_volume()
@@ -457,7 +464,54 @@ class Player:
         if self._tail is not None:
             # With two values this sets the balance, which works on top of the
             # crossfade's own fade-out (that one keeps setting the plain volume).
+            self._balance_tail()
+
+    def _balance_tail(self):
+        if self._tail is not None:
+            value = min(1.0, self._ramp * self._slow() / self._tail_at) if self._tail_at else self._ramp
             self._tail.set_volume(value, value)
+
+    # --- factors that change slowly ---------------------------------------
+    def _slow(self):
+        return self._glides["level"][0] * self._glides["end"][0]
+
+    def glide(self, name, target, seconds=0.0, then=None):
+        """Go to this factor ("level" or "end", 0 to 1) in so many seconds; then() once it's there. A new one takes
+        the place of the one before, whose then() isn't called any more."""
+        glide = self._glides[name]
+        target = max(0.0, min(1.0, target))
+        if not seconds or self._schedule is None:
+            glide[:] = [target, target, 0.0, None]
+            self._apply_volume()
+            self._balance_tail()
+            if then is not None:
+                then()
+            return
+        glide[:] = [glide[0], target, max(0.05, abs(target - glide[0])) / seconds, then]
+        if not self._glide_timer:
+            self._glide_timer, self._glide_time = True, time.monotonic()
+            self._schedule(GLIDE_STEP, self._glide_step)
+
+    def _glide_step(self):
+        self._glide_timer = False
+        now = time.monotonic()
+        passed, self._glide_time = min(now - self._glide_time, 0.1), now
+        over = []
+        for glide in self._glides.values():
+            value, target, speed, then = glide
+            if value != target:
+                step = speed * passed
+                glide[0] = min(target, value + step) if target > value else max(target, value - step)
+            elif then is not None:          # (one step later: the last one is really heard)
+                glide[3] = None
+                over.append(then)
+        self._apply_volume()
+        self._balance_tail()
+        for then in over:
+            then()
+        if not self._glide_timer and any(g[0] != g[1] or g[3] is not None for g in self._glides.values()):
+            self._glide_timer = True
+            self._schedule(GLIDE_STEP, self._glide_step)
 
     def _fade_to(self, target, seconds=None):
         self._ramp_to = target
@@ -536,6 +590,7 @@ class Player:
             channel = pygame.mixer.Channel(0)
             channel.set_volume(self._effective_volume())
             channel.play(sound)
+            self._tail_at = self._slow()
             channel.fadeout(int(remaining / frame / frequency * 1000))
         except pygame.error:
             return False
@@ -675,7 +730,7 @@ class Player:
         # The slider sets the level; levelling turns songs up or down from there
         # (it can't go past full volume). The sleep timer's fade-out and the
         # soft start and stop come on top.
-        return max(0.0, min(1.0, self._volume * self._gain)) * self._fade * self._ramp
+        return max(0.0, min(1.0, self._volume * self._gain)) * self._fade * self._ramp * self._slow()
 
     def _apply_volume(self):
         pygame.mixer.music.set_volume(self._effective_volume())

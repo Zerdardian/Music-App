@@ -2,9 +2,9 @@
   "SDKVersion": 2,
   "UUID": "com.musicplayer.remote",
   "Name": "Music Player",
-  "Version": "1.4.0.0",
+  "Version": "1.5.0.0",
   "Author": "Music Player",
-  "Description": "Control the Music Player app: play/pause, skip, shuffle, repeat, volume, playlists, Favourites and smart lists, next album, sleep timer, audio output, and the song that's playing with its album cover (keys, dials and touch strip). Needs the app to be running with Settings › Allow Stream Deck control turned on.",
+  "Description": "Control the Music Player app: play/pause, skip, shuffle, repeat, volume, playlists, Favourites and smart lists, next album, sleep timer, breaks, audio output, and the song that's playing with its album cover (keys, dials and touch strip). Needs the app to be running with Settings › Allow Stream Deck control turned on.",
   "Icon": "imgs/plugin-icon",
   "Category": "Music Player",
   "CategoryIcon": "imgs/category-icon",
@@ -202,6 +202,21 @@
       "States": [
         {
           "Image": "imgs/key-sleep",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.musicplayer.remote.break",
+      "Name": "Break",
+      "Tooltip": "For streams: start a break with a countdown in OBS, and end it again. Shows the time left.",
+      "Icon": "imgs/action-break",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key-break",
           "ShowTitle": false
         }
       ]

@@ -40,6 +40,9 @@ OVERVIEW = """/* This comes on top of the standard look. The parts:
    #title     #artist
    #requester who requested the song (#requester b: the name)
    #avatar    their profile picture
+   #likes     the heart with the number of likes from chat
+   #liker     who liked it, for a few seconds (#liker b)
+   .heart     the hearts that float up
    #bar       the progress bar
    #done      the part of it that has played
 
@@ -72,6 +75,7 @@ COUNTDOWN = """/* This comes on top of the standard look. The parts:
    body.soon                         the last minute
    body.over                         the stream starts: #time has the
                                      other text, and #label is gone
+   body.away                         a break
    body.shown                        it's visible (opacity of #panel)
 
    var(--accent)  var(--text)  var(--soft)   the colours
@@ -84,6 +88,34 @@ COUNTDOWN = """/* This comes on top of the standard look. The parts:
 
 /* the last minute */
 body.soon #time {
+  color: var(--accent);
+}
+"""
+
+
+BIG = """/* This comes on top of the standard look. The parts:
+
+   #back      the background (#back div: the blurred cover)
+   #panel     everything in front of it
+   #cover     the album cover
+   #words     everything next to it
+   #count     the countdown: #label and #time
+   #song      #title  #artist  #likes
+   #bar       the progress bar (#done: what has played)
+   #times     the times under it: #at and #length
+
+   body.cover  body.color  body.dark  body.none
+                                     the chosen background
+   body.away                         a break
+   body.over                         the stream starts
+   body.paused                       the music is paused
+   body.alone                        a countdown without a song
+
+   var(--accent)  var(--text)  var(--soft)   the colours
+   var(--cover)                      the cover, for a background
+   1rem is 10 pixels on a screen of 1920 x 1080 */
+
+#time {
   color: var(--accent);
 }
 """

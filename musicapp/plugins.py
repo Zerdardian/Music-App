@@ -39,7 +39,7 @@ from .core.layouts import BLOCK_PLACES, BLOCK_SIZE
 from .core.recycle import to_recycle_bin
 from .core.tags import prepare_cover
 from .core.themes import DEFAULT_THEME, accent_from_cover
-from .ui import fonts
+from .ui import fonts, soon, stream
 
 EVENTS = ("song_started", "song_skipped", "library_changed", "songs_moved", "app_closing")
 _ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
@@ -108,6 +108,8 @@ class PluginAPI:
         self._ready = False       # True when activate() is done: then the blocks can be made
         self._events = {e: [] for e in EVENTS}
         self._windows = []
+        self._level = 1           # see set_level()
+        self._ends = False        # it asked for a last song, or something like that
         self._shared = {}         # what other plugins can read: name -> value
         self._requested = {}      # songs in Up next that were requested: path -> by whom
         self._logo = None         # shown at those songs (a PIL image)
@@ -270,6 +272,116 @@ class PluginAPI:
         Otherwise None."""
         soon = self._app.soon
         return None if soon is None else {"left": soon.left, "end": soon.end, "began": soon.began}
+
+    @property
+    def on_break(self):
+        """During a break ("Break…" in the menu of the moon): {"left": seconds, "end": when its time is up, "began":
+        when it was started (both time.time()), "text": for the viewers}. left stays 0 until the user is back.
+        Otherwise None."""
+        breaks = self._app.breaks
+        return breaks.on and {**breaks.on, "left": breaks.left}
+
+    def song_note(self, path, text="", short=""):
+        """A few words about a song, shown in the player while it plays, such as "♥ 3 likes from chat". short: for a
+        small player. One for each plugin; "" takes it away."""
+        notes = self._app.song_notes
+        new = (path, str(text), str(short or text)) if text else None
+        if notes.get(self.id) != new:
+            notes.pop(self.id, None) if new is None else notes.update({self.id: new})
+            self._app.show_notes()
+
+    # ---------------------------------------------------------------- what plays
+    # A list is an id here: something that can be kept in the plugin's settings (see list_menu).
+    @staticmethod
+    def _view(list_id):
+        from .app import view_from_json         # (that one imports this file)
+        return view_from_json(list_id)
+
+    def list_menu(self, win, use, menu=None):
+        """A menu with every list in the player, for over win: use(list id) when one is chosen. With menu, they're
+        added to that one."""
+        from .app import view_to_json
+        return soon.list_menu(self._app, win, lambda view: self._manager.guard(self._info, use, view_to_json(view)), menu)
+
+    def list_name(self, list_id):
+        """What a list is called, or None if it's gone."""
+        view = self._view(list_id)
+        there = self._app._view_there(view) and (view is None) == (list_id is None)
+        return self._app._view_name(view) if there else None
+
+    def choose_song(self, win, title="Choose a song"):
+        """Ask the user for a song of the library, over win. Its path, or None."""
+        return soon.choose_song(self._app, win, title)
+
+    @property
+    def playing_list(self):
+        """The list that plays now."""
+        from .app import view_to_json
+        return view_to_json(self._app.queue_src)
+
+    def play_list(self, list_id):
+        """Play a list: the song from before fades out first. False if there's nothing in it."""
+        return self.list_name(list_id) is not None and stream.play_list(self._app, self._view(list_id))
+
+    def place(self):
+        """Where the music is now, for go_back(). None if nothing plays."""
+        return stream.place(self._app)
+
+    def go_back(self, place):
+        """Go on with the music from then, at the same spot."""
+        return stream.go_back(self._app, place)
+
+    def pause(self):
+        """Pause the music. False if it didn't play."""
+        app = self._app
+        if not app.player.is_playing:
+            return False
+        app.player.toggle_pause()
+        app._update_play_button()
+        return True
+
+    def resume(self):
+        app = self._app
+        if app.player.paused:
+            app.player.toggle_pause()
+            app._update_play_button()
+
+    def set_level(self, part, seconds=2):
+        """Make the music softer, on top of the user's own volume: part 1 is as loud as they chose, 0.4 is 40% of
+        that. It changes slowly, and goes back when the plugin is turned off."""
+        self._level = part
+        self._app.player.glide("level", part, seconds)
+
+    def last_song(self, path=None, fade=8, done=None):
+        """Stop the music after one last song: this one, or None for the one that plays now. It fades out in its last
+        seconds (fade 0: it doesn't). done() when the music has stopped because of this, so not when the user
+        stops it or plays something else. False if nothing plays."""
+        self._ends = True
+        return self._app.ending.last_song(path, fade, done and (lambda: self._manager.guard(self._info, done)))
+
+    def fade_out(self, seconds=3, done=None):
+        """Fade the music out now, and stop it. done: see last_song. False if nothing plays."""
+        self._ends = True
+        return self._app.ending.fade_out(seconds, done and (lambda: self._manager.guard(self._info, done)))
+
+    def keep_playing(self):
+        """Don't stop after the last song after all."""
+        self._app.ending.cancel()
+
+    @property
+    def stops_after(self):
+        """The path of the last song, if the music stops after it (or fades out now); otherwise None."""
+        return self._app.ending.on and self._app.ending.on["path"]
+
+    def count_down(self, title, text, button, seconds, done, stopped=None):
+        """Show a small panel over the player that counts down, and then call done(). With its button the user stops
+        it: stopped(). So does stop_count()."""
+        self._ends, guard = True, self._manager.guard
+        self._app.ending.count_down(title, text, button, seconds, lambda: guard(self._info, done),
+                                    stopped and (lambda: guard(self._info, stopped)))
+
+    def stop_count(self):
+        self._app.ending.stop_count()
 
     def song(self, path):
         """One song of the library as a dict (path, title, artist, album, album_artist, length), or None."""
@@ -724,6 +836,13 @@ class PluginManager:
         api._closed = True
         if api._listening and self.app is not None:
             self.app.stop_preview()
+        if self.app is not None and hasattr(self.app, "ending"):
+            if api._level != 1:
+                api.set_level(1)
+            if api._ends:
+                self.app.ending.count = None
+                self.app.ending.cancel()
+            api.song_note("")
         for win in list(api._windows):
             try:
                 win.destroy()

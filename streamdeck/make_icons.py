@@ -21,7 +21,7 @@ GLYPHS = {
     "play": "\uF5B0", "pause": "\uF8AE", "next": "\uF8AD", "previous": "\uF8AC",
     "shuffle": "\uE8B1", "repeat": "\uE8EE", "volume": "\uE995", "note": "\uEC4F",
     "playlist": "\uE142", "random": "\uF158", "speaker": "\uE7F5", "add": "\uE710",
-    "heart": "\uEB51", "album": "\uE93C", "moon": "\uE708",
+    "heart": "\uEB51", "album": "\uE93C", "moon": "\uE708", "cup": "\uEC32",
 }
 
 
@@ -53,7 +53,7 @@ def main():
         "nowplaying": ("note", None), "shuffle": ("shuffle", None), "repeat": ("repeat", None),
         "volume": ("volume", None), "random": ("random", None), "playlist": ("playlist", None),
         "addtoplaylist": ("playlist", "add"), "output": ("speaker", None),
-        "favourite": ("heart", None), "nextalbum": ("album", "next"), "sleep": ("moon", None),
+        "favourite": ("heart", None), "nextalbum": ("album", "next"), "sleep": ("moon", None), "break": ("cup", None),
     }
     for action, (glyph, badge) in actions.items():
         g, b = GLYPHS[glyph], GLYPHS[badge] if badge else None

@@ -153,6 +153,57 @@ class Chooser(_Dialog):
             self.close()
 
 
+def ask_over(win, dialog):
+    """Ask something over a window that waits for an answer itself."""
+    waits = win.grab_current() is not None
+    answer = dialog.ask()
+    if win.winfo_exists():
+        if waits:
+            win.grab_set()
+        win.focus_force()
+    return answer
+
+
+def choose_song(app, win, title="Choose a song"):
+    """A song of the library, or None."""
+    meta = app.meta
+    songs = sorted(app.library, key=lambda p: meta[p]["title"].casefold())
+    answer = ask_over(win, Chooser(app, title, [(p, meta[p]["title"], meta[p]["artist"] or meta[p]["album"]) for p in songs]))
+    return answer[0] if answer else None
+
+
+def list_menu(app, win, use, menu=None):
+    """A menu with every list there is: use(view). menu: add them to that one."""
+    menu = tk.Menu(win, tearoff=0) if menu is None else menu
+
+    def add(parent, view, name=None):
+        parent.add_command(label=name or app._view_name(view), command=lambda: use(view))
+
+    def choose_album():
+        infos = [app._album_info(k) for k in app._all_albums()]
+        infos.sort(key=lambda a: a["title"].casefold())
+        answer = ask_over(win, Chooser(app, "Choose an album", [(a["key"], a["title"], a["artist"]) for a in infos]))
+        if answer:
+            use(answer[0])
+    for view in dict.fromkeys((app.view, app.queue_src)):
+        if app.is_album_view(view) or app.is_artist_view(view):
+            add(menu, view, f"{app._view_name(view)} ({'open' if view == app.view else 'playing'} now)")
+    for name in app.playlists:
+        add(menu, name)
+    if menu.index("end") is not None and menu.type("end") != "separator":
+        menu.add_separator()
+    for label, views in app.lists_to_choose():
+        if views:
+            below = tk.Menu(menu, tearoff=0)
+            for view in views:
+                add(below, view)
+            menu.add_cascade(label=label, menu=below)
+    menu.add_command(label="An album…", command=choose_album)
+    menu.add_separator()
+    add(menu, None)
+    return menu
+
+
 class SoonDialog(_Dialog):
     """Choosing. soon: the one that's running, to change it. Returns a Soon with its songs picked, or None."""
 
@@ -242,29 +293,7 @@ class SoonDialog(_Dialog):
 
     # ------------------------------------------------------------ the menus
     def _list_menu(self, use):
-        """Every list there is: use(view)."""
-        app = self.app
-        menu = tk.Menu(self.win, tearoff=0)
-
-        def add(parent, view, name=None):
-            parent.add_command(label=name or app._view_name(view), command=lambda: use(view))
-        for view in dict.fromkeys((app.view, app.queue_src)):
-            if app.is_album_view(view) or app.is_artist_view(view):
-                add(menu, view, f"{app._view_name(view)} ({'open' if view == app.view else 'playing'} now)")
-        for name in app.playlists:
-            add(menu, name)
-        if menu.index("end") is not None:
-            menu.add_separator()
-        for label, views in app.lists_to_choose():
-            if views:
-                below = tk.Menu(menu, tearoff=0)
-                for view in views:
-                    add(below, view)
-                menu.add_cascade(label=label, menu=below)
-        menu.add_command(label="An album…", command=lambda: self._choose_album(use))
-        menu.add_separator()
-        add(menu, None)
-        return menu
+        return list_menu(self.app, self.win, use)
 
     def _source_menu(self):
         return self._list_menu(lambda view: self._set(source=view))
@@ -278,27 +307,13 @@ class SoonDialog(_Dialog):
         menu.add_command(label="Choose a song…", command=self._choose_last)
         return menu
 
-    def _ask(self, dialog):
-        answer = dialog.ask()
-        if self.win.winfo_exists():
-            self.win.grab_set()
-            self.win.focus_force()
-        return answer
-
-    def _choose_album(self, use):
-        infos = [self.app._album_info(k) for k in self.app._all_albums()]
-        infos.sort(key=lambda a: a["title"].casefold())
-        answer = self._ask(Chooser(self.app, "Choose an album", [(a["key"], a["title"], a["artist"]) for a in infos]))
-        if answer:
-            use(answer[0])
-
     def _choose_last(self):
         meta = self.app.meta
         item = lambda p: (p, meta[p]["title"], meta[p]["artist"] or meta[p]["album"])
         by_title = lambda p: meta[p]["title"].casefold()
         here = self.app._view_paths(self.choice["source"])
-        answer = self._ask(Chooser(self.app, "Choose your last song", [item(p) for p in sorted(here, key=by_title)],
-                                   [item(p) for p in sorted(self.app.library, key=by_title)]))
+        answer = ask_over(self.win, Chooser(self.app, "Choose your last song", [item(p) for p in sorted(here, key=by_title)],
+                                            [item(p) for p in sorted(self.app.library, key=by_title)]))
         if answer:
             self._set(last=answer[0])
 
@@ -400,73 +415,62 @@ class SoonDialog(_Dialog):
         self.close()
 
 
-class SoonPanel:
-    """Over the player while it runs, like the equalizer."""
+class Over:
+    """A small panel over the player, at the moon."""
 
     def __init__(self, app):
         self.app, self.frame = app, None
         app.root.bind("<Configure>", lambda e: e.widget is app.root and self.is_open and self._place(), add="+")
         app.root.bind_all("<ButtonPress-1>", self._click_anywhere, add="+")
-        app.root.bind_all("<Escape>", lambda e: self._here(e) and self.close(), add="+")
+        app.root.bind_all("<Escape>", lambda e: self._here(e) and not self.stays() and self.close(), add="+")
 
     @property
     def is_open(self):
         return self.frame is not None
+
+    def can_show(self):
+        """Is there something to show? Otherwise it closes."""
+        return True
+
+    def stays(self):
+        """Does it stay when the user clicks somewhere else?"""
+        return False
+
+    def build(self, page):
+        """Put what's in it in this frame."""
+
+    def update(self):
+        """What changes meanwhile."""
 
     def toggle(self):
         self.close() if self.is_open else self.show()
 
     def show(self):
         app = self.app
-        if self.is_open or app.soon is None:
+        if self.is_open or not self.can_show():
             return
         c = app._palette
         self.frame = tk.Frame(app.root, bg=c["BG"], highlightthickness=1, highlightbackground=c["TRACK_BG"], takefocus=1)
         page = ttk.Frame(self.frame, padding=(18, 14, 18, 16))
         page.pack()
-        head = ttk.Frame(page)
-        head.pack(fill="x")
-        ttk.Label(head, text="Starting soon", font=("Segoe UI Semibold", 13)).pack(side="left")
-        self.clock = ttk.Label(head, font=("Segoe UI Semibold", 15), foreground=c["ACCENT"])
-        self.clock.pack(side="right")
-        self.starts = ttk.Label(page, style="Muted.TLabel", font=fonts.SMALL)
-        self.starts.pack(anchor="w", pady=(0, 6))
-        self.times = Times(page, app, 360, 7, fits=True)
-        self.times.frame.pack()
-        row = ttk.Frame(page)
-        row.pack(fill="x", pady=(12, 0))
-        ttk.Button(row, text="5 min later", takefocus=0, command=lambda: app.soon_later(5)).pack(side="left")
-        ttk.Button(row, text="Change…", takefocus=0, command=self._change).pack(side="left", padx=8)
-        ttk.Button(row, text="Stop this", takefocus=0, command=app.stop_soon).pack(side="right")
+        self.build(page)
         self.refresh()
         self._place()
-        self.frame.focus_set()
+        if not self.stays():
+            self.frame.focus_set()
 
-    def _change(self):
-        self.close()
-        self.app.open_soon()
+    def head(self, page, title):
+        """The title, with a clock next to it."""
+        head = ttk.Frame(page)
+        head.pack(fill="x")
+        ttk.Label(head, text=title, font=("Segoe UI Semibold", 13)).pack(side="left")
+        self.clock = ttk.Label(head, font=("Segoe UI Semibold", 15), foreground=self.app._palette["ACCENT"])
+        self.clock.pack(side="right", padx=(24, 0))
 
     def refresh(self):
-        """Once a second, from the player."""
-        app, soon = self.app, self.app.soon
-        if not self.is_open:
-            return
-        if soon is None:
-            self.close()
-            return
-        self.clock.configure(text=clock(soon.left))
-        free, _current = app.soon_free()
-        playing = len(soon.played) - 1 if soon.played and app.player.current == soon.played[-1][1] else None
-        text = f"Your stream starts at {wall(soon.end, False)}"
-        if not app.player.is_playing and not soon.done:
-            text += " · the music is paused"
-        self.starts.configure(text=text)
-        # (while it's paused the times would change every second: they're right again once it plays)
-        rows = soon.over_at(free if app.player.is_playing else round(free, -1))[1]
-        self.times.show(soon.played + rows, soon.end, soon.last and soon.last[0],
-                        playing if playing is not None else len(soon.played))
-        if self.frame.winfo_ismapped() and self.times.winfo_reqheight() != self.times.winfo_height():
-            self._place()
+        """Once a second or more, from the player."""
+        if self.is_open:
+            self.update() if self.can_show() else self.close()
 
     def _place(self):
         app, root = self.app, self.app.root
@@ -491,7 +495,7 @@ class SoonPanel:
             return False
 
     def _click_anywhere(self, event):
-        if self._here(event) and not str(event.widget).startswith(str(self.frame)) \
+        if self._here(event) and not self.stays() and not str(event.widget).startswith(str(self.frame)) \
                 and event.widget not in (self.app.sleep_btn, self.app.sleep_label):
             self.close()
 
@@ -499,3 +503,43 @@ class SoonPanel:
         if self.is_open:
             frame, self.frame = self.frame, None
             frame.destroy()
+
+
+class SoonPanel(Over):
+    """While it runs, like the equalizer."""
+
+    def can_show(self):
+        return self.app.soon is not None
+
+    def build(self, page):
+        app = self.app
+        self.head(page, "Starting soon")
+        self.starts = ttk.Label(page, style="Muted.TLabel", font=fonts.SMALL)
+        self.starts.pack(anchor="w", pady=(0, 6))
+        self.times = Times(page, app, 360, 7, fits=True)
+        self.times.frame.pack()
+        row = ttk.Frame(page)
+        row.pack(fill="x", pady=(12, 0))
+        ttk.Button(row, text="5 min later", takefocus=0, command=lambda: app.soon_later(5)).pack(side="left")
+        ttk.Button(row, text="Change…", takefocus=0, command=self._change).pack(side="left", padx=8)
+        ttk.Button(row, text="Stop this", takefocus=0, command=app.stop_soon).pack(side="right")
+
+    def _change(self):
+        self.close()
+        self.app.open_soon()
+
+    def update(self):
+        app, soon = self.app, self.app.soon
+        self.clock.configure(text=clock(soon.left))
+        free, _current = app.soon_free()
+        playing = len(soon.played) - 1 if soon.played and app.player.current == soon.played[-1][1] else None
+        text = f"Your stream starts at {wall(soon.end, False)}"
+        if not app.player.is_playing and not soon.done:
+            text += " · the music is paused"
+        self.starts.configure(text=text)
+        # (while it's paused the times would change every second: they're right again once it plays)
+        rows = soon.over_at(free if app.player.is_playing else round(free, -1))[1]
+        self.times.show(soon.played + rows, soon.end, soon.last and soon.last[0],
+                        playing if playing is not None else len(soon.played))
+        if self.frame.winfo_ismapped() and self.times.winfo_reqheight() != self.times.winfo_height():
+            self._place()

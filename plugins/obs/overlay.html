@@ -25,15 +25,24 @@ body.changing #cover, body.changing #words { opacity: 0; }
 .line span { display: inline-block; }
 .line.long span { animation: glide var(--time) ease-in-out 2s infinite alternate; }
 @keyframes glide { 0%, 12% { transform: none; } 88%, 100% { transform: translateX(var(--far)); } }
+#top { display: flex; align-items: center; gap: 1.2rem; }
+#top #title { flex: 1; min-width: 0; }
 #title { font-size: 2.7rem; font-weight: 700; line-height: 1.3; }
 #artist { font-size: 1.9rem; line-height: 1.35; color: var(--soft); }
 #requester { font-size: 1.4rem; line-height: 1.3; color: var(--soft); }
 #requester b { font-weight: 600; color: var(--accent); }
 #avatar { width: 2.2rem; height: 2.2rem; margin-right: .6rem; border-radius: 50%; object-fit: cover;
           vertical-align: middle; }
+#likes { flex: none; font-size: 1.8rem; font-weight: 600; line-height: 1.3; }
+#likes::before, #liker span::before { content: "♥ "; color: var(--accent); }
+#liker { font-size: 1.4rem; line-height: 1.3; }
+#liker b { font-weight: 600; color: var(--accent); }
+.heart { position: absolute; color: var(--accent); pointer-events: none; animation: rise 2.2s ease-out forwards; }
+@keyframes rise { 0% { opacity: 0; transform: none; } 15% { opacity: 1; }
+                  100% { opacity: 0; transform: translate(var(--drift), -7rem); } }
 #bar { height: .5rem; margin-top: 1.1rem; border-radius: 1rem; background: rgb(128 128 128 / .38); overflow: hidden; }
 #done { height: 100%; width: 0; border-radius: inherit; background: var(--accent); }
-#requester:not([hidden]) + #bar { margin-top: .8rem; }
+#requester:not([hidden]) ~ #bar, #liker:not([hidden]) ~ #bar { margin-top: .8rem; }
 [hidden] { display: none !important; }
 
 /* the wide bar */
@@ -51,10 +60,12 @@ body.words #cover { display: none; }
 body.words #words { width: 60rem; text-shadow: 0 .1rem .3rem #000, 0 0 .8rem #000c;
                     display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 1.2rem; }
 body.words.right #words { justify-content: flex-end; }
-body.words #title, body.words #bar { flex: 0 0 100%; }
+body.words #top, body.words #bar { flex: 0 0 100%; }
+body.words #top #title { flex: 0 1 auto; }
+body.words.right #top { justify-content: flex-end; }
 body.words #artist { max-width: 28rem; }        /* who requested it goes next to the artist */
 body.words #artist:has(+ [hidden]) { max-width: 100%; }
-body.words #requester { max-width: 30rem; }
+body.words #requester, body.words #liker { max-width: 30rem; }
 
 /* end of parts */
 
@@ -68,15 +79,17 @@ html.preview { background: linear-gradient(120deg, #35506b, #6b4a63 55%, #97724f
 <div id="panel">
   <img id="cover" alt="" hidden>
   <div id="words">
-    <div id="title" class="line"><span></span></div>
+    <div id="top"><div id="title" class="line"><span></span></div><div id="likes" hidden></div></div>
     <div id="artist" class="line"><span></span></div>
     <div id="requester" class="line" hidden><span><img id="avatar" alt="" hidden>Requested by <b></b></span></div>
+    <div id="liker" class="line" hidden><span><b></b> likes this song</span></div>
     <div id="bar"><div id="done"></div></div>
   </div>
 </div>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
+const LIKER = 5;                     // seconds that it says who liked it
 const SIZES = { bar: [640, 140], card: [300, 410], words: [640, 100] };
 const SOMEBODY = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">' +
   '<path fill="#8b93a7" d="M0 0h20v20H0z"/><g fill="#fff"><circle cx="10" cy="7.5" r="3.6"/><circle cx="10" cy="20" r="7"/></g></svg>');
@@ -122,12 +135,45 @@ function dress(s) {
   const real = s.look.requester && s.requester || "", example = preview && s.look.example && !real;
   const who = example ? "Viewer" : real, name = $("requester").querySelector("b");
   const face = !who || !s.look.picture ? "" : example ? SOMEBODY : s.picture ? "/requester?" + s.picture : "";
-  if (name.textContent !== who || $("requester").hidden !== !who || ($("avatar").getAttribute("src") || "") !== face) {
+  if (name.textContent !== who || $("requester").hidden !== !who && $("liker").hidden || ($("avatar").getAttribute("src") || "") !== face) {
     name.textContent = who;
     $("requester").hidden = !who;
     $("avatar").hidden = !face;
     if (face) $("avatar").src = face; else $("avatar").removeAttribute("src");
     glide();
+  }
+  likes(s);
+}
+
+// A viewer used !like: hearts float up, and for a few seconds it says who it was.
+let likesOf = null, liked = 0;
+function likes(s) {
+  const n = s.likes || 0, box = $("likes"), song = s.id;
+  box.hidden = !n;
+  if (box.textContent !== String(n)) { box.textContent = n; glide(); }
+  const fresh = s.liked_ago != null && s.liked_ago < LIKER;
+  if (n && likesOf === song && n > liked && fresh) hearts();
+  likesOf = song; liked = n;
+  const who = fresh && s.liker || "", name = $("liker").querySelector("b");
+  if (who) $("requester").hidden = true;       // (it comes back after that)
+  if ($("liker").hidden !== !who || name.textContent !== who) {
+    name.textContent = who;
+    $("liker").hidden = !who;
+    if (!who) $("requester").hidden = !$("requester").querySelector("b").textContent;
+    glide();
+  }
+}
+
+function hearts() {
+  const box = $("likes").getBoundingClientRect(), size = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  for (let i = 0; i < 5; i++) {
+    const heart = document.createElement("div");
+    heart.className = "heart";
+    heart.textContent = "♥";
+    heart.style.cssText = `left: ${box.left + (Math.random() * 3 - 1) * size}px; top: ${box.top}px; opacity: 0; `
+      + `font-size: ${1.4 + Math.random() * 1.4}rem; --drift: ${Math.random() * 4 - 2}rem; animation-delay: ${i * .16}s`;
+    document.body.append(heart);
+    setTimeout(() => heart.remove(), 3200);
   }
 }
 
@@ -165,7 +211,7 @@ function wanted(s) {
   if (!s || !s.song) return false;
   if (preview) return true;
   if (!s.playing && !s.look.paused) return false;
-  return !s.look.seconds || s.age < s.look.seconds;
+  return !s.look.seconds || s.age < s.look.seconds || s.liked_ago != null && s.liked_ago < LIKER + 2;
 }
 
 async function refresh() {

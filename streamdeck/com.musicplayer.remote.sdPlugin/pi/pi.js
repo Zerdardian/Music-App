@@ -17,6 +17,7 @@ const HELP = {
   addtoplaylist: "Adds the song that's playing to the playlist. A check mark means it's already in it.",
   nextalbum: "Skips to the next album: in a list, the next song from another album; playing an album, the album after it (with shuffle on, a random album).",
   sleep: "Press to start the sleep timer, press again to turn it off. The music fades out and pauses; Play carries on from there.",
+  break: "For streams: press to start a break, press again when you're back. The text and the music are the ones you chose last in the app (the moon › Break…).",
   playlistdial: "Turn to scroll through your playlists, Favourites and smart lists. Press or tap: play it. Hold the screen: a random song from it.",
   favourite: "Adds the song that's playing to your Favourites, or takes it out again. A green heart means it's a favourite.",
   output: "Moves the music to this speaker or headset. Green means it's playing there.",
@@ -56,6 +57,11 @@ const FIELDS = {
     { key: "timer", label: "Pause after", def: "30",
       options: [["15", "15 minutes"], ["30", "30 minutes"], ["45", "45 minutes"], ["60", "1 hour"],
                 ["90", "1 hour 30 minutes"], ["song", "The end of the song"], ["album", "The end of the album"]] },
+  ],
+  break: [
+    { key: "minutes", label: "How long", def: "last",
+      options: [["last", "As chosen in the app"], ["3", "3 minutes"], ["5", "5 minutes"], ["10", "10 minutes"],
+                ["15", "15 minutes"], ["20", "20 minutes"], ["30", "30 minutes"]] },
   ],
   playlistdial: [
     { key: "show", label: "Scroll through", def: "all",

@@ -9,6 +9,15 @@ wasn't kept.
 
 ## Music Player
 
+### 1.19.16 (2026-12-19)
+- Break: the moon › “Break…”, for when you're away from your stream for a moment. Choose how long, the text your
+  viewers see in OBS, and whether the music goes on or a list plays meanwhile. Click the moon for more minutes or
+  “I'm back”: then your own music goes on where it was. After its time it stays at 0:00 until you're back. - 1.19.16
+- Plugins can let the music follow what happens somewhere else: play a list and go back to the same spot after it,
+  make it softer, or stop it after one last song that fades out. The player shows “Last song” with the time that's
+  left, and Next, Stop or another song calls it off. The OBS overlay uses this for your scenes. - 1.19.16
+- Plugins can show a few words about the song that's playing, such as “♥ 3 likes from chat”. - 1.19.16
+
 ### 1.19.15 (2026-12-19)
 - Library check-up: right-click All music, or Settings › Library. It looks for songs that can't be played, songs
   without an artist, album, track number or year, albums without a cover, songs you have twice, and albums whose
@@ -303,6 +312,23 @@ wasn't kept.
 - Choose what to show, and what's in the list of people after "Listening to".
 
 ### OBS overlay
+**1.3.0** (2026-12-19)
+- Scenes: the music follows your scenes in OBS. For each scene choose a list, a pause, one last song or fading out,
+  and how loud the music is. When you leave a scene with its own list, your music goes on where it was.
+- The end of your stream: the last song is the one that's playing or always the same one, and it fades out. If you
+  tick it, the player also ends your stream in OBS after that; it counts down first, with a button to stop it. Going
+  to another scene calls it off, and it never happens when you stop the music yourself.
+- For this it connects to OBS on this PC with the password from OBS (Tools › WebSocket Server Settings), which is
+  kept encrypted. Off until you turn it on: Settings › Plugins › OBS overlay › Scenes.
+- Big screen: a source for a whole screen, with a large cover on a blurred background, and the countdown in it. It
+  has its own link and its own CSS.
+- The countdown also shows a break of the player, with its own text.
+- Likes from chat: hearts float up when a viewer uses `!like`, with who it was, and the number stays next to the
+  song. Nothing shows until someone likes the song. Needs the Twitch plugin 1.5.0.
+- Styles: Glass, Minimal, Retro game, Neon and Record, for the song, the countdown and the big screen together. Save
+  your own CSS as a style, and share it as a file. Your own CSS still comes on top.
+- Needs Music Player 1.19.16.
+
 **1.2.0** (2026-12-19)
 - A countdown until your stream starts, for the player's “Starting soon…”: the time, a text above it, and “Starting now!”
   at the end. It's empty when nothing is counting. It's a source of its own, with its own link. Off until you turn it on:
@@ -325,6 +351,10 @@ wasn't kept.
 - The song that's playing as a wide bar, a card or only text, with colours from the cover. - 0.1.0
 
 ### Twitch
+**1.5.0** (2026-12-19)
+- The likes of the song that's playing show in the player, and in OBS with the OBS overlay 1.3.0. The name of a
+  viewer you blocked is never shown. Needs Music Player 1.19.16 for that.
+
 **1.4.1** (2026-12-19)
 - `!when` counts the time until your stream starts, while the player's “Starting soon…” is on: requests wait for that.
 
@@ -493,6 +523,10 @@ wasn't kept.
 - A small plugin to start from.
 
 ## Stream Deck plugin
+
+### 1.5 (2026-12-19)
+- A key for a break: press it to start one, and again when you're back. It shows the time that's left. Choose how
+  long in the key's settings, or leave it as in the player. Needs Music Player 1.19.16. - 1.5
 
 ### 1.4 (2026-12-15)
 - Keys set to one of your own smart playlists show its name with a ✦, and the dial shows the ✦ too.

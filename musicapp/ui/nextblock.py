@@ -254,7 +254,8 @@ class NextBlock:
         canvas, colors = self.canvas, self._colors
         if how == "wait":
             return
-        nothing = "This song repeats" if how == "one" else "No songs after this one"
+        nothing = "This song repeats" if how == "one" else "The music stops after this song" if how == "last" else \
+            "No songs after this one"
         if self.row_of_covers:
             if at is not None:
                 canvas.create_rectangle(at - self.offset, 0, at - self.offset + 1, canvas.winfo_height(),
@@ -274,6 +275,8 @@ class NextBlock:
         first, source = "Then" if songs else "Next", self.app.source_name()
         if how == "soon":               # (what waits in Up next plays after it)
             text = "Now first, until your stream starts" if songs else "Until your stream starts"
+        elif how == "last":             # (what waits in Up next stays there)
+            text = "Not now: the music stops after this song"
         elif how == "shuffle":
             text = f"{first}, shuffled from {source}"
         elif coming:

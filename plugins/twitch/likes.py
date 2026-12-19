@@ -3,6 +3,7 @@ file on this computer; separate from the user's own Favourites, which chat can't
 
 import json
 import os
+import time
 
 
 def count(n):
@@ -26,17 +27,34 @@ class Likes:
                 os.replace(self._path, self._path + ".broken")
             except OSError:
                 pass
+        self.last = {"user": "", "at": 0.0}     # the newest like of the song that plays
         try:
             self.api.on("songs_moved", self._moved)        # (player 1.19.12 or newer)
         except ValueError:
             pass
+        self.api.on("song_started", lambda song: self._share(song["path"], new_song=True))
+        self._share()
 
-    def like(self, path, viewer_id, name):
-        """True if it's new (False: they liked it before)."""
+    def _share(self, path=None, new_song=False):
+        """Tell the player and other plugins, such as the OBS overlay, how many likes the song that plays has."""
+        if path is None:
+            song = self.api.current_song()
+            path = song and song["path"]
+        if new_song:
+            self.last = {"user": "", "at": 0.0}
+        n = self.count(path)
+        self.api.share("likes", {"path": path, "count": n, **self.last})
+        if hasattr(self.api, "song_note"):                  # (player 1.19.16 or newer)
+            self.api.song_note(path, f"♥ {count(n)} from chat" if n else "", f"♥ {n:,}")
+
+    def like(self, path, viewer_id, name, hidden=False):
+        """True if it's new (False: they liked it before). hidden: don't show who it was."""
         viewers = self.songs.setdefault(path, {})
         if viewer_id in viewers:
             return False
         viewers[viewer_id] = name
+        self.last = {"user": "" if hidden else name, "at": time.time()}
+        self._share(path)
         self._save()
         return True
 
@@ -57,6 +75,7 @@ class Likes:
                 changed = True
         if changed:
             self._save()
+        self._share()
 
     def _save(self):
         try:

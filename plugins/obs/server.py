@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+PAGES = {"": "overlay.html", "countdown": "countdown.html", "big": "big.html"}       # address -> file
 LOCAL = {"127.0.0.1", "localhost"}
 
 
@@ -21,12 +22,12 @@ class _Server(ThreadingHTTPServer):
 
 class Server:
     def __init__(self):
-        self.state = {}              # what /state answers; replaced as a whole by the app's thread
+        # For each page, what it asks for twice a second, and its CSS (the chosen style and the user's own).
+        # They're replaced as a whole by the app's thread.
+        self.states = {page: {} for page in PAGES}
+        self.styles = {page: "" for page in PAGES}
         self.cover = (0, None)       # (song number, PNG bytes or None)
         self.picture = None          # of who requested the song: PNG bytes or None
-        self.style = ""              # the user's own CSS
-        self.countdown = {}          # the same as state and style, for the countdown
-        self.countdown_style = ""
         self._server = None
 
     @property
@@ -54,26 +55,22 @@ class Server:
                 if (self.headers.get("Host") or "").rsplit(":", 1)[0] not in LOCAL:
                     return self.answer(403)
                 path = urlparse(self.path).path
-                if path == "/":
-                    with open(os.path.join(HERE, "overlay.html"), "rb") as f:
-                        return self.answer(200, f.read(), "text/html; charset=utf-8")
-                if path == "/state":
-                    return self.answer(200, json.dumps(owner.state).encode(), "application/json")
                 if path == "/cover":
                     png = owner.cover[1]
                     return self.answer(200, png, "image/png") if png else self.answer(404)
                 if path == "/requester":
                     png = owner.picture
                     return self.answer(200, png, "image/png") if png else self.answer(404)
-                if path == "/countdown":
-                    with open(os.path.join(HERE, "countdown.html"), "rb") as f:
+                page, _, what = path.strip("/").rpartition("/")
+                if what in PAGES:           # ("/countdown" is a page, "/countdown/state" belongs to it)
+                    page, what = what, ""
+                if page in PAGES and not what:
+                    with open(os.path.join(HERE, PAGES[page]), "rb") as f:
                         return self.answer(200, f.read(), "text/html; charset=utf-8")
-                if path == "/countdown/state":
-                    return self.answer(200, json.dumps(owner.countdown).encode(), "application/json")
-                if path == "/countdown/style":
-                    return self.answer(200, owner.countdown_style.encode(), "text/css; charset=utf-8")
-                if path == "/style":
-                    return self.answer(200, owner.style.encode(), "text/css; charset=utf-8")
+                if page in PAGES and what == "state":
+                    return self.answer(200, json.dumps(owner.states[page]).encode(), "application/json")
+                if page in PAGES and what == "style":
+                    return self.answer(200, owner.styles[page].encode(), "text/css; charset=utf-8")
                 return self.answer(404)
 
         try:

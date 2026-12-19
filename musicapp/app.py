@@ -65,6 +65,7 @@ from .core import playlistfile
 from .core import smartlists
 from .core.soon import DRIFT, Soon, clock
 from .ui.soon import SoonDialog, SoonPanel
+from .ui.stream import Breaks, Ending
 from .ui.smarteditor import SmartBar, SmartEditor
 from .core.storage import Storage
 from .ui.layout import (EQUALIZER, NEXT, PAUSE, PLAY, PREVIOUS, REPEAT, REPEAT_ONE, SHUFFLE, SLEEP, SPEAKER, STOP,
@@ -608,6 +609,8 @@ class MusicApp:
         self._told_about_tray = False
         # Sleep timer: None, or {"mode": "time", "end": monotonic time} / {"mode": "song"} / {"mode": "album"}
         self.sleep = None
+        self.song_notes = {}        # plugin -> (path, text, shorter text), see show_notes()
+        self._sub_text = None
         self.soon = None            # music until the stream starts, while that's on (see core/soon.py)
         self.soon_choice = {"source": LIBRARY, "last": None, "then": None}      # then: None to stop, or (view,)
         self._soon_fixed = 0.0      # when its songs were last picked again
@@ -1137,8 +1140,12 @@ class MusicApp:
         self.sub_label = ShortLabel(text, text="Add music in Settings (⚙) to get started", style="Muted.TLabel",
                                     font=fonts.SMALL)
         self.sub_label.pack(anchor="w")
-        self.from_label = ttk.Label(text, text="", style="Muted.TLabel", font=fonts.SMALL)
-        self.from_label.pack(anchor="w")
+        self.from_row = ttk.Frame(text)
+        self.from_row.pack(anchor="w")
+        self.from_label = ttk.Label(self.from_row, text="", style="Muted.TLabel", font=fonts.SMALL)
+        self.from_label.pack(side="left")
+        self.note_label = ttk.Label(self.from_row, text="", style="Accent.TLabel", font=fonts.SMALL)
+        self.notes_short = False        # (a small player: they're in front of the artist)
 
         # Seek bar + times
         seek = ttk.Frame(parent, padding=(16, 8, 16, 0))
@@ -1179,6 +1186,7 @@ class MusicApp:
         tell()
 
         self.soon_panel = SoonPanel(self)
+        self.breaks, self.ending = Breaks(self), Ending(self)      # (see ui/stream.py)
         self.eq_panel = EqualizerPanel(self)
         self.eq_btn = IconButton(bottom, EQUALIZER, self.eq_panel.toggle)
         self.show_equalizer()
@@ -2200,6 +2208,8 @@ class MusicApp:
             return [], "wait"
         if self._soon_plays():
             return [p for p in self.soon.plan if p in self.meta][:count], "soon"
+        if self.ending.on:
+            return [], "last"
         if self.repeat.get() == "one" and self.player.current:
             return [], "one"
         songs = self._queue()
@@ -3306,6 +3316,9 @@ class MusicApp:
             soon.songs = {get(p): seconds for p, seconds in soon.songs.items()}
             soon.plan, soon.played = [get(p) for p in soon.plan], [(start, get(p)) for start, p in soon.played]
             soon.last = soon.last and (get(soon.last[0]), soon.last[1])
+        for place in (self.breaks.before, self.ending.on):
+            if place:
+                place["path"] = get(place["path"])
         self._played_last = get(self._played_last) if self._played_last else self._played_last
         if self._listen:
             self._listen[0] = get(self._listen[0])
@@ -4240,6 +4253,7 @@ class MusicApp:
         self._update_play_button()
 
     def stop(self):
+        self.ending.stopped()
         self.player.stop()
         self.player.current = None
         self._update_now_playing()
@@ -4369,6 +4383,8 @@ class MusicApp:
             return None
         if self._soon_plays():
             return next((p for p in self.soon.plan if p in self.meta and p not in self._broken), None)
+        if self.ending.on:
+            return None
         if self.repeat.get() == "one" and current:
             return current
         for path in self.up_next:
@@ -4389,6 +4405,7 @@ class MusicApp:
     def _new_song_started(self, path):
         """A song was just loaded: reset the per-song state, and get the volume
         levelling of this song and the next one ready."""
+        self.ending.new_song(path)
         self._log_listen()
         leaving, self._leaving = self._leaving, None
         if leaving is not None and leaving[0] != path and self.plugins.enabled:
@@ -4713,7 +4730,7 @@ class MusicApp:
         fade = self.crossfade.get()
         player = self.player
         path = player.current
-        if not fade or path is None or not player.is_playing or path not in self.meta:
+        if not fade or path is None or not player.is_playing or path not in self.meta or self.ending.on:
             return
         length = player.length
         if not length or length < 3 * fade or length > MAX_TAIL_SECONDS:
@@ -4794,6 +4811,9 @@ class MusicApp:
             if mode != "off":
                 self._flash("Not while your “starting soon” music plays")
             return
+        if mode != "off" and (self.breaks.on or self.ending.on):
+            self._flash("Not during a break" if self.breaks.on else "The music stops after this song already")
+            return
         self.player.fade = 1.0
         if mode == "time" and minutes:
             self.sleep = {"mode": "time", "end": time.monotonic() + minutes * 60}
@@ -4828,18 +4848,27 @@ class MusicApp:
         return f"{-int(-left // 60)} min"     # rounded up: 14:20 left shows "15 min"
 
     def _update_sleep_button(self):
-        what, now = "Sleep: " if self.soon is None else "Stream starts in ", self._sleep_text()
+        if self.ending.count is not None or self.ending.on:
+            left = self.ending.left
+            what, now = "Last song", "" if left is None else f" {clock(left)}"
+            if self.ending.count is not None:
+                what, now = self.ending.count["title"] + " ", clock(self.ending.count["end"] - time.time() + .9)
+        elif self.breaks.on:
+            what, now = "Break ", clock(self.breaks.left + .9)
+        else:
+            what, now = "Sleep: " if self.soon is None else "Stream starts in ", self._sleep_text()
         if self.sleep_btn.text != what + now:
             self.sleep_btn.tell(what + now, what + now != "Sleep: off")
             before = self.sleep_label.cget("text")
-            self.sleep_label.configure(text=what + now if self.soon is not None else now if self.sleep else "")
+            self.sleep_label.configure(text=what + now if what != "Sleep: " else now if self.sleep else "")
             if bool(before) != bool(self.sleep_label.cget("text")):
                 self.arranger.place_sleep_label()
 
     def _sleep_menu(self):
-        if self.soon is not None:
-            self.soon_panel.toggle()
-            return
+        for panel in (self.ending.panel, self.breaks.panel, self.soon_panel):
+            if panel.can_show():
+                panel.toggle()
+                return
         menu = tk.Menu(self.root, tearoff=0)
         mode = self.sleep["mode"] if self.sleep else "off"
         menu.add_command(label=("✓  " if mode == "off" else "     ") + "Off",
@@ -4857,6 +4886,7 @@ class MusicApp:
                          state=loaded, command=lambda: self.set_sleep("album"))
         menu.add_separator()
         menu.add_command(label="     Starting soon…", command=self.open_soon, state="disabled" if self.scanning else "normal")
+        menu.add_command(label="     Break…", command=self.breaks.open)
         btn = self.sleep_btn
         menu.tk_popup(btn.winfo_rootx(), btn.winfo_rooty() + btn.winfo_height())
 
@@ -5131,11 +5161,13 @@ class MusicApp:
         self._crossfade_step()
         self._sleep_step()
         self._soon_step()
+        self.breaks.step()
+        self.ending.step()
         self._preview_step()
         if self._broken and self.player.is_playing and self.player.position > 1:
             self._broken.clear()        # the music goes on
         if self.player.finished():
-            if self._sleep_at_song_end():
+            if self.ending.finished() or self._sleep_at_song_end():
                 pass
             elif self._soon_plays():
                 self.next(auto=True)
@@ -5278,7 +5310,9 @@ class MusicApp:
         old = self._palette
         if new != old:
             self.eq_panel.close()
-            self.soon_panel.close()
+            opened = [p for p in (self.soon_panel, self.breaks.panel, self.ending.panel) if p.is_open]
+            for panel in opened:
+                panel.close()
             self._palette = new
             _set_palette(new)
             mapping = {old[r].lower(): new[r] for r in ROLES if old[r].lower() != new[r].lower()}
@@ -5312,6 +5346,8 @@ class MusicApp:
                 self._refresh_stats()
             if self.settings_window is not None:
                 self.settings_window.theme_changed()
+            for panel in opened:
+                panel.show()
         dark = THEMES[theme]["dark"]
         if dark != getattr(self, "_title_bar_dark", None):
             self._title_bar_dark = dark
@@ -5710,7 +5746,22 @@ class MusicApp:
             self.sub_label.configure(text="  ·  ".join(parts) or "Unknown artist")
             source = "Up next" if self._playing_queued else self.source_name()
             self.from_label.configure(text=f"Playing from {source}")
+        self._sub_text = self.sub_label.cget("text")
+        self.show_notes()
         self._refresh_highlight()
+
+    def show_notes(self):
+        """What plugins say about the song that plays, such as how many viewers like it."""
+        notes = [note for path, *note in self.song_notes.values() if path == self.player.current]
+        text = "  ·  ".join(long for long, _short in notes)
+        self.note_label.configure(text=f"·  {text}")
+        if text and not self.notes_short:
+            self.note_label.pack(side="left", padx=(6, 0))
+        else:
+            self.note_label.pack_forget()
+        if self._sub_text is not None:
+            self.sub_label.configure(text="  ·  ".join(
+                [*(short for _long, short in notes if self.notes_short), self._sub_text]))
 
     def source_name(self):
         """The list the music is playing from, as in “Playing from …”."""
@@ -5772,6 +5823,7 @@ class MusicApp:
                           "own": {name: list(bands) for name, bands in self.eq_own.items()}},
             "starting_soon": {"source": view_to_json(self.soon_choice["source"]), "last": self.soon_choice["last"],
                               "then": self.soon_choice["then"] and [view_to_json(self.soon_choice["then"][0])]},
+            "break": self.breaks.saved(view_to_json),
             "volume_levelling": self.levelling.get(),
             "tray": self.tray_var.get(),
             "tray_popup": self.popup_var.get(),
@@ -5827,6 +5879,7 @@ class MusicApp:
         soft = data.get("soft_start_stop", 0.3)
         self.player.soft = soft if soft in SOFT_CHOICES else 0.3
         self.levelling.set(bool(data.get("volume_levelling", True)))
+        self.breaks.load(data.get("break"), view_from_json)
         soon = data.get("starting_soon")
         if isinstance(soon, dict):
             last, then = soon.get("last"), soon.get("then")
@@ -6030,6 +6083,8 @@ class MusicApp:
             "sleep": self.sleep["mode"] if self.sleep else "off",
             "sleep_left": round(self.sleep_left() or 0),
             "starting_soon": round(self.soon.left) if self.soon is not None else None,
+            "break": round(self.breaks.left) if self.breaks.on else None,
+            "break_minutes": self.breaks.choice["minutes"],
         }
 
     def cover_png(self, size):
@@ -6103,6 +6158,14 @@ class MusicApp:
                 self.set_sleep("off")
             else:
                 return {"ok": False, "error": "mode: time, song, album or off"}
+        elif command == "break":
+            # on: start or end it; without that it changes. minutes: instead of what was chosen last.
+            want, minutes = on("on"), number("minutes")
+            if minutes is not None and not 0 < minutes <= 180:
+                return {"ok": False, "error": "how many minutes?"}
+            if want is None or want != bool(self.breaks.on):
+                if not self.breaks.toggle(minutes):
+                    return {"ok": False, "error": "not while your “starting soon” music plays"}
         elif command == "stop":
             self.stop()
         elif command == "shuffle":

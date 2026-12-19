@@ -93,7 +93,8 @@ async function refresh() {
 function draw() {
   const body = document.body;
   if (now && now.on) {
-    const look = now.look, left = now.left - (performance.now() - got) / 1000, over = now.over || left <= 0;
+    const look = now.look, left = now.left - (performance.now() - got) / 1000,
+          over = !now.away && (now.over || left <= 0);      // (a break stays 0:00 until the user is back)
     // In a style sheet before the user's own, so that one can change them.
     const text = "body {" + Object.entries({ ...now.colors, alpha: look.back / 100 })
       .map(([name, value]) => `--${name}: ${value};`).join(" ") + "}";
@@ -101,6 +102,7 @@ function draw() {
     for (const side of ["left", "center", "right"]) body.classList.toggle(side, look.side === side);
     body.classList.toggle("over", over);
     body.classList.toggle("soon", !over && left <= 60);
+    body.classList.toggle("away", !!now.away);
     body.classList.toggle("bare", !look.back);
     $("label").textContent = look.text;
     $("label").hidden = over || !look.text;

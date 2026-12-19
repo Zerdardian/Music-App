@@ -2,9 +2,12 @@
 
     server.py     gives OBS the page and what's playing
     overlay.html  the page: how it looks, and when it shows
-    countdown.html  the same for the countdown to the start of the stream: a source of its own
-    styling.py    the user's own CSS or SCSS
-    window.py     the window: the link for OBS, the choices, and the styling
+    countdown.html  the same for the countdown to the start of the stream, or a break: a source of its own
+    big.html      the same for the big screen: the song and the countdown on a whole screen
+    styles.py     the styles to choose from
+    styling.py    the user's own CSS or SCSS, on top of that
+    scenes.py     the music follows the scenes in OBS; connection.py talks to OBS
+    window.py     the pages in Settings: the links for OBS, the choices, and the styling; pages.py has Scenes and Styles
 """
 
 import io
@@ -12,7 +15,9 @@ import os
 import pathlib
 import time
 
+from .scenes import Scenes
 from .server import Server
+from .styles import PARTS, Styles, with_own
 from .styling import Styling, installed
 from .window import PAGES, OverlayWindow
 
@@ -35,12 +40,27 @@ DEFAULTS = {"port": 8767,
             "countdown_side": "center",     # left, center or right
             "countdown_back": 90,           # like opacity
             "countdown_bar": True,
-            "countdown_own_style": True}
+            "countdown_own_style": True,
+            # Likes from chat (from the Twitch plugin)
+            "likes": True,
+            "liker": True,          # say who it was
+            # The big screen
+            "big_count": True, "big_album": True, "big_likes": True,
+            "big_back": "cover",    # cover (blurred), color (of the cover), dark or none
+            "big_own_style": True,
+            "style": "standard",    # for all three, see styles.py
+            # The music follows the scenes in OBS, see scenes.py
+            "scenes_on": False,
+            "scenes_port": 4455,
+            "scenes_live": False,   # only while streaming
+            "scenes_back": True,    # go back to the music from before a scene with its own list
+            "scenes": {}}           # name -> what it does
+PAGE_OF = {"song": "", "countdown": "countdown", "big": "big"}      # part of a style -> page of the server
 OVER = 30                           # seconds that the text at the end shows
 LOOK = ("layout", "side", "opacity", "seconds", "paused", "progress", "picture", "example")
 DARK = {"text": "#ffffff", "soft": "#ffffffb8", "accent": "#1db954", "back": "18 20 26"}
 LIGHT = {"text": "#15171c", "soft": "#15171cb8", "accent": "#12823b", "back": "248 248 250"}
-COVER = 512                         # pixels
+COVER = 800                         # pixels
 # OBS gets this small file instead of the page itself: if OBS is opened before the player, it tries a
 # page only now and then (after a while, minutes apart), and this looks every second.
 WAITING = """<!DOCTYPE html>
@@ -78,16 +98,19 @@ class Overlay:
         start = int(time.time())
         self._number = start        # of the song
         self._picture = start       # of the profile picture
-        self._style = start         # of the user's styling
+        self._styles = dict.fromkeys(PARTS, start)      # of the styling of each page
         self._started = 0.0
-        self._count_style = start   # of the styling of the countdown
         self._counted = None        # the last countdown: {"left", "end", "began"}
         self._cover = 0             # 0 = no cover (yet), else it goes up when there's a new one
         self._accent = None         # the cover's colour, if it has a clear one
         self.styling = Styling(api, self._styled)
         self.count_styling = Styling(api, self._styled, "countdown.scss")
+        self.big_styling = Styling(api, self._styled, "big.scss")
+        self.styles = Styles(api)
+        self._styled()
         self._make_link()
         api.on("song_started", self._song_started)
+        self.scenes = Scenes(self)
         self._update()
         self._listen()
         self._tick()
@@ -100,10 +123,15 @@ class Overlay:
     def count_page(self):
         return self.page + "countdown"
 
+    @property
+    def big_page(self):
+        return self.page + "big"
+
     def _make_link(self):
         """The links for OBS: to the files that wait for the player, or else to the pages themselves."""
         self.link = self._link("overlay.html", self.page, "Now playing")
         self.count_link = self._link("countdown.html", self.count_page, "Countdown")
+        self.big_link = self._link("big.html", self.big_page, "Big screen")
 
     def _link(self, file, page, title):
         path = os.path.join(self.api.data_dir, file)
@@ -123,22 +151,27 @@ class Overlay:
             self.server.stop()
             self.server.start(self.settings["port"])
             self._make_link()
-        if "own_style" in settings or "countdown_own_style" in settings:
+        if {"own_style", "countdown_own_style", "big_own_style", "style"} & set(settings):
             self._styled()
         self._update()
 
+    @property
+    def stylings(self):
+        """The user's own CSS for each page."""
+        return {"song": self.styling, "countdown": self.count_styling, "big": self.big_styling}
+
     def _styled(self):
-        for style in (self.styling, self.count_styling):
-            if style.needs_sass and not style.installing and installed():       # (added for the other one)
+        if not hasattr(self, "styles"):         # (still starting)
+            return
+        for style in self.stylings.values():
+            if style.needs_sass and not style.installing and installed():       # (added for another one)
                 style.again()
-        css = self.styling.css if self.settings["own_style"] else ""
-        if css != self.server.style:
-            self.server.style = css
-            self._style += 1
-        css = self.count_styling.css if self.settings["countdown_own_style"] else ""
-        if css != self.server.countdown_style:
-            self.server.countdown_style = css
-            self._count_style += 1
+        for (part, page), setting in zip(PAGE_OF.items(), ("own_style", "countdown_own_style", "big_own_style")):
+            own = self.stylings[part].css if self.settings[setting] else ""
+            css = with_own(self.styles.css(self.settings["style"], part), own)
+            if css != self.server.styles[page]:
+                self.server.styles[page] = css
+                self._styles[part] += 1
         if self.window is not None:
             self.window.refresh_styling()
 
@@ -153,6 +186,7 @@ class Overlay:
 
     # ------------------------------------------------------------ what's playing
     def _tick(self):
+        self.scenes.step()
         self._update()
         self.api.after(200, self._tick)
 
@@ -198,7 +232,7 @@ class Overlay:
         if choice == "cover" and self._accent:
             colors = from_cover(self._accent)
         state = {"song": song is not None, "id": self._number, "cover": self._cover, "colors": colors,
-                 "style": self._style,
+                 "style": self._styles["song"],
                  "look": {key: self.settings[key] for key in LOOK}}
         request = self.api.shared("twitch", "request", False)       # False: that plugin isn't on
         state["look"]["requester"] = self.settings["requester"] and request is not False
@@ -207,31 +241,56 @@ class Overlay:
         if request["picture"] != self.server.picture:
             self.server.picture = request["picture"]
             self._picture += 1
+        likes = self.api.shared("twitch", "likes") or {}
+        if likes.get("path") != path or path is None:
+            likes = {}
+        if self.settings["likes"] and likes:
+            state["likes"] = likes["count"]
+            if likes["at"]:
+                state.update(liked_ago=round(max(0.0, time.time() - likes["at"]), 1),
+                             liker=likes["user"] if self.settings["liker"] else "")
         if song is not None:
             state.update(title=song["title"], artist=song["artist"], length=song["length"],
                          position=round(song["position"], 2), playing=song["playing"],
                          age=round(time.monotonic() - self._started, 1),
                          requester=request["user"],
                          picture=self._picture if request["picture"] else 0)
-        self.server.state = state
-        self._count(colors)
+        self.server.states[""] = state
+        count = self._count(colors)
+        big = {key: state[key] for key in ("song", "id", "cover", "colors", "title", "artist", "length", "position", "playing")
+               if key in state}
+        self.server.states["big"] = {
+            **big, "style": self._styles["big"], "album": song["album"] if song else "",
+            "likes": likes.get("count", 0) if self.settings["big_likes"] else 0,
+            "count": count if self.settings["big_count"] else None,
+            "look": {"album": self.settings["big_album"], "back": self.settings["big_back"]}}
 
     def _count(self, colors):
-        """What the countdown shows. After it, the other text for a while; nothing when it was stopped."""
+        """What the countdown shows: until the stream starts (after it, the other text for a while; nothing when it was
+        stopped), or during a break (0:00 stays until the user is back). Returns it for the big screen, or None."""
         now, soon, last = time.time(), self.api.starting_soon, self._counted
         if soon is not None:
             self._counted = last = soon
         elif last is not None and (last["left"] > 1 or now - last["end"] > OVER):
             self._counted = last = None
-        state = {"on": False, "style": self._count_style, "colors": colors,
+        state = {"on": False, "style": self._styles["countdown"], "colors": colors,
                  "look": {key: self.settings["countdown_" + key] for key in ("text", "end", "side", "back", "bar")}}
         if last is not None:
             left = max(0.0, last["end"] - now)
             state.update(on=self.settings["countdown"], left=round(left, 2), over=left <= 0 and now - last["end"] <= OVER,
                          whole=round(last["end"] - last["began"], 2))
             if left <= 0 and now - last["end"] > OVER:
-                state["on"] = False
-        self.server.countdown = state
+                last, state["on"] = None, False
+        away = self.api.on_break
+        if away is not None and (last is None or state["over"]):
+            last = away
+            state.update(on=self.settings["countdown"], left=round(away["left"], 2), over=False, away=True,
+                         whole=round(away["end"] - away["began"], 2), look={**state["look"], "text": away["text"]})
+        self.server.states["countdown"] = state
+        if last is None:
+            return None
+        return {"left": state["left"], "over": state["over"], "away": state.get("away", False),
+                "text": state["look"]["text"], "end": state["look"]["end"]}
 
     # ------------------------------------------------------------ its pages in Settings
     def open(self):
@@ -242,11 +301,12 @@ class Overlay:
         return self.window
 
     def close(self):
+        self.scenes.close()
         self.server.stop()
         if self.window is not None:
             self.window.closed()
-        self.styling.save()
-        self.count_styling.save()
+        for style in self.stylings.values():
+            style.save()
 
 
 _plugin = None
