@@ -81,7 +81,7 @@ class ScenesPage:
         ttk.Label(bottom, style="Muted.TLabel", wraplength=WIDTH + 40, justify="left",
                   text="In OBS: Tools › WebSocket Server Settings. Tick “Enable WebSocket server”, click “Show Connect "
                        "Info”, and copy the password. The player only reads which scene is on and whether you're "
-                       "streaming, and ends your stream if you ticked that.").pack(anchor="w")
+                       "streaming. It only starts or ends your stream if you chose that.").pack(anchor="w")
         row = ttk.Frame(bottom)
         row.pack(anchor="w", pady=(8, 0))
         self.password = tk.StringVar(win, plugin.scenes.password)
