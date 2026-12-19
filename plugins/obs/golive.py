@@ -34,21 +34,37 @@ class GoLive:
             return "OBS doesn't accept the password: see Scenes in the settings of the OBS overlay.", True
         if value != NO and scenes.state == "waiting":
             return "OBS isn't open yet, or its WebSocket server is off.", True
-        return {NO: "", NOW: f"After {WAIT} seconds, so you can still stop it. Your viewers see the countdown.",
+        scene = self.plugin.settings["switch_soon"] or scenes.now
+        return {NO: "", NOW: f"After {WAIT} seconds, so you can still stop it. Your viewers see " +
+                (f"your scene “{scene}”." if scene else "the countdown."),
                 END: f"The last {BEFORE} seconds have a button to stop it."}[value], True
 
-    def chosen(self, value, new):
-        """The window was closed with Start the music, or (not new) with Save."""
+    def chosen(self, value, how):
+        """The window was closed with Start the music ("start"), with Save ("change"), or without ("keep")."""
+        new = how == "start"
         if not new and value == self.value():
+            return
+        if how == "keep":
+            self.plugin.change(soon_stream=value)
+            self.scenes.update()
             return
         self._stop_count()
         self._plan = value
         if value != self.plugin.settings["soon_stream"]:
             self.plugin.change(soon_stream=value)
-            if not self.plugin.settings["scenes_on"]:
-                self.scenes.connect()           # (or not anymore)
-        if value == NOW and not self.scenes.streaming:
+            self.scenes.update()
+        counts = value == NOW and not self.scenes.streaming
+        if counts:
             self._count(WAIT)
+        if new or counts:
+            self.plugin.switches.go(self.plugin.settings["switch_soon"], self._wrong_scene if counts else None)
+
+    def _wrong_scene(self, wrong):
+        """The stream would start in another scene than the chosen one: then rather not."""
+        if wrong and self._due is not None:
+            self._stop_count()
+            self._plan = NO
+            self._failed(wrong + " So your stream isn't started.")
 
     # ------------------------------------------------------------ while it runs
     def step(self):
@@ -84,14 +100,34 @@ class GoLive:
                 self.api.flash("Your stream isn't started")
         self.api.count_down("Your stream starts in", "OBS starts it then.", "Don't start it", seconds, self._start, stopped)
 
+    @property
+    def at_end(self):
+        """Does it count down to the start at the end now?"""
+        return self._due is not None and self._plan == END
+
     def _stop_count(self):
         if self._due is not None:
             self._due = None
             self.api.stop_count()
 
     def _start(self):
-        late, self._due, self._plan = time.time() - self._due, None, NO if self._plan == END else self._plan
+        late, at_end = time.time() - self._due, self._plan == END
+        self._due = None
+        if at_end:
+            self._plan = NO
         if self.scenes.streaming or late > LATE:
+            return
+        if at_end:
+            self.plugin.switches.at_end(self._ask)
+        else:
+            self._ask("OBS is still in another scene." if self.plugin.switches.busy else "")
+
+    def _ask(self, wrong):
+        """Ask OBS to start the stream, unless it isn't in the right scene."""
+        if self.scenes.streaming:
+            return
+        if wrong and self.scenes.state == "connected":
+            self._failed(wrong + " So your stream isn't started.")
             return
         if self.scenes.state != "connected":
             self._failed("OBS isn't connected. Start it yourself in OBS.")

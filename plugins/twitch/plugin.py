@@ -75,6 +75,7 @@ DEFAULTS = {"client_id": "", "channel": "", "connect": True, "cooldown": 5, "com
             "blocked": [],          # what viewers can't request, see blocked.py
             "blocked_viewers": [],  # who can't request songs, see blocked.py
             "rewards": {},          # channel points, see points.py
+            "points_name": "",      # what they're called on this channel ("": channel points), for {points} in the texts
             "first": False}         # requests go before the user's own songs in Up next
 
 

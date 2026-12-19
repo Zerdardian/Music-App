@@ -9,6 +9,7 @@ import os
 
 from . import secret
 from .connection import PORT, Connection
+from .switching import KEYS
 
 LEAVE, LIST, PAUSE, LAST, STOP = "leave", "list", "pause", "last", "stop"
 ROW = {"music": LEAVE, "list": None, "song": None, "fade": 8, "end": False, "wait": 5, "volume": None}
@@ -31,6 +32,8 @@ class Scenes:
         self._paused = False        # by a scene
         self._ending = False        # a scene asked to stop the music
         self._counting = False      # until the stream ends
+        self.quiet = None           # going to this scene leaves the music as it is, see switching.py
+        self.looking = False       # the user wants to choose from the scenes
         self._file = os.path.join(self.api.data_dir, "obs.dat")
         self.password = secret.load(self._file)
         self.api.on("songs_moved", self._moved)
@@ -66,9 +69,22 @@ class Scenes:
             self.password = password
             secret.save(self._file, password, self.api.log)
         self.disconnect()
-        if self.settings["scenes_on"] or self.settings["soon_stream"] != "no":     # (that one is for golive.py)
+        if self._wanted:
             self.connection = Connection(self.password, self.settings["scenes_port"] or PORT)
             self._status("connecting")
+
+    @property
+    def _wanted(self):
+        """Is the connection needed: for the music, or for golive.py or switching.py?"""
+        settings = self.settings
+        return settings["scenes_on"] or settings["soon_stream"] != "no" or any(settings[key] for key in KEYS) or \
+            self.looking and bool(self.password)
+
+    def update(self, looking=False):
+        """Connect or disconnect when that changed."""
+        self.looking = self.looking or looking
+        if self._wanted != (self.connection is not None):
+            self.connect()
 
     def disconnect(self):
         if self.connection is not None:
@@ -113,6 +129,8 @@ class Scenes:
                 self._streaming(what[0])
             elif kind == "started":
                 self.plugin.golive.answer(what[0])
+            elif kind == "switched":
+                self.plugin.switches.answer(what[0])
             elif kind == "ended":
                 if what[0]:
                     self.api.log(f"OBS didn't end the stream: {what[0]}")
@@ -127,6 +145,7 @@ class Scenes:
             self.plugin.change(scenes=scenes)
         if self.now == old:
             self.now = new
+        self.plugin.switches.renamed(old, new)
 
     def _moved(self, moved):
         """Files got another name."""
@@ -160,7 +179,8 @@ class Scenes:
     def _scene(self, name):
         if name == self.now:
             return
-        first, self._first, self.now = self._first, False, name
+        first, self._first, self.now = self._first or name == self.quiet, False, name
+        self.quiet = None
         self._show()
         if not self.active:
             return
@@ -207,7 +227,7 @@ class Scenes:
                 if paused:
                     api.resume()
                 return
-            before = self._before if self._own else api.place()
+            before = self._before if self._own else None if soon is not None else api.place()
             if api.play_list(row["list"]):
                 self._own, self._before = (LIST, row["list"]), before
         elif kind == LEAVE:

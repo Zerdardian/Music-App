@@ -7,10 +7,10 @@ import webbrowser
 from tkinter import messagebox, ttk
 
 from . import styling
-from .pages import ScenesPage, StylesPage
+from .pages import ScenesPage, StylesPage, SwitchesPage
 
-PAGES = ("Overlay", "Countdown", "Queue", "Big screen", "Scenes", "Styles", "Styling")
-OVERLAY, COUNTDOWN, QUEUE, BIG, SCENES, STYLES, STYLING = range(7)
+PAGES = ("Overlay", "Countdown", "Queue", "Big screen", "Scenes", "Scene switches", "Styles", "Styling")
+OVERLAY, COUNTDOWN, QUEUE, BIG, SCENES, SWITCHES, STYLES, STYLING = range(8)
 WIDTH = 570                     # of longer texts
 SIZES = {"bar": (640, 140), "card": (300, 410), "words": (640, 100)}      # same as in overlay.html
 # setting -> (label, {value: text})
@@ -257,6 +257,7 @@ class OverlayWindow:
         self._build_big(self.pages[BIG])
         self._build_styling(self.pages[STYLING])
         self.scenes = ScenesPage(plugin, self.pages[SCENES], self.win)
+        self.switches = SwitchesPage(plugin, self.pages[SWITCHES], self.win, lambda: self.show_page(SCENES))
         self.styles = StylesPage(plugin, self.pages[STYLES], self.win, lambda: self.show_page(STYLING))
         self.refresh()
         self.refresh_styling()
@@ -266,6 +267,8 @@ class OverlayWindow:
 
     def shown(self, index):
         OverlayWindow.last_page = index
+        if index == SWITCHES:
+            self.plugin.scenes.update(looking=True)
 
     # ------------------------------------------------------------ Overlay
     def _build_overlay(self, page):
@@ -496,6 +499,7 @@ class OverlayWindow:
 
     def refresh_scenes(self):
         self.scenes.refresh()
+        self.switches.refresh()
 
     def show_ticks(self):
         """“Use my own styling” was changed on the Styles page."""

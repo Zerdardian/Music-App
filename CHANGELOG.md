@@ -13,6 +13,8 @@ wasn't kept.
 - Plugins can see what plays next: the songs in Up next, and then those of the list that's playing. The OBS overlay
   uses this to show your queue. - 1.19.17
 - Plugins can add a choice to “Starting soon…”. The OBS overlay uses this to start your stream. - 1.19.17
+- “Starting soon…” and “Break…” keep everything you choose in them, such as the list, the last song, the time and the
+  text, also when you close the window without starting. - 1.19.17
 - Fixed: when the last song of “Starting soon…” ended a second or more after the start of your stream, the player
   could go on with your normal music, instead of stopping or playing the list you chose. - 1.19.17
 
@@ -333,6 +335,9 @@ wasn't kept.
 - “Starting soon…” can start your stream in OBS: right away, so your viewers see the countdown, or when the countdown
   ends. It counts down first, with a button to stop it, and tells you if OBS didn't start it. It uses the connection
   with OBS from the Scenes page, but the music doesn't have to follow your scenes for it.
+- Scene switches: the player can go to a scene in OBS when “Starting soon…” starts, when its countdown ends, and during
+  a break; “I'm back” goes back to the scene from before. If the player also starts your stream, it only does that in
+  the scene you chose. Off until you choose a scene: Settings › Plugins › OBS overlay › Scene switches.
 
 **1.3.0** (2026-12-19)
 - Scenes: the music follows your scenes in OBS. For each scene choose a list, a pause, one last song or fading out,
@@ -376,6 +381,10 @@ wasn't kept.
 **1.6.0** (2026-12-19)
 - Who requested the songs that are waiting shows in the queue of the OBS overlay 1.4.0. The name of a viewer you
   blocked is never shown.
+- Two more words for your messages: {points} is what your channel points are called, which you type on the Channel
+  points page, and {reward} is the name of your reward. The standard messages about points use your name for them too.
+- Channel points: change the text that viewers read with a reward, and give it a cooldown, which Twitch takes care of.
+  What you change on Twitch itself is taken over.
 
 **1.5.0** (2026-12-19)
 - The likes of the song that's playing show in the player, and in OBS with the OBS overlay 1.3.0. The name of a

@@ -173,7 +173,8 @@ class PluginAPI:
     def add_soon_choice(self, title, choices, now, note, chosen):
         """A choice of the plugin in the window of “Starting soon…”. choices: {value: text}; now(): the value that's
         chosen when it opens; note(value): (a text under it, can the choice be used), asked every second; chosen(value,
-        new): called after the music for it was started (new), or the running one was changed."""
+        how): called with "start" after the music for it was started, "change" after the running one was changed, and
+        "keep" when the window was closed after choosing something else: it's only for the next time."""
         self._soon_choice = {"title": title, "choices": choices, "now": now, "note": note, "chosen": chosen}
 
     def add_artist_lookup(self, lookup):
@@ -283,10 +284,10 @@ class PluginAPI:
     @property
     def on_break(self):
         """During a break ("Break…" in the menu of the moon): {"left": seconds, "end": when its time is up, "began":
-        when it was started (both time.time()), "text": for the viewers}. left stays 0 until the user is back.
-        Otherwise None."""
+        when it was started (both time.time()), "text": for the viewers, "music": does
+        it have its own list}. left stays 0 until the user is back. Otherwise None."""
         breaks = self._app.breaks
-        return breaks.on and {**breaks.on, "left": breaks.left}
+        return breaks.on and {**breaks.on, "left": breaks.left, "music": breaks.view is not None}
 
     def song_note(self, path, text="", short=""):
         """A few words about a song, shown in the player while it plays, such as "♥ 3 likes from chat". short: for a

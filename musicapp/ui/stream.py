@@ -75,6 +75,8 @@ def play_list(app, view):
     if not songs:
         return False
     first = random.choice(songs) if app.shuffle.get() else songs[0]
+    if app.soon is not None and app.soon.left <= 0:
+        app.soon.done = True        # (its last song still played, and may not stop the music anymore)
     fade_to(app, lambda: app.play_path(first, view))
     return True
 
@@ -109,11 +111,16 @@ class Breaks:
 
     def open(self):
         """“Break…” in the menu of the moon."""
-        choice = BreakDialog(self.app, dict(self.choice)).ask()
+        dialog = BreakDialog(self.app, dict(self.choice))
+        choice = dialog.ask()
         if choice is not None:
             self.choice = choice
             self.start()
-            self.app._save_state()
+        elif dialog.kept != dialog.first:       # closed without starting: what was changed is there the next time
+            self.choice = dialog.kept
+        else:
+            return
+        self.app._save_state()
 
     def start(self, minutes=None):
         """Start it with what was chosen last. False if it can't now."""
@@ -199,10 +206,11 @@ class BreakDialog(_Dialog):
                         command=self._other).pack(anchor="w", pady=(4, 6))
         self.list = ttk.Button(self.page, style="Eq.TButton", takefocus=0, command=self._menu)
         self.list.pack(fill="x")
-        self.buttons("Start the break")
+        self.buttons("Start the break", cancel="Close")
         self._show()
         self._check()
         self.minutes.trace_add("write", lambda *a: self._check())
+        self.first = self.kept = self._now()
 
     def _entry(self, parent, var, width):
         c = self.colors
@@ -239,12 +247,19 @@ class BreakDialog(_Dialog):
         view, font = self.choice["list"], tkfont.nametofont(fonts.SMALL, self.win)
         self.list.configure(text=(fonts.short(self.app._view_name(view[0]), font, 260) if view else "Choose a list") + "  ▾")
 
+    def _now(self):
+        """What's chosen now."""
+        return {"minutes": self._number() or self.choice["minutes"], "text": " ".join(self.text.get().split())[:LONGEST_TEXT],
+                "list": self.choice["list"]}
+
     def done(self):
-        minutes = self._number()
-        if minutes:
-            self.result = {"minutes": minutes, "text": " ".join(self.text.get().split())[:LONGEST_TEXT],
-                           "list": self.choice["list"]}
+        if self._number():
+            self.result = self._now()
             self.close()
+
+    def close(self):
+        self.kept = self._now()
+        super().close()
 
 
 class BreakPanel(Over):

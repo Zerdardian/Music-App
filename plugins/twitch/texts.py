@@ -23,7 +23,10 @@ FIELDS = {
     "requested": "“Who requested it”, if somebody did", "choices": "the other songs", "command": "the command to type",
     "songs": "the first songs", "more": "“And more”, if there are more", "yours": "“The viewer's own”, if there are any",
     "minutes": "minutes", "reason": "why", "who": "who can do it", "votes": "votes so far", "needed": "votes needed",
-    "likes": "how many likes, such as “3 likes”"}
+    "likes": "how many likes, such as “3 likes”", "points": "what your channel points are called",
+    "reward": "the name of your reward"}
+NAMES = ("points", "reward")        # these can be in every text, see Texts._names()
+POINTS = "channel points"           # what they're called if the user typed nothing
 SONG = ("song", "title", "artist", "album")
 # An example of each, to show what a text looks like.
 EXAMPLE = {"song": "Get Lucky by Daft Punk", "title": "Get Lucky", "artist": "Daft Punk", "album": "Random Access Memories",
@@ -61,7 +64,7 @@ GROUPS = (
         ("closed", "Requests are closed", "Song requests are closed right now.", ()),
         ("viewer_blocked", "The viewer is blocked", "You can't request songs here.", ()),
         ("not_allowed", "They can't use !sr", "Only {who} can request songs.", ("who",)),
-        ("not_allowed_points", "They can't, with points", "Only {who} can request songs with channel points.", ("who",)),
+        ("not_allowed_points", "They can't, with points", "Only {who} can request songs with {points}.", ("who",)),
         ("how", "Nothing was typed", "Type {command} and then the artist and title of a song.", ("command",)),
         ("how_points", "Nothing was typed, with points", "Type the artist and title of a song.", ()),
         ("not_found", "The song isn't found", "I can't find that song. Check the spelling, or try another one.", ()),
@@ -106,7 +109,7 @@ GROUPS = (
         ("removed", "A request is taken back", "Removed {song}.", ("song", "title", "artist")),
         ("removed_link", "A download is taken back", "Removed the song from your link.", ()),
         ("none_waiting", "There's nothing to take back", "You have no songs waiting.", ()),
-        ("paid_stays", "Requested with points", "Songs you requested with channel points can't be taken back.", ()))),
+        ("paid_stays", "Requested with points", "Songs you requested with {points} can't be taken back.", ()))),
     ("Skipping", (
         ("skipped", "The song is skipped", "Skipped {song}.", SONG),
         ("votes", "A viewer votes", "{votes} of {needed} votes to skip {song}.", (*SONG, "votes", "needed")),
@@ -114,9 +117,9 @@ GROUPS = (
         ("voted", "Voted before (comes first)", "You already voted.", (), PART),
         ("just_skipped", "Skipped just before", "That song was just skipped already.", ()))),
     ("Channel points", (
-        ("points_back", "Points given back (added)", "You got your points back.", (), PART),
+        ("points_back", "Points given back (added)", "You got your {points} back.", (), PART),
         ("points_stuck", "Giving back didn't work (added)",
-         "Giving your points back didn't work, please ask the streamer.", (), PART),
+         "Giving your {points} back didn't work, please ask the streamer.", (), PART),
         ("reward_off", "The reward is off", "That reward is turned off.", ()),
         ("reward_late", "The player was closed", "The music player wasn't running when you used that.", ()))),
 )
@@ -125,7 +128,7 @@ GROUPS = (
 class Text:
     def __init__(self, key, group, when, standard, fields, part=""):
         self.key, self.group, self.when, self.standard, self.part = key, group, when, standard, bool(part)
-        self.fields = (*fields, *(() if "user" in fields else ("user",)))
+        self.fields = (*fields, *(() if "user" in fields else ("user",)), *NAMES)
 
 
 TEXTS = {entry[0]: Text(entry[0], group, *entry[1:]) for group, entries in GROUPS for entry in entries}
@@ -229,13 +232,19 @@ class Texts:
         saved = self.plugin.settings["texts"]
         self.plugin.change(texts={k: v for k, v in (saved if isinstance(saved, dict) else {}).items() if k not in keys})
 
+    def _names(self, key):
+        """What can be in every text. (Twitch doesn't tell apps what a channel calls its points: the user types it.)"""
+        reward = self.plugin.points.reward("skip" if TEXTS[key].group == "Skipping" else "song")
+        return {"points": self.plugin.settings["points_name"] or POINTS, "reward": reward["title"]}
+
     def part(self, key, **values):
-        return fill(self._pick(key), values)
+        return fill(self._pick(key), {**self._names(key), **values})
 
     def say(self, key, song=None, **values):
         """The text, ready to send."""
         if song is not None:
             values = {**song_values(song), **values}
+        values = {**self._names(key), **values}
         lines = self.lines(key)[:MOST_AT_ONCE] if self.sends_all(key) else [self._pick(key)]
         return Said.made("\n".join(fill(line, values) for line in lines), key)
 
@@ -243,7 +252,7 @@ class Texts:
         """What one text looks like in chat. (With the first text of the parts in it, so it doesn't keep changing.)"""
         def part(key, **values):
             return fill(self.lines(key)[0], values)
-        example = {**EXAMPLE, "user": user}
+        example = {**EXAMPLE, **self._names(key), "user": user}
         values = {**example, "place": part("place_other", **example),
                   "requested": part("new_song_requested" if key == "new_song" else "requested", **example),
                   "choices": ", ".join(part("choice", command=f"!sr {n}", song=song, user=user) for n, song in (

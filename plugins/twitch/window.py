@@ -10,9 +10,11 @@ from .blocked import KINDS, named
 from .cleanup import ACTIONS, WITHIN
 from .history import day_name, result
 from .played import AFTER
-from .points import LONGEST_NAME, MOST_POINTS, REWARDS
+from .points import LONGEST_NAME, LONGEST_PROMPT, MOST_POINTS, REWARDS
+from .texts import POINTS as POINTS_NAME
 from .viewers import SAME, WHO
 
+REWARD_WAITS = (0, 10, 30, 60, 120, 180, 300, 600, 900, 1200, 1800, 3600, 7200)     # seconds
 PAGES = ("Requests", "Request history", "Connection", "Commands", "Request rules", "Who can request", "Blocked", "Questions", "Messages", "Channel points")
 REQUESTS, HISTORY, CONNECTION, COMMANDS, RULES, VIEWERS, BLOCKED, QUESTIONS, MESSAGES, POINTS = range(10)
 CONSOLE_URL = "https://dev.twitch.tv/console/apps/create"
@@ -43,6 +45,13 @@ STEPS = (
     "Client Type: Public",
     "Click Create, then Manage, and copy the Client ID. Paste it here and click Connect.",
 )
+
+
+def cooldown_text(seconds):
+    for size, name in ((3600, "hour"), (60, "minute"), (1, "second")):
+        if seconds and seconds % size == 0:
+            return f"Cooldown: {seconds // size} {name}{'' if seconds == size else 's'}"
+    return "No cooldown"
 
 
 class TwitchWindow:
@@ -916,7 +925,7 @@ class TwitchWindow:
         self.text_box.bind("<ButtonRelease-1>", lambda e: self._show_example())
         self.text_box.bind("<Tab>", lambda e: (self.way_box.focus_set(), "break")[1])
         self.text_box.bind("<FocusOut>", lambda e: self._keep_text())
-        self.words = self._text(bottom, 2, "BG", "MUTED")
+        self.words = self._text(bottom, 3, "BG", "MUTED")
         self.words.configure(state="disabled", cursor="arrow", takefocus=0)
         self.lines_row = ttk.Frame(bottom)
         self.lines_row.pack(fill="x", pady=(6, 0))
@@ -1210,14 +1219,33 @@ class TwitchWindow:
             box, cost = self._entry(row, 9)
             box.pack(side="left", padx=(0, 8))
             ttk.Label(row, text="points").pack(side="left")
-            for entry in (name, cost):
+            cooldown = ttk.Combobox(row, state="readonly", width=19)
+            cooldown.pack(side="right")
+            cooldown.bind("<<ComboboxSelected>>", lambda e, k=key: self._edit_cooldown(k))
+            box, prompt = self._entry(page, 20)
+            box.pack(fill="x", padx=(28, 0), pady=(6, 0))
+            for entry in (name, cost, prompt):
                 for event in ("<Return>", "<FocusOut>"):
                     entry.bind(event, lambda e, k=key: self._edit_reward(k))
             ttk.Label(page, text=texts[key], style="Muted.TLabel", wraplength=WIDTH - 28, justify="left").pack(
                 anchor="w", padx=(28, 0), pady=(4, 12))
-            self.reward_rows[key] = (var, name, cost)
+            self.reward_rows[key] = (var, name, cost, prompt, cooldown)
+        ttk.Label(page, text="NAME", style="Section.TLabel").pack(anchor="w", pady=(6, 6))
+        row = ttk.Frame(page)
+        row.pack(fill="x")
+        ttk.Label(row, text="My channel points are called").pack(side="left", padx=(0, 10))
+        box, self.points_name = self._entry(row, 24)
+        box.pack(side="left")
+        self.points_name.insert(0, self.plugin.settings["points_name"] or POINTS_NAME)
+        for event in ("<Return>", "<FocusOut>"):
+            self.points_name.bind(event, lambda e: self._edit_points_name())
         ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
-                  text="The player makes these rewards on your channel when you tick them. They're paused while the "
+                  text="Type the same name as on Twitch, which doesn't share it with apps. On the Messages page, {points} "
+                       "becomes this name, and {reward} the name of your reward.").pack(anchor="w", pady=(4, 12))
+        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
+                  text="The line under a reward is what viewers read when they click it. During its cooldown, Twitch lets "
+                       "nobody use it. If you change these on Twitch, they change here too.\n\n"
+                       "The player makes these rewards on your channel when you tick them. They're paused while the "
                        "player is closed or not connected, and the song reward also while requests are closed: viewers "
                        "see them, but can't use them. Untick a reward to take it off your channel.\n\n"
                        "If a song can't be found or isn't allowed, or there's nothing to skip, viewers get their "
@@ -1237,13 +1265,16 @@ class TwitchWindow:
         else:
             self.points_button.pack_forget()
         focus = self.win.focus_get()
-        for key, (var, name, cost) in self.reward_rows.items():
+        for key, (var, name, cost, prompt, cooldown) in self.reward_rows.items():
             reward = points.reward(key)
             var.set(reward["on"])
-            for entry, value in ((name, reward["title"]), (cost, str(reward["cost"]))):
+            for entry, value in ((name, reward["title"]), (cost, str(reward["cost"])), (prompt, reward["prompt"])):
                 if entry is not focus and entry.get() != value:
                     entry.delete(0, "end")
                     entry.insert(0, value)
+            cooldown.seconds = sorted({*REWARD_WAITS, reward["cooldown"]})         # (on Twitch it can be any number)
+            cooldown.configure(values=[cooldown_text(s) for s in cooldown.seconds])
+            cooldown.current(cooldown.seconds.index(reward["cooldown"]))
 
     def show_points(self):
         self.show_page(POINTS)
@@ -1252,13 +1283,24 @@ class TwitchWindow:
         second = self.plugin.own_account() is self.plugin.second
         self.plugin.log_in(self.plugin.settings["client_id"], second)
 
+    def _edit_points_name(self):
+        name = " ".join(self.points_name.get().split())[:LONGEST_NAME]
+        name = "" if name.casefold() == POINTS_NAME else name
+        if name != self.plugin.settings["points_name"]:
+            self.plugin.change(points_name=name)
+            self._show_texts()
+            self._show_example()
+        if self.points_name.get() != (name or POINTS_NAME):
+            self.points_name.delete(0, "end")
+            self.points_name.insert(0, name or POINTS_NAME)
+
     def _on_reward(self, key):
         self._edit_reward(key)
         self.plugin.points.change(key, on=self.reward_rows[key][0].get())
 
     def _edit_reward(self, key):
-        """Keep a new name or price, if it's one that Twitch accepts."""
-        var, name, cost = self.reward_rows[key]
+        """Keep a new name, price or text, if it's one that Twitch accepts."""
+        var, name, cost, prompt, _ = self.reward_rows[key]
         now, ticked = self.plugin.points.reward(key), var.get()
         title = " ".join(name.get().split())[:LONGEST_NAME] or now["title"]
         others = {self.plugin.points.reward(k)["title"].casefold() for k in REWARDS if k != key}
@@ -1266,13 +1308,22 @@ class TwitchWindow:
             title = now["title"]
         digits = "".join(c for c in cost.get() if c in "0123456789")
         price = min(int(digits[:9]), MOST_POINTS) if digits.strip("0") else now["cost"]
-        for entry, value in ((name, title), (cost, str(price))):
+        about = " ".join(prompt.get().split())[:LONGEST_PROMPT]
+        for entry, value in ((name, title), (cost, str(price)), (prompt, about)):
             if entry.get() != value:
                 entry.delete(0, "end")
                 entry.insert(0, value)
-        if (title, price) != (now["title"], now["cost"]):
-            self.plugin.points.change(key, title=title, cost=price)
+        if (title, price, about) != (now["title"], now["cost"], now["prompt"]):
+            self.plugin.points.change(key, title=title, cost=price, prompt=about)
             var.set(ticked)
+
+    def _edit_cooldown(self, key):
+        self._edit_reward(key)
+        box = self.reward_rows[key][4]
+        box.selection_clear()
+        seconds = box.seconds[box.current()]
+        if seconds != self.plugin.points.reward(key)["cooldown"]:
+            self.plugin.points.change(key, cooldown=seconds)
 
     # ------------------------------------------------------------ Settings is closed
     def closed(self):
@@ -1281,5 +1332,6 @@ class TwitchWindow:
             self._rename(key)
         for key in self.reward_rows:
             self._edit_reward(key)
+        self._edit_points_name()
         self._keep_text()
         self.plugin.window = None

@@ -54,10 +54,10 @@ class _Dialog:
                       justify="left").pack(anchor="w", padx=(24, 0), pady=(0, 4))
         return button
 
-    def buttons(self, main, enabled=True):
+    def buttons(self, main, enabled=True, cancel="Cancel"):
         row = ttk.Frame(self.win, padding=(22, 12, 22, 16))
         row.pack(fill="x")
-        ttk.Button(row, text="Cancel", command=self.close).pack(side="right")
+        ttk.Button(row, text=cancel, command=self.close).pack(side="right")
         self.main_button = ttk.Button(row, text=main, style="Accent.TButton", command=self.done,
                                       state="normal" if enabled else "disabled")
         self.main_button.pack(side="right", padx=(0, 8))

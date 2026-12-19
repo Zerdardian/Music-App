@@ -1,4 +1,5 @@
-"""Two of the pages in Settings: Scenes (what the music does at each scene in OBS) and Styles (a look to choose)."""
+"""Three of the pages in Settings: Scenes (what the music does at each scene in OBS), Scene switches (going to a scene by
+itself) and Styles (a look to choose)."""
 
 import os
 import re
@@ -115,6 +116,7 @@ class ScenesPage:
 
     def _turn(self):
         self.plugin.change(scenes_on=self.on.get())
+        self.scenes.looking = False
         self._connect()
 
     def _connect(self):
@@ -336,6 +338,68 @@ def draw_mine(css, size):
     draw.text((x, y + 20 * k), "Artist", font=font.font_variant(size=11 * k), fill="#dddddd")
     draw.rounded_rectangle((x, y + side - 6 * k, box[2] - 14 * k, y + side - 2 * k), 2 * k, fill="#a0a0a0")
     return image.resize(size, Image.LANCZOS)
+
+
+class SwitchesPage:
+    NONE = "Don't switch"
+    ROWS = (("switch_soon", "When “Starting soon…” starts",
+             "If the player also starts your stream, it never starts in another scene than this one."),
+            ("switch_start", "When its countdown ends",
+             "Such as the scene with your game. “Stop this” doesn't switch."),
+            ("switch_break", "During a break",
+             "“I'm back” goes back to the scene from before, unless you went to another one yourself."))
+
+    def __init__(self, plugin, page, win, show_scenes):
+        self.plugin, self.scenes = plugin, plugin.scenes
+        self.colors = plugin.api.colors()
+        ttk.Label(page, wraplength=WIDTH, justify="left",
+                  text="The player can go to a scene in OBS by itself, so you can't forget it. It does that whether you're "
+                       "live or not.").pack(anchor="w")
+        self.status = ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH)
+        self.status.pack(anchor="w", pady=(10, 0))
+        self.connect = ttk.Button(page, text="Connect with OBS…", takefocus=0, command=show_scenes)
+        self.boxes, self._shown = {}, {}
+        for key, label, about in self.ROWS:
+            row = ttk.Frame(page)
+            row.pack(fill="x", pady=(18, 0))
+            ttk.Label(row, text=label).pack(side="left")
+            box = self.boxes[key] = ttk.Combobox(row, state="readonly", width=30)
+            box.pack(side="right")
+            box.bind("<<ComboboxSelected>>", lambda e, k=key: self._chosen(k))
+            ttk.Label(page, text=about, style="Muted.TLabel", wraplength=WIDTH, justify="left").pack(anchor="w", pady=(2, 0))
+        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
+                  text="If the music follows your scenes too, it also does that after these switches. Only a break with its "
+                       "own list keeps that list.").pack(anchor="w", pady=(24, 0))
+        self.refresh()
+
+    def _chosen(self, key):
+        at = self.boxes[key].current()
+        self.plugin.switches.change(key, self._shown[key][0][at - 1] if at > 0 else "")
+        self.boxes[key].selection_clear()
+        self.refresh()
+
+    def refresh(self):
+        scenes = self.scenes
+        ready = self.plugin.settings["scenes_on"] or bool(scenes.password)
+        on = scenes.state == "connected"
+        self.status.configure(text=STATES[scenes.state] if scenes.state != "off" else
+                              "" if ready else "First connect with OBS, on the Scenes page.",
+                              foreground=self.colors["ACCENT" if on else "MUTED"])
+        if ready == bool(self.connect.winfo_manager()):
+            self.connect.pack_forget() if ready else self.connect.pack(anchor="w", pady=(8, 0), after=self.status)
+        for key, box in self.boxes.items():
+            chosen = self.plugin.settings[key]
+            names = list(scenes.names)
+            gone = bool(chosen) and chosen not in names
+            if gone:
+                names.append(chosen)
+            shown = (names, chosen, gone and on, ready)
+            if self._shown.get(key) == shown:
+                continue
+            self._shown[key] = shown
+            box.configure(values=[self.NONE] + [n + " (not in OBS)" if n == chosen and gone and on else n for n in names],
+                          state="readonly" if ready else "disabled")
+            box.current(names.index(chosen) + 1 if chosen else 0)
 
 
 class StylesPage:

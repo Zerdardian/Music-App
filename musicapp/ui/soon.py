@@ -209,10 +209,10 @@ class SoonDialog(_Dialog):
 
     def __init__(self, app, choice, soon=None):
         super().__init__(app, "Starting soon")
-        self.choice = dict(choice)          # {"source", "last", "then"}: see MusicApp.soon_choice
+        self.choice = dict(choice)          # {"source", "last", "then", "time"}: see MusicApp.soon_choice
         self.running = soon
         self.soon = None
-        self.end = soon.end if soon is not None else in_minutes(15)
+        self.end = soon.end if soon is not None else self._time()
         self._job = None
         self.heading("Starting soon")
         body = ttk.Frame(self.page)
@@ -239,11 +239,19 @@ class SoonDialog(_Dialog):
         self.other.pack(side="left")
         self.main_button = ttk.Button(row, text="Save" if soon else "Start the music", style="Accent.TButton", command=self.done)
         self.main_button.pack(side="right")
-        ttk.Button(row, text="Cancel", command=self.close).pack(side="right", padx=8)
+        ttk.Button(row, text="Cancel" if soon else "Close", command=self.close).pack(side="right", padx=8)
         self.entry.bind("<Return>", lambda e: self._typed())
         self._show_choices()
         self._pick(again=True)
         self._look()
+
+    def _time(self):
+        """When it ends, from what was chosen last: a number of minutes, or a time such as "20:00"."""
+        time_ = self.choice.get("time", 15)
+        if isinstance(time_, str):
+            end = starts_at(time_)
+            return end if end is not None and end - time.time() <= FAR else in_minutes(15)
+        return in_minutes(time_)
 
     def _caption(self, parent, text):
         return ttk.Label(parent, text=text.upper(), style="Muted.TLabel", font=fonts.SIDE_HEAD)
@@ -266,7 +274,7 @@ class SoonDialog(_Dialog):
         row.pack(anchor="w", pady=(8, 0))
         for minutes in MINUTES:
             ttk.Button(row, text=f"in {minutes} min" if minutes == MINUTES[0] else str(minutes), style="Eq.TButton",
-                       takefocus=0, width=0, command=lambda m=minutes: self._set_end(in_minutes(m))).pack(
+                       takefocus=0, width=0, command=lambda m=minutes: self._set_end(in_minutes(m), m)).pack(
                 side="left", padx=(0, 6))
         self._caption(left, "Music from").pack(anchor="w", pady=(18, 6))
         self.source = self._menu_button(left, self._source_menu)
@@ -288,7 +296,7 @@ class SoonDialog(_Dialog):
         if value not in choice["choices"]:
             return None
         self._caption(left, choice["title"]).pack(anchor="w", pady=(18, 6))
-        extra = {"info": info, "choice": choice, "value": value}
+        extra = {"info": info, "choice": choice, "value": value, "first": value}
 
         def use(value):
             extra["value"] = value
@@ -313,9 +321,15 @@ class SoonDialog(_Dialog):
             extra["note"].configure(text=text)
             extra["usable"] = usable
 
-    def chosen_extras(self):
-        """[(plugin info, its choice, the value)]"""
-        return [(e["info"], e["choice"], e["value"]) for e in self.extras if e["info"].running and e["usable"]]
+    def chosen_extras(self, changed=False):
+        """[(plugin info, its choice, the value)]. changed: only the ones that are different now."""
+        return [(e["info"], e["choice"], e["value"]) for e in self.extras if e["info"].running and e["usable"]
+                and (not changed or e["value"] != e["first"])]
+
+    def close(self):
+        if self.result is None:
+            self._typed()           # (what's typed is kept too)
+        super().close()
 
     def _menu_button(self, parent, build):
         """A button that says what's chosen, and opens a menu under it."""
@@ -375,8 +389,9 @@ class SoonDialog(_Dialog):
                             else "No matter which  ▾")
         self.then.configure(text=name(then[0]) if then is not None else "Choose a list  ▾")
 
-    def _set_end(self, end):
+    def _set_end(self, end, chosen):
         self.end = end
+        self.choice["time"] = chosen
         self.when.set(wall(end, False))
         self._pick()
 
@@ -387,7 +402,7 @@ class SoonDialog(_Dialog):
         if end is None:
             self.when.set(wall(self.end, False))
         else:
-            self._set_end(end)
+            self._set_end(end, wall(end, False))
         return "break"
 
     # ------------------------------------------------------------ the songs

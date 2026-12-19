@@ -64,6 +64,7 @@ from .ui.playlistfiles import ADD, KEEP, REPLACE, DropSign, ImportCheck, SaveCho
 from .core import playlistfile
 from .core import smartlists
 from .core.soon import DRIFT, Soon, clock
+from .ui.soon import MINUTES as SOON_MINUTES
 from .ui.soon import SoonDialog, SoonPanel
 from .ui.stream import Breaks, Ending
 from .ui.smarteditor import SmartBar, SmartEditor
@@ -612,7 +613,8 @@ class MusicApp:
         self.song_notes = {}        # plugin -> (path, text, shorter text), see show_notes()
         self._sub_text = None
         self.soon = None            # music until the stream starts, while that's on (see core/soon.py)
-        self.soon_choice = {"source": LIBRARY, "last": None, "then": None}      # then: None to stop, or (view,)
+        self.soon_choice = {"source": LIBRARY, "last": None, "then": None,      # then: None to stop, or (view,)
+                            "time": 15}     # minutes, or a time such as "20:00"
         self._soon_fixed = 0.0      # when its songs were last picked again
         self._closed = False
         self._listen = None         # [path, seconds heard, in Recently played yet, counted as a play, started]
@@ -4997,6 +4999,12 @@ class MusicApp:
         dialog = SoonDialog(self, choice, running)
         soon = dialog.ask()
         if soon is None:
+            if running is None:         # closed without starting: what was changed is there the next time
+                for info, extra, value in dialog.chosen_extras(changed=True):
+                    self.plugins.guard(info, extra["chosen"], value, "keep")
+                if dialog.choice != choice:
+                    self.soon_choice = dialog.choice
+                    self._save_state()
             return
         self.soon_choice = dialog.choice
         if running is not None and self.soon is running:
@@ -5006,7 +5014,7 @@ class MusicApp:
         else:
             self.start_soon(soon)
         for info, choice, value in dialog.chosen_extras():
-            self.plugins.guard(info, choice["chosen"], value, running is None)
+            self.plugins.guard(info, choice["chosen"], value, "start" if running is None else "change")
         self._save_state()
 
     def _view_there(self, view):
@@ -5825,7 +5833,8 @@ class MusicApp:
             "equalizer": {"on": self.player.equalizer.on, "bands": list(self.player.equalizer.bands),
                           "own": {name: list(bands) for name, bands in self.eq_own.items()}},
             "starting_soon": {"source": view_to_json(self.soon_choice["source"]), "last": self.soon_choice["last"],
-                              "then": self.soon_choice["then"] and [view_to_json(self.soon_choice["then"][0])]},
+                              "then": self.soon_choice["then"] and [view_to_json(self.soon_choice["then"][0])],
+                              "time": self.soon_choice.get("time", 15)},
             "break": self.breaks.saved(view_to_json),
             "volume_levelling": self.levelling.get(),
             "tray": self.tray_var.get(),
@@ -5885,9 +5894,10 @@ class MusicApp:
         self.breaks.load(data.get("break"), view_from_json)
         soon = data.get("starting_soon")
         if isinstance(soon, dict):
-            last, then = soon.get("last"), soon.get("then")
+            last, then, when = soon.get("last"), soon.get("then"), soon.get("time")
             self.soon_choice = {"source": view_from_json(soon.get("source")), "last": last if isinstance(last, str) else None,
-                                "then": (view_from_json(then[0]),) if isinstance(then, list) and len(then) == 1 else None}
+                                "then": (view_from_json(then[0]),) if isinstance(then, list) and len(then) == 1 else None,
+                                "time": when if isinstance(when, str) or when in SOON_MINUTES else 15}
         eq = data.get("equalizer")
         eq = eq if isinstance(eq, dict) else {}
         self.eq_own = {name: equalizer.clean(bands) for name, bands in eq["own"].items()} \

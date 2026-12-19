@@ -26,7 +26,20 @@ REWARDS = {
 PATH = "channel_points/custom_rewards"
 LATE = 120               # seconds: uses from longer ago than this are given back
 LONGEST_NAME = 45
+LONGEST_PROMPT = 200
 MOST_POINTS = 1_000_000
+
+
+def cooldown_of(found):
+    """The cooldown in what Twitch says about a reward, in seconds."""
+    setting = found.get("global_cooldown_setting") or {}
+    return setting.get("global_cooldown_seconds", 0) if setting.get("is_enabled") else 0
+
+
+def cooling(seconds):
+    """The same for Twitch."""
+    return {"is_global_cooldown_enabled": True, "global_cooldown_seconds": seconds} if seconds else \
+        {"is_global_cooldown_enabled": False}
 
 
 class Points:
@@ -43,8 +56,10 @@ class Points:
 
     # ------------------------------------------------------------ settings
     def reward(self, key):
-        name, cost, _, _ = REWARDS[key]
-        return {"on": False, "title": name, "cost": cost, "id": "", "paused": False, **self.plugin.settings["rewards"].get(key, {})}
+        """prompt: the text that viewers see with it; cooldown: seconds until it can be used again, 0 for none (Twitch
+        takes care of that)."""
+        name, cost, about, _ = REWARDS[key]
+        return {"on": False, "title": name, "cost": cost, "prompt": about, "cooldown": 0, "id": "", "paused": False, **self.plugin.settings["rewards"].get(key, {})}
 
     def _store(self, key, **values):
         self.plugin.change(rewards={**self.plugin.settings["rewards"], key: {**self.reward(key), **values}})
@@ -54,7 +69,7 @@ class Points:
         return any(self.reward(key)["on"] for key in REWARDS)
 
     def change(self, key, **values):
-        """The user changed a reward: on, title or cost."""
+        """The user changed a reward: on, title, cost, prompt or cooldown."""
         before = self.wanted
         self._store(key, **values)
         if self.wanted and not before and self.plugin.chat is not None:
@@ -102,8 +117,8 @@ class Points:
         self._show()
 
     def sync(self, push=()):
-        """Make the rewards on Twitch like the settings. push: the rewards whose name and price
-        the user changed here; for others, what was changed on Twitch itself is taken over."""
+        """Make the rewards on Twitch like the settings. push: the rewards that the user changed
+        here; for others, what was changed on Twitch itself is taken over."""
         if not self.ready:
             return
         if self._busy:
@@ -118,19 +133,21 @@ class Points:
             there = account.api("GET", PATH, {**channel, "only_manageable_rewards": "true"})["data"]
             result, uses = {}, []
             for key, reward in rewards.items():
-                _, _, about, typing = REWARDS[key]
+                typing = REWARDS[key][3]
                 found = next((r for r in there if r["id"] == reward["id"]), None) \
                     or next((r for r in there if r["title"].casefold() == reward["title"].casefold()), None)
                 if found is None:
                     if not reward["visible"] or reward["closed"]:      # (a new one can't be paused right away)
                         continue
                     found = account.api("POST", PATH, channel, {
-                        "title": reward["title"], "cost": reward["cost"], "prompt": about, "is_enabled": True,
-                        "is_user_input_required": typing})["data"][0]
+                        "title": reward["title"], "cost": reward["cost"], "prompt": reward["prompt"], "is_enabled": True,
+                        "is_user_input_required": typing, **cooling(reward["cooldown"])})["data"][0]
                 else:
                     change = {}
                     if key in push:
-                        change = {k: reward[k] for k in ("title", "cost") if found[k] != reward[k]}
+                        change = {k: reward[k] for k in ("title", "cost", "prompt") if found.get(k) != reward[k]}
+                        if cooldown_of(found) != reward["cooldown"]:
+                            change.update(cooling(reward["cooldown"]))
                     if found["is_enabled"] != reward["visible"]:
                         change["is_enabled"] = reward["visible"]
                     # (If the streamer paused it on Twitch, it stays that way.)
@@ -141,6 +158,7 @@ class Points:
                     if change:
                         found = account.api("PATCH", PATH, {**channel, "id": found["id"]}, change)["data"][0]
                 result[key] = {"id": found["id"], "title": found["title"], "cost": found["cost"],
+                               "prompt": found.get("prompt") or "", "cooldown": cooldown_of(found),
                                "paused": reward["closed"], "theirs": found.get("is_paused", False) and not reward["closed"]}
                 # What was used while we weren't connected:
                 for use in account.api("GET", PATH + "/redemptions", {
@@ -221,9 +239,9 @@ class Points:
         def answer(text, ok=True):
             self._finish(key, use, message, text, ok)
         if not self.reward(key)["on"]:
-            answer(self.plugin.texts.say("reward_off"), False)
+            answer(self.plugin.texts.say("reward_off", reward=self.reward(key)["title"]), False)
         elif self._age(use) > LATE:
-            answer(self.plugin.texts.say("reward_late"), False)
+            answer(self.plugin.texts.say("reward_late", reward=self.reward(key)["title"]), False)
         elif key == "song":
             def ask(roles):
                 self.plugin.requests.ask(typed, {**message, "badges": roles}, answer)
@@ -259,7 +277,8 @@ class Points:
         def done(_, error):
             said = text
             if not ok:
-                said = said.then(self.plugin.texts.part("points_back" if error is None else "points_stuck"))
+                said = said.then(self.plugin.texts.part("points_back" if error is None else "points_stuck",
+                                                        reward=self.reward(key)["title"]))
             if error is not None:
                 self.api.log(f"channel points: a use couldn't be {'finished' if ok else 'given back'}: {error}")
             said = self.plugin.send(said, message["user"]) or "(nothing was said)"
