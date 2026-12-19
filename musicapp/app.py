@@ -5047,7 +5047,8 @@ class MusicApp:
         soon = self.soon
         if soon is None:
             return
-        idle = soon.done or not self.player.is_playing
+        # (the last song just ended: _tick still has to see that, to stop or go on with the chosen list)
+        idle = soon.done or not self.player.is_playing and not self.player.finished()
         if idle and soon.left <= 0 and time.time() > soon.end + 1:
             self.soon = None
         elif not idle and time.monotonic() - self._soon_fixed > 1.5:

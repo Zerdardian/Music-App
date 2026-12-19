@@ -13,6 +13,8 @@ wasn't kept.
 - Plugins can see what plays next: the songs in Up next, and then those of the list that's playing. The OBS overlay
   uses this to show your queue. - 1.19.17
 - Plugins can add a choice to “Starting soon…”. The OBS overlay uses this to start your stream. - 1.19.17
+- Fixed: when the last song of “Starting soon…” ended a second or more after the start of your stream, the player
+  could go on with your normal music, instead of stopping or playing the list you chose. - 1.19.17
 
 ### 1.19.16 (2026-12-19)
 - Break: the moon › “Break…”, for when you're away from your stream for a moment. Choose how long, the text your
