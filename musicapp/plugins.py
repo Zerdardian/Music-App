@@ -282,7 +282,7 @@ class PluginAPI:
             songs = sorted(p for p in paths if p in app.meta)
             if songs:
                 first = app.meta[songs[0]]
-                found.append({"album": first["album"], "artist": first.get("albumartist") or first["artist"],
+                found.append({"album": first["album"], "artist": app._album_info(key)["artist"] or first["artist"],
                               "songs": songs, "cover": app.covers.has_cover(key)})
         return found
 

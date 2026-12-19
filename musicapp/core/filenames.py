@@ -15,6 +15,12 @@ def is_steam(path):
     return "steamapps" in path.lower()
 
 
+def disc_folder(name):
+    """Is this the name of a folder for one disc, like "CD1"? The disc's number, or None."""
+    match = _DISC_FOLDER.match(name)
+    return int(match.group(1)) if match else None
+
+
 def _tidy(text):
     text = " ".join(text.split())
     return text.strip(" -_.")
@@ -44,9 +50,9 @@ def from_folders(path):
     folder = os.path.dirname(os.path.abspath(path))
     name = os.path.basename(folder)
     out = {}
-    disc = _DISC_FOLDER.match(name)
-    if disc and os.path.basename(os.path.dirname(folder)):
-        out["discnumber"] = str(int(disc.group(1)))
+    disc = disc_folder(name)
+    if disc is not None and os.path.basename(os.path.dirname(folder)):
+        out["discnumber"] = str(disc)
         folder = os.path.dirname(folder)
         name = os.path.basename(folder)
     if not name:                                    # (a drive's root)

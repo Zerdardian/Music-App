@@ -23,6 +23,9 @@ wasn't kept.
   Soft or Small speakers, or drag the seven sliders and save your own. It's for everything you play, and you hear a
   change right away. When the music would get too loud, it's turned down a little so it doesn't crackle. Off until you
   turn it on. - 1.19.15
+- Fixed: an album with a different artist for every song was shown as many albums of one song. Songs in the same
+  folder with the same album name are one album now, by “Various artists” or by who made most of it; CD1 and CD2
+  count as one folder. Two albums that only share their name stay apart, and nothing changes in your files. - 1.19.15
 
 ### 1.19.14 (2026-12-15)
 - Plugins can play a short piece of a song for you to listen to first, on the player's output and at its
@@ -278,6 +281,11 @@ wasn't kept.
 ## Plugins
 
 ### Discord status
+**1.2.0** (2026-12-19)
+- Shows the album's cover on your profile instead of the logo, if you turn that on: Settings › Plugins › Discord
+  status › “Show the album's cover”. Discord only shows pictures from the internet, so the album's name and artist are
+  looked up at Apple Music, Deezer and MusicBrainz. It only uses a cover when it's sure; otherwise the logo shows.
+
 **1.1.0** (2026-12-15)
 - Its settings are in Settings › Plugins › Discord status, instead of the sidebar.
 

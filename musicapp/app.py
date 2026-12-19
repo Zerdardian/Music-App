@@ -10,7 +10,7 @@ import sys
 import time
 import tkinter as tk
 import unicodedata
-from collections import defaultdict
+from collections import Counter, defaultdict
 from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
 
@@ -38,7 +38,8 @@ from .core.loudness import LoudnessStore
 from .core.recycle import to_recycle_bin
 from .core.artists import UNKNOWN as UNKNOWN_ARTIST, WHOLE, artist_keys, display_name, is_artist, set_whole, \
     split_names, splits
-from .core.covers import CoverStore, album_key
+from .core.albumgroups import VARIOUS, AlbumGroups
+from .core.covers import CoverStore
 from .ui.dragdrop import FilesFromOutside, SongDrag
 from .ui.closing import ASK, CHOICES, CLOSE, MINI, MINIMISE, QUIT, TASKBAR, TRAY, ButtonQuestion
 from .ui.hover import CellHover
@@ -548,7 +549,8 @@ class MusicApp:
         self.best_var = tk.BooleanVar(value=True)    # Settings › Library
         self._doubles_due = False   # look for them at the next _tick
         self._doubles_later = False # …once the playing song is over: its copy can't be hidden now
-        self.loader = Loader(self.covers, self.cache, self.doubles)  # reads files in the background
+        self.groups = AlbumGroups() # which songs are one album, also with many artists
+        self.loader = Loader(self.covers, self.cache, self.doubles, self.groups)  # reads files in the background
         self._polling = False
         self._scan_added = 0
         self._unloaded_saved = []   # saved library entries not loaded yet
@@ -1635,10 +1637,10 @@ class MusicApp:
             return {"key": key, "title": key[2], "artist": key[1], "year": "", "count": 0}
         metas = [self.meta[p] for p in tracks]
         first = metas[0]
-        artist = first["albumartist"]
-        if not artist:
-            artists = {m["artist"] for m in metas if m["artist"]}
-            artist = artists.pop() if len(artists) == 1 else ("Various artists" if artists else "")
+        by = Counter(m["albumartist"] or m["artist"] for m in metas)
+        artist = next((a for a in by if a.strip().casefold() == key[1]), "") if is_album(key) else next(iter(by))
+        if not artist:                  # (in many albums every song has its own: see core/albumgroups.py)
+            artist = VARIOUS if any(by) else ""
         years = sorted(m["year"] for m in metas if m["year"])
         return {"key": key, "title": first["album"], "artist": artist,
                 "year": years[0] if years else "", "count": len(tracks)}
@@ -2276,7 +2278,12 @@ class MusicApp:
         return smartlists.Context(
             self.meta, self.history.plays, self.history.last_heard, self.added.get,
             lambda p: p in self.favourites, self.playlists, lambda p: self._artist_names_of(p),
-            self.plugins.rule_fields())
+            self.plugins.rule_fields(), album_by=self._album_by)
+
+    def _album_by(self, path):
+        """Who a song's album is by, in small letters, to sort albums; None without an album."""
+        album = self.track_album.get(path)
+        return album[1] if is_album(album) else None
 
     def _artist_names_of(self, path):
         return split_names((self.meta.get(path) or {}).get("artist") or "")
@@ -2993,6 +3000,53 @@ class MusicApp:
                 self._rebuild_in_place()
         return len(added)
 
+    def _regroup_albums(self):
+        """Look again at which songs are one album (see core/albumgroups.py): after loading, and when songs changed,
+        moved or went away. True if an album changed: what's on the screen isn't updated yet then."""
+        if self.scanning:
+            return False                # (not every song is there yet: it's done at the end)
+        self.groups.learn((p, self.meta[p]) for p in self.library)
+        moved = defaultdict(set)        # new key -> the keys its songs had
+        for path in self.library:
+            old, key = self.track_album[path], self.groups.key(path, self.meta[path])
+            if key != old:
+                self.track_album[path] = key
+                self.album_rows[key].add(path)
+                self.album_rows[old].discard(path)
+                moved[key].add(old)
+        if moved:
+            self._series_cache.clear()
+            self._artist_infos.clear()
+            olds = set().union(*moved.values())
+            for key, before in moved.items():
+                if not self.covers.has_cover(key):
+                    for old in before:
+                        kind, file = self.covers.source(old) or (None, None)
+                        if (kind == "image" or self.track_album.get(file) == key) and self.covers.adopt(key, old):
+                            break
+                    else:
+                        if any(map(self.covers.has_cover, before)):
+                            self.covers.reload(key, sorted(self.album_rows[key]))
+            for old in olds:
+                if not self.album_rows[old]:
+                    del self.album_rows[old]
+                    self.covers.forget(old)
+                elif self.track_album.get((self.covers.source(old) or (0, None))[1], old) != old:
+                    self.covers.reload(old, sorted(self.album_rows[old]))       # (its cover was in a song that left)
+            for key in olds | set(moved):
+                for grid in (self.album_grid, self.artist_grid, self.series_grid):
+                    grid.forget_cover(key)
+        # What the user chose for an album that's part of a larger one now
+        self.series.follow(self.groups.now, self.album_rows)
+        self.artist_info.follow(self.groups.now, self.album_rows)
+
+        def same(view):
+            """The album that was open, or plays, can have another key now."""
+            new = [key for key, before in moved.items() if view in before]
+            return new[0] if len(new) == 1 and is_album(view) and view not in self.album_rows else view
+        self.view, self.queue_src = same(self.view), same(self.queue_src)
+        return bool(moved)
+
     def _apply_album_cover(self, key):
         """An album just got its cover: swap the placeholder on its rows that
         show a picture, and update the now-playing cover if it's this album."""
@@ -3056,7 +3110,8 @@ class MusicApp:
 
         def key(path):
             m = self.meta[path]
-            album_order = (text(m["albumartist"] or m["artist"]), text(m["album"]),
+            by = self._album_by(path)
+            album_order = (text(m["albumartist"] or m["artist"]) if by is None else by, text(m["album"]),
                            m["discnumber"], m["tracknumber"], text(m["title"]))
             if column == "title":
                 return (text(m["title"]), text(m["artist"]))
@@ -3210,7 +3265,7 @@ class MusicApp:
                 if rows is not None:
                     rows.discard(old)
                     rows.add(new)
-            key, new_key = self.track_album.pop(old, None), album_key(new, meta)
+            key, new_key = self.track_album.pop(old, None), self.groups.key(new, meta)
             rows = self.album_rows.get(key)
             if rows is not None:
                 rows.discard(old)
@@ -3258,6 +3313,7 @@ class MusicApp:
             for grid in (self.album_grid, self.artist_grid, self.series_grid):
                 grid.forget_cover(key)
             self.covers.reload(key, sorted(self.album_rows[key]))
+        self._regroup_albums()
 
         self._rebuild_rows()
         if self._grid_shown is None:
@@ -3406,7 +3462,7 @@ class MusicApp:
             self._search_text.pop(path, None)
             self._drop_artist(path)
             self._add_artist(path, meta)
-            old_key, new_key = self.track_album[path], album_key(path, meta)
+            old_key, new_key = self.track_album[path], self.groups.key(path, meta)
             if old_key != new_key:
                 rows = self.album_rows[old_key]
                 rows.discard(path)
@@ -3423,6 +3479,7 @@ class MusicApp:
 
         if details:
             self._series_cache.clear()
+        regrouped = bool(details) and self._regroup_albums()
         # Covers of the albums that changed: look them up again.
         if touched_keys:
             self.series_head.again()
@@ -3433,6 +3490,9 @@ class MusicApp:
                 songs = sorted(self.album_rows[key])
                 self.covers.reload(key, songs) or self.covers.reload(
                     key, [p for p in map(self.doubles.copy_of, songs[:3]) if p])
+        if regrouped:
+            touched_keys.add(self.view)
+            self._update_now_playing()
         if touched_keys and self.rows:
             self._refresh_cover_images()  # new cover images have new names: only changed rows update
         if is_album(self.view) and self.view not in self.album_rows:
@@ -3578,6 +3638,10 @@ class MusicApp:
             return
         self._polling = False
         self._unloaded_saved = []
+        if self._regroup_albums():
+            if self._grid_shown is None:
+                self._rebuild_in_place()
+            self._update_now_playing()
         self._resume = None  # last song never showed up (deleted or moved): start fresh
         if known is not None:
             # Start-up: only songs that weren't in the library last time are news.
@@ -3780,6 +3844,7 @@ class MusicApp:
             self._drop_artist(path)
         self.library[:] = [p for p in self.library if p not in doomed]
         self._series_cache.clear()
+        self._regroup_albums()
         if is_album(self.view) and self.view not in self.album_rows:
             self.view = ALBUMS  # removed the whole album we were looking at
             self._select_nav()
@@ -4023,6 +4088,7 @@ class MusicApp:
         self.meta.clear()
         self._search_text.clear()
         self.track_album.clear()
+        self.groups.learn(())
         self.album_rows.clear()
         self.artist_rows.clear()
         self.track_artists.clear()
@@ -5673,6 +5739,7 @@ class MusicApp:
         saved = data.get("library", data.get("playlist", []))
         self._unloaded_saved = [os.path.normpath(p) for p in saved]
         self._startup_known = set(self._unloaded_saved)
+        self.groups.learn(self.cache.songs(self._unloaded_saved))       # (as it was: looked at again once it's loaded)
         # Saved order first, then anything new found in the folders.
         self.scan(iter(self._unloaded_saved))
         for folder in self.folders:

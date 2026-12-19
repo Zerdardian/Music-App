@@ -325,6 +325,25 @@ class CoverStore:
         self._large = (key, photo)
         return photo
 
+    def adopt(self, key, old):
+        """An album got another key: it keeps its cover."""
+        with self._lock:
+            source, entry = self._source.get(old), self._thumb_cache.get(_key_text(old))
+            if source is None or old not in self._thumbs:
+                return False
+            self._source[key] = source
+            if entry is not None:
+                self._thumb_cache[_key_text(key)] = entry
+        self._thumbs[key] = self._thumbs[old]
+        if self._large[0] == old:
+            self._large = (key, self._large[1])
+        return True
+
+    def source(self, key):
+        """Where an album's cover comes from: ("embedded", song), ("image", file) or None."""
+        with self._lock:
+            return self._source.get(key)
+
     def forget(self, key):
         with self._lock:
             self._source.pop(key, None)

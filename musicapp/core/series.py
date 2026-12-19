@@ -210,6 +210,11 @@ class Series:
         """Is it one the user made?"""
         return sid not in {_id(name) for name in KNOWN}
 
+    def follow(self, now, albums):
+        """Albums became part of a larger one: now(old key) is the new one; albums: the ones there are."""
+        for old in [k for k in self.albums if k not in albums and now(k) in albums]:
+            self.albums.setdefault(now(old), self.albums.pop(old))
+
     def set_album(self, album, sid):
         """This album is in that series ("" = none)."""
         self.albums[album] = sid

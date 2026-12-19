@@ -146,8 +146,9 @@ class Context:
     """What the rules look at, besides the songs' details. Built once per refresh."""
 
     def __init__(self, meta, plays, last_heard, added, favourite, playlists, artist_names, plugin_fields=None,
-                 now=None):
+                 now=None, album_by=None):
         self.meta = meta
+        self.album_by = album_by or (lambda path: None)     # path -> who its album is by, to sort albums
         self.plays = plays                  # path -> times played
         self.last_heard = last_heard        # path -> epoch seconds, 0 = never
         self.added = added                  # path -> epoch seconds or None
@@ -271,7 +272,7 @@ def _order_key(order, ctx):
 
     def album(p):
         m = meta.get(p) or {}
-        return ((m.get("albumartist") or m.get("artist") or "").casefold(), (m.get("album") or "").casefold(),
+        return (ctx.album_by(p) or (m.get("albumartist") or m.get("artist") or "").casefold(), (m.get("album") or "").casefold(),
                 m.get("discnumber") or 0, m.get("tracknumber") or 999, os.path.basename(p).casefold())
     return album
 

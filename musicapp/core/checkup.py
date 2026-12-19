@@ -7,6 +7,7 @@ soundtracks are left out.
 import re
 from collections import Counter, defaultdict
 
+from .albumgroups import VARIOUS
 from .filenames import is_steam
 from .jsonfile import load_json, write_json
 
@@ -64,6 +65,8 @@ def spelled_twice(meta, album_rows, not_same=()):
                 continue
             largest = max(keys, key=lambda k: (len(songs[k]), k))
             by = Counter(meta[p]["albumartist"] or meta[p]["artist"] for p in songs[largest]).most_common(1)[0][0]
+            if largest[1].startswith(VARIOUS.casefold()):
+                by = VARIOUS
             group.append({"name": Counter(meta[p]["album"].strip() for p in paths).most_common(1)[0][0],
                           "artist": by if len(keys) == 1 else f"{by} and others" if by else "Several artists",
                           "by": by, "key": largest, "songs": paths, "fixed": all(map(is_steam, paths))})

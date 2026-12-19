@@ -14,7 +14,6 @@ import queue
 import threading
 import time
 
-from .covers import album_key
 from .player import read_metadata
 
 CACHE_VERSION = 1
@@ -41,6 +40,11 @@ class MetaCache:
         if entry and entry["mtime"] == stat.st_mtime and entry["size"] == stat.st_size:
             return entry
         return None
+
+    def songs(self, paths):
+        """[(path, meta)] of these songs, as far as they're known, without looking if their files changed."""
+        with self._lock:
+            return [(p, self._entries[p]["meta"]) for p in paths if p in self._entries]
 
     def put(self, path, stat, meta, art=None):
         with self._lock:
@@ -86,8 +90,9 @@ class MetaCache:
 class Loader:
     """Worker thread: turns paths into (path, meta, album key, cover thumbnail) rows."""
 
-    def __init__(self, covers, cache, doubles):
+    def __init__(self, covers, cache, doubles, groups):
         self.covers = covers
+        self.groups = groups           # which songs are one album (see albumgroups.py)
         self.cache = cache
         self.doubles = doubles         # hidden copies can lend a song details and a cover (see formats.py)
         self._borrowed = set()         # albums a cover was looked for in a hidden copy
@@ -168,7 +173,7 @@ class Loader:
             self.cache.put(path, stat, meta)
 
         meta = self.doubles.fill(path, meta)
-        key = album_key(path, meta)
+        key = self.groups.key(path, meta)
         thumb, art_now = self.covers.find_thumb(key, path, art)
         if art_now is not None and art_now != art:
             self.cache.set_art(path, art_now)

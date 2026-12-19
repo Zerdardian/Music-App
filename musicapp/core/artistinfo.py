@@ -80,6 +80,13 @@ class ArtistInfo:
     def name(self, key):
         return self.data.get(_name(key), {}).get("name")
 
+    def follow(self, now, albums):
+        """The same as Series.follow(), for the covers that were chosen."""
+        for entry in self.data.values():
+            cover = entry.get("cover")
+            if cover is not None and cover not in albums and now(cover) in albums:
+                entry["cover"] = now(cover)
+
     def keys(self):
         return [("artist", name) for name in self.data]
 
