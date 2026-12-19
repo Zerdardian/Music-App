@@ -60,9 +60,38 @@ OVERVIEW = """/* This comes on top of the standard look. The parts:
 """
 
 
-def standard():
-    """The overlay's own CSS, as a starting point."""
-    with open(os.path.join(HERE, "overlay.html"), encoding="utf-8") as f:
+COUNTDOWN = """/* This comes on top of the standard look. The parts:
+
+   #panel     everything together, with the background
+   #label     the text above the time
+   #time      the time that's left
+   #bar       the bar under it
+   #done      the part of it that's over
+
+   body.left  body.center  body.right   the chosen place
+   body.soon                         the last minute
+   body.over                         the stream starts: #time has the
+                                     other text, and #label is gone
+   body.shown                        it's visible (opacity of #panel)
+
+   var(--accent)  var(--text)  var(--soft)   the colours
+   1rem is 10 pixels, and grows along with the size in OBS */
+
+#panel {
+  border-radius: 3rem;
+  border: .3rem solid var(--accent);
+}
+
+/* the last minute */
+body.soon #time {
+  color: var(--accent);
+}
+"""
+
+
+def standard(page="overlay.html"):
+    """The overlay's (or the countdown's) own CSS, as a starting point."""
+    with open(os.path.join(HERE, page), encoding="utf-8") as f:
         page = f.read()
     return page.split("/* parts */", 1)[1].split("/* end of parts */", 1)[0].strip() + "\n"
 
@@ -141,8 +170,8 @@ def translate(text):
 
 
 class Styling:
-    def __init__(self, api, changed):
-        """changed(): called when the CSS for the overlay, or the message about it, is new."""
+    def __init__(self, api, changed, file="style.scss"):
+        """file: where the user's text is kept. changed(): called when the CSS for the overlay, or the message about it, is new."""
         self.api = api
         self.changed = changed
         self.css = ""            # what the overlay uses
@@ -150,7 +179,7 @@ class Styling:
         self.needs_sass = False
         self.installing = False
         self.install_error = ""
-        self._path = os.path.join(api.data_dir, "style.scss")
+        self._path = os.path.join(api.data_dir, file)
         self._round = 0          # goes up with each change, so only the last one counts
         self._unsaved = False
         try:
@@ -203,6 +232,10 @@ class Styling:
                 self.css = css
             self.changed()
         self.api.run_in_background(work, done)
+
+    def again(self):
+        self.needs_sass = False
+        self._use(self._round)
 
     def add_sass(self):
         if self.installing:

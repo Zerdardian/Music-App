@@ -263,6 +263,14 @@ class PluginAPI:
             song["position"] = self._app.player.position
         return song
 
+    @property
+    def starting_soon(self):
+        """While the music until the stream starts is on ("Starting soon…" in the menu of the moon): {"left": seconds,
+        "end": when, "began": when it was started (both time.time())}; left is 0 for a second when it starts.
+        Otherwise None."""
+        soon = self._app.soon
+        return None if soon is None else {"left": soon.left, "end": soon.end, "began": soon.began}
+
     def song(self, path):
         """One song of the library as a dict (path, title, artist, album, album_artist, length), or None."""
         m = self._app.meta.get(path)

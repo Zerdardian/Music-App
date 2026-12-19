@@ -272,7 +272,9 @@ class NextBlock:
             canvas.create_rectangle(0, at + 6, width, at + 7, fill=colors["TRACK_BG"], width=0)
             y = at + 14
         first, source = "Then" if songs else "Next", self.app.source_name()
-        if how == "shuffle":
+        if how == "soon":               # (what waits in Up next plays after it)
+            text = "Now first, until your stream starts" if songs else "Until your stream starts"
+        elif how == "shuffle":
             text = f"{first}, shuffled from {source}"
         elif coming:
             text = f"{first}, from {source}"

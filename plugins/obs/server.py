@@ -25,6 +25,8 @@ class Server:
         self.cover = (0, None)       # (song number, PNG bytes or None)
         self.picture = None          # of who requested the song: PNG bytes or None
         self.style = ""              # the user's own CSS
+        self.countdown = {}          # the same as state and style, for the countdown
+        self.countdown_style = ""
         self._server = None
 
     @property
@@ -63,6 +65,13 @@ class Server:
                 if path == "/requester":
                     png = owner.picture
                     return self.answer(200, png, "image/png") if png else self.answer(404)
+                if path == "/countdown":
+                    with open(os.path.join(HERE, "countdown.html"), "rb") as f:
+                        return self.answer(200, f.read(), "text/html; charset=utf-8")
+                if path == "/countdown/state":
+                    return self.answer(200, json.dumps(owner.countdown).encode(), "application/json")
+                if path == "/countdown/style":
+                    return self.answer(200, owner.countdown_style.encode(), "text/css; charset=utf-8")
                 if path == "/style":
                     return self.answer(200, owner.style.encode(), "text/css; charset=utf-8")
                 return self.answer(404)

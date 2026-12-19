@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Countdown</title>
+<style>
+/* 1rem = 1/10 of the design's size unit: the script scales it to the size of the source in OBS. */
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: transparent; }
+body { font-family: "Segoe UI", "Yu Gothic UI", "Malgun Gothic", sans-serif; color: var(--text); display: flex;
+       align-items: center; justify-content: center;
+       --text: #fff; --soft: #ffffffb8; --accent: #1db954; --back: 18 20 26; --alpha: .9; }
+/* parts */
+#panel { margin: 1rem; padding: 1.4rem 3rem 1.8rem; min-width: 32rem; max-width: calc(100vw - 2rem); text-align: center;
+         border-radius: 1.6rem; background: rgb(var(--back) / var(--alpha)); opacity: 0; transform: translateY(2rem);
+         transition: opacity .5s ease, transform .5s ease, background-color .6s ease; }
+body.shown #panel { opacity: 1; transform: none; }
+#label { font-size: 2.2rem; line-height: 1.3; color: var(--soft); }
+#time { font-size: 7.2rem; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#bar { height: .5rem; margin-top: 1rem; border-radius: 1rem; background: rgb(128 128 128 / .38); overflow: hidden; }
+#done { height: 100%; width: 0; border-radius: inherit; background: var(--accent); }
+/* the place */
+body.left { justify-content: flex-start; }
+body.left #panel { text-align: left; }
+body.right { justify-content: flex-end; }
+body.right #panel { text-align: right; }
+/* the stream starts */
+body.over #time { font-size: 4.6rem; line-height: 1.5; color: var(--accent); }
+/* no background: a shadow keeps it readable */
+body.bare #panel { text-shadow: 0 .1rem .3rem #000, 0 0 .8rem #000c; }
+[hidden] { display: none !important; }
+
+/* end of parts */
+
+/* ?preview: something behind it, instead of your stream */
+html.preview { background: linear-gradient(120deg, #35506b, #6b4a63 55%, #97724f); }
+</style>
+<style id="colors"></style>
+<style id="own"></style>
+</head>
+<body class="center">
+<div id="panel">
+  <div id="label"></div>
+  <div id="time"></div>
+  <div id="bar"><div id="done"></div></div>
+</div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const SIZE = [480, 200];
+const preview = new URLSearchParams(location.search).has("preview");
+if (preview) document.documentElement.classList.add("preview");
+const opened = performance.now();
+let now = null, got = 0, style = 0;
+
+function scale() {
+  let size = Math.min(innerWidth / SIZE[0], innerHeight / SIZE[1]) * 10;
+  if (preview) size = Math.min(size, 16);
+  document.documentElement.style.fontSize = size + "px";
+}
+
+function clock(seconds) {
+  seconds = Math.max(0, Math.ceil(seconds - .05));
+  const two = n => String(n).padStart(2, "0"), h = Math.floor(seconds / 3600), m = Math.floor(seconds / 60) % 60;
+  return (h ? h + ":" + two(m) : m) + ":" + two(seconds % 60);
+}
+
+// Without a countdown, the preview has an example: 75 seconds, then the text at the end, and again.
+function example(s) {
+  const at = (performance.now() - opened) / 1000 % 85;
+  return { ...s, on: true, left: Math.max(0, 75 - at), over: at >= 75, whole: 120 };
+}
+
+async function refresh() {
+  try {
+    const answer = await fetch("/countdown/state", { cache: "no-store" });
+    let state = await answer.json();
+    if (preview && !("left" in state)) state = example(state);
+    if (preview) state.on = true;
+    now = state;
+    got = performance.now();
+    if (now.style !== style) {
+      const css = await fetch("/countdown/style", { cache: "no-store" });
+      $("own").textContent = await css.text();
+      style = now.style;
+    }
+  } catch {
+    now = null;                       // the player is closed
+  }
+  draw();
+}
+
+function draw() {
+  const body = document.body;
+  if (now && now.on) {
+    const look = now.look, left = now.left - (performance.now() - got) / 1000, over = now.over || left <= 0;
+    // In a style sheet before the user's own, so that one can change them.
+    const text = "body {" + Object.entries({ ...now.colors, alpha: look.back / 100 })
+      .map(([name, value]) => `--${name}: ${value};`).join(" ") + "}";
+    if ($("colors").textContent !== text) $("colors").textContent = text;
+    for (const side of ["left", "center", "right"]) body.classList.toggle(side, look.side === side);
+    body.classList.toggle("over", over);
+    body.classList.toggle("soon", !over && left <= 60);
+    body.classList.toggle("bare", !look.back);
+    $("label").textContent = look.text;
+    $("label").hidden = over || !look.text;
+    const time = over ? look.end : clock(left);
+    if ($("time").textContent !== time) $("time").textContent = time;
+    $("bar").hidden = over || !look.bar;
+    $("done").style.width = Math.min(100, Math.max(0, 1 - left / (now.whole || 1)) * 100) + "%";
+    body.classList.toggle("shown", !over || !!look.end);
+  } else body.classList.remove("shown");
+}
+
+addEventListener("resize", scale);
+scale();
+(async () => { for (;;) { await refresh(); await new Promise(done => setTimeout(done, 500)); } })();
+setInterval(draw, 100);
+</script>
+</body>
+</html>

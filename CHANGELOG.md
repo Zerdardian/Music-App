@@ -26,6 +26,13 @@ wasn't kept.
 - Fixed: an album with a different artist for every song was shown as many albums of one song. Songs in the same
   folder with the same album name are one album now, by “Various artists” or by who made most of it; CD1 and CD2
   count as one folder. Two albums that only share their name stay apart, and nothing changes in your files. - 1.19.15
+- Starting soon: the moon (the sleep timer) › “Starting soon…”. Say when your stream starts and where the music comes
+  from, and the player picks songs that end at that moment. Choose a last song if you like, and whether the music stops
+  then or goes on with a list. - 1.19.15
+- While it runs, the moon shows the songs with the time each one starts. Skip a song or pause, and it picks other songs
+  so it's still on time; “5 min later” moves the start. Songs in Up next, such as song requests, wait until the stream
+  starts. - 1.19.15
+- Plugins can see how long it is until the stream starts. - 1.19.15
 
 ### 1.19.14 (2026-12-15)
 - Plugins can play a short piece of a song for you to listen to first, on the player's output and at its
@@ -296,6 +303,14 @@ wasn't kept.
 - Choose what to show, and what's in the list of people after "Listening to".
 
 ### OBS overlay
+**1.2.0** (2026-12-19)
+- A countdown until your stream starts, for the player's “Starting soon…”: the time, a text above it, and “Starting now!”
+  at the end. It's empty when nothing is counting. It's a source of its own, with its own link. Off until you turn it on:
+  Settings › Plugins › OBS overlay › Countdown.
+- Change its texts, side, background and bar there, or write your own CSS for it on the Styling page. That's kept apart
+  from the styling of the song.
+- Needs Music Player 1.19.15.
+
 **1.1.0** (2026-12-15)
 - Its settings are in Settings › Plugins › OBS overlay, instead of a window of its own.
 
@@ -310,6 +325,9 @@ wasn't kept.
 - The song that's playing as a wide bar, a card or only text, with colours from the cover. - 0.1.0
 
 ### Twitch
+**1.4.1** (2026-12-19)
+- `!when` counts the time until your stream starts, while the player's “Starting soon…” is on: requests wait for that.
+
 **1.4.0** (2026-12-15)
 - `!like`: a viewer likes the song that's playing, once for each song, and chat hears how many likes it
   has. It isn't your own Favourites: chat can't change those. The command and its texts can be changed on

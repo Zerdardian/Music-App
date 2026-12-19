@@ -2,6 +2,7 @@
 
     server.py     gives OBS the page and what's playing
     overlay.html  the page: how it looks, and when it shows
+    countdown.html  the same for the countdown to the start of the stream: a source of its own
     styling.py    the user's own CSS or SCSS
     window.py     the window: the link for OBS, the choices, and the styling
 """
@@ -12,7 +13,7 @@ import pathlib
 import time
 
 from .server import Server
-from .styling import Styling
+from .styling import Styling, installed
 from .window import PAGES, OverlayWindow
 
 DEFAULTS = {"port": 8767,
@@ -26,7 +27,16 @@ DEFAULTS = {"port": 8767,
             "requester": True,      # who requested the song (from the Twitch plugin)
             "picture": True,        # and their profile picture
             "example": False,       # an example request in the preview (never in OBS)
-            "own_style": True}      # use the user's own styling (see styling.py)
+            "own_style": True,      # use the user's own styling (see styling.py)
+            # The countdown to the start of the stream ("Starting soon" in the player)
+            "countdown": False,
+            "countdown_text": "Stream starts in",
+            "countdown_end": "Starting now!",
+            "countdown_side": "center",     # left, center or right
+            "countdown_back": 90,           # like opacity
+            "countdown_bar": True,
+            "countdown_own_style": True}
+OVER = 30                           # seconds that the text at the end shows
 LOOK = ("layout", "side", "opacity", "seconds", "paused", "progress", "picture", "example")
 DARK = {"text": "#ffffff", "soft": "#ffffffb8", "accent": "#1db954", "back": "18 20 26"}
 LIGHT = {"text": "#15171c", "soft": "#15171cb8", "accent": "#12823b", "back": "248 248 250"}
@@ -35,7 +45,7 @@ COVER = 512                         # pixels
 # page only now and then (after a while, minutes apart), and this looks every second.
 WAITING = """<!DOCTYPE html>
 <meta charset="utf-8">
-<title>Now playing</title>
+<title>%(title)s</title>
 <script>
 (async () => {
   for (;;) {
@@ -70,9 +80,12 @@ class Overlay:
         self._picture = start       # of the profile picture
         self._style = start         # of the user's styling
         self._started = 0.0
+        self._count_style = start   # of the styling of the countdown
+        self._counted = None        # the last countdown: {"left", "end", "began"}
         self._cover = 0             # 0 = no cover (yet), else it goes up when there's a new one
         self._accent = None         # the cover's colour, if it has a clear one
         self.styling = Styling(api, self._styled)
+        self.count_styling = Styling(api, self._styled, "countdown.scss")
         self._make_link()
         api.on("song_started", self._song_started)
         self._update()
@@ -83,17 +96,25 @@ class Overlay:
     def page(self):
         return f"http://127.0.0.1:{self.settings['port']}/"
 
+    @property
+    def count_page(self):
+        return self.page + "countdown"
+
     def _make_link(self):
-        """The link for OBS: to the file that waits for the player, or else to the page itself."""
-        path = os.path.join(self.api.data_dir, "overlay.html")
+        """The links for OBS: to the files that wait for the player, or else to the pages themselves."""
+        self.link = self._link("overlay.html", self.page, "Now playing")
+        self.count_link = self._link("countdown.html", self.count_page, "Countdown")
+
+    def _link(self, file, page, title):
+        path = os.path.join(self.api.data_dir, file)
         try:
             os.makedirs(self.api.data_dir, exist_ok=True)
             with open(path, "w", encoding="utf-8", newline="\n") as f:
-                f.write(WAITING % {"page": self.page})
-            self.link = pathlib.Path(os.path.abspath(path)).as_uri()
+                f.write(WAITING % {"page": page, "title": title})
+            return pathlib.Path(os.path.abspath(path)).as_uri()
         except (OSError, ValueError) as exc:
             self.api.log(f"can't make the file for OBS: {exc!r}")
-            self.link = self.page
+            return page
 
     def change(self, **settings):
         self.settings.update(settings)
@@ -102,15 +123,22 @@ class Overlay:
             self.server.stop()
             self.server.start(self.settings["port"])
             self._make_link()
-        if "own_style" in settings:
+        if "own_style" in settings or "countdown_own_style" in settings:
             self._styled()
         self._update()
 
     def _styled(self):
+        for style in (self.styling, self.count_styling):
+            if style.needs_sass and not style.installing and installed():       # (added for the other one)
+                style.again()
         css = self.styling.css if self.settings["own_style"] else ""
         if css != self.server.style:
             self.server.style = css
             self._style += 1
+        css = self.count_styling.css if self.settings["countdown_own_style"] else ""
+        if css != self.server.countdown_style:
+            self.server.countdown_style = css
+            self._count_style += 1
         if self.window is not None:
             self.window.refresh_styling()
 
@@ -186,6 +214,24 @@ class Overlay:
                          requester=request["user"],
                          picture=self._picture if request["picture"] else 0)
         self.server.state = state
+        self._count(colors)
+
+    def _count(self, colors):
+        """What the countdown shows. After it, the other text for a while; nothing when it was stopped."""
+        now, soon, last = time.time(), self.api.starting_soon, self._counted
+        if soon is not None:
+            self._counted = last = soon
+        elif last is not None and (last["left"] > 1 or now - last["end"] > OVER):
+            self._counted = last = None
+        state = {"on": False, "style": self._count_style, "colors": colors,
+                 "look": {key: self.settings["countdown_" + key] for key in ("text", "end", "side", "back", "bar")}}
+        if last is not None:
+            left = max(0.0, last["end"] - now)
+            state.update(on=self.settings["countdown"], left=round(left, 2), over=left <= 0 and now - last["end"] <= OVER,
+                         whole=round(last["end"] - last["began"], 2))
+            if left <= 0 and now - last["end"] > OVER:
+                state["on"] = False
+        self.server.countdown = state
 
     # ------------------------------------------------------------ its pages in Settings
     def open(self):
@@ -200,6 +246,7 @@ class Overlay:
         if self.window is not None:
             self.window.closed()
         self.styling.save()
+        self.count_styling.save()
 
 
 _plugin = None

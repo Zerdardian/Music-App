@@ -167,7 +167,10 @@ class Requests:
         if places:
             songs = [self.api.song(path) for path in waiting[:places[0] + 1]]
             wait = sum(s["length"] or 0 for s in songs[:-1])
-            if now is not None:
+            soon = getattr(self.api, "starting_soon", None)
+            if soon is not None:            # (requests wait until the stream starts)
+                wait += soon["left"]
+            elif now is not None:
                 wait += max(0, (now["length"] or 0) - (now["position"] or 0))
             part, number = self.plugin.texts.part, places[0] + 1
             return self.say("when", songs[-1], minutes=max(1, round(wait / 60)), number=number,

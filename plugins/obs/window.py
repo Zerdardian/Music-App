@@ -1,5 +1,6 @@
 """The overlay's pages in Settings, under Plugins › OBS overlay: Overlay (the link for OBS, and the
-choices) and Styling (the user's own CSS or SCSS)."""
+choices), Countdown (the same for the countdown to the start of the stream) and Styling (the user's own CSS or
+SCSS for both)."""
 
 import tkinter as tk
 import webbrowser
@@ -7,8 +8,8 @@ from tkinter import messagebox, ttk
 
 from . import styling
 
-PAGES = ("Overlay", "Styling")
-OVERLAY, STYLING = range(2)
+PAGES = ("Overlay", "Countdown", "Styling")
+OVERLAY, COUNTDOWN, STYLING = range(3)
 WIDTH = 570                     # of longer texts
 SIZES = {"bar": (640, 140), "card": (300, 410), "words": (640, 100)}      # same as in overlay.html
 # setting -> (label, {value: text})
@@ -21,132 +22,46 @@ CHOICES = {
     "seconds": ("When to show it", {0: "All the time", 5: "5 seconds per song", 8: "8 seconds per song",
                                     10: "10 seconds per song", 15: "15 seconds per song", 30: "30 seconds per song"}),
 }
+COUNTDOWN_SIZE = (480, 200)     # same as in countdown.html
+COUNT_TEXTS = {"countdown_text": "Text above the time", "countdown_end": "When the stream starts"}
+COUNT_CHOICES = {
+    "countdown_side": ("Place in the source", {"left": "Left", "center": "Middle", "right": "Right"}),
+    "countdown_back": CHOICES["opacity"],
+}
 TICKS = {"progress": "Show how far the song is",
          "requester": "Show who requested the song (with the Twitch plugin)",
          "picture": "With their profile picture",
          "paused": "Also show it while the music is paused"}
 
 
-class OverlayWindow:
-    """The pages, made by Settings (see api.add_settings). The name is from when it was a window of its own."""
-    last_page = OVERLAY
+class StyleEditor:
+    """The editor for one of the two stylings. setting: the one that turns it on; about: (the example with an overview
+    of the parts, the page with the standard look)."""
 
-    def __init__(self, plugin, host):
-        self.plugin = plugin
-        self.host = host
-        self.api = plugin.api
-        self.colors = self.api.colors()
-        self.win = host.win
-        self.pages = host.frames
-        self._build_overlay(self.pages[OVERLAY])
-        self._build_styling(self.pages[STYLING])
-        self.refresh()
-        self.refresh_styling()
-
-    def show_page(self, index):
-        self.host.show(index)
-
-    def shown(self, index):
-        OverlayWindow.last_page = index
-
-    # ------------------------------------------------------------ Overlay
-    def _build_overlay(self, page):
-        colors = self.colors
-        self._heading(page, "IN OBS", first=True)
-        self.steps = ttk.Label(page, wraplength=WIDTH, justify="left")
-        self.steps.pack(anchor="w")
-        row = ttk.Frame(page)
-        row.pack(fill="x", pady=(10, 0))
-        ttk.Button(row, text="Preview", takefocus=0, command=self._preview).pack(side="right")
-        self.copy_button = ttk.Button(row, text="Copy", style="Accent.TButton", takefocus=0, command=self._copy)
-        self.copy_button.pack(side="right", padx=8)
-        box = tk.Frame(row, bg=colors["PANEL"])
-        box.pack(side="left", fill="x", expand=True)
-        self.link = tk.Entry(box, bg=colors["PANEL"], fg=colors["FG"], readonlybackground=colors["PANEL"],
-                             selectbackground=colors["TRACK_BG"], selectforeground=colors["FG"],
-                             relief="flat", font=("Segoe UI", 10))
-        self.link.pack(fill="x", expand=True, padx=8, pady=6)
-        self.problem = ttk.Label(page, wraplength=WIDTH, justify="left")
-
-        self.look_heading = self._heading(page, "LOOK")
-        self.boxes = {}
-        for key, (label, values) in CHOICES.items():
-            row = ttk.Frame(page)
-            row.pack(fill="x", pady=(0, 6))
-            ttk.Label(row, text=label).pack(side="left")
-            choice = ttk.Combobox(row, state="readonly", width=24, values=list(values.values()))
-            choice.set(values.get(self.plugin.settings[key], self.plugin.settings[key]))
-            choice.pack(side="right")
-            choice.bind("<<ComboboxSelected>>", lambda e, k=key: self._chosen(k))
-            self.boxes[key] = choice
-        self.ticks = {}
-        for key, label in TICKS.items():
-            var = self.ticks[key] = tk.BooleanVar(self.win, self.plugin.settings[key])
-            ttk.Checkbutton(page, text=label, variable=var, takefocus=0,
-                            command=lambda k=key: self.plugin.change(**{k: self.ticks[k].get()})).pack(
-                anchor="w", pady=(4, 0))
-        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
-                  text="Changes show in OBS right away. The overlay hides by itself when the music stops or the "
-                       "player is closed.").pack(anchor="w", pady=(12, 0))
-
-    @staticmethod
-    def _heading(parent, text, first=False):
-        label = ttk.Label(parent, text=text, style="Section.TLabel")
-        label.pack(anchor="w", pady=(0 if first else 18, 6))
-        return label
-
-    def refresh(self):
-        width, height = SIZES[self.plugin.settings["layout"]]
-        self.steps.configure(text="Under Sources, click + and choose Browser. Paste this link as the URL, and set "
-                                  f"Width to {width} and Height to {height}. For a bigger one, use double those numbers. It doesn't matter "
-                                  "whether you open OBS or the player first.")
-        self.link.configure(state="normal")
-        self.link.delete(0, "end")
-        self.link.insert(0, self.plugin.link)
-        self.link.configure(state="readonly")
-        if self.plugin.server.running:
-            self.problem.pack_forget()
-        else:
-            self.problem.configure(text=f"The overlay can't start: another program uses port "
-                                        f"{self.plugin.settings['port']}. Trying again by itself…")
-            self.problem.pack(anchor="w", pady=(8, 0), before=self.look_heading)
-
-    def _chosen(self, key):
-        box = self.boxes[key]
-        self.plugin.change(**{key: list(CHOICES[key][1])[box.current()]})
-        box.selection_clear()
-        self.refresh()
-
-    def _copy(self):
-        self.win.clipboard_clear()
-        self.win.clipboard_append(self.plugin.link)
-        self.copy_button.configure(text="Copied")
-        self.win.after(1500, lambda: self.copy_button.configure(text="Copy"))
-
-    def _preview(self):
-        webbrowser.open(self.plugin.page + "?preview")
-
-    # ------------------------------------------------------------ Styling
-    def _build_styling(self, page):
-        colors = self.colors
+    def __init__(self, plugin, page, win, style, setting, about, preview, example=False):
+        self.plugin, self.win, self.style, self.setting, self.about = plugin, win, style, setting, about
+        colors = self.colors = plugin.api.colors()
         top = ttk.Frame(page)
         top.pack(fill="x", pady=(0, 4))
-        self.own_var = tk.BooleanVar(self.win, self.plugin.settings["own_style"])
+        self.own_var = tk.BooleanVar(win, plugin.settings[setting])
         ttk.Checkbutton(top, text="Use my own styling (CSS or SCSS)", variable=self.own_var, takefocus=0,
-                        command=lambda: self.plugin.change(own_style=self.own_var.get())).pack(side="left")
-        ttk.Button(top, text="Preview", takefocus=0, command=self._preview).pack(side="right")
+                        command=lambda: plugin.change(**{setting: self.own_var.get()})).pack(side="left")
+        ttk.Button(top, text="Preview", takefocus=0, command=preview).pack(side="right")
         self.insert_button = ttk.Button(top, text="Start from…", takefocus=0, command=self._insert_menu)
         self.insert_button.pack(side="right", padx=8)
-
-        self.example_var = tk.BooleanVar(self.win, self.plugin.settings["example"])
-        ttk.Checkbutton(page, text="Show an example request in the preview (never in OBS)", variable=self.example_var,
-                        takefocus=0, command=lambda: self.plugin.change(example=self.example_var.get())).pack(
-            anchor="w", pady=(0, 10))
+        if example:
+            self.example_var = tk.BooleanVar(win, plugin.settings["example"])
+            ttk.Checkbutton(page, text="Show an example request in the preview (never in OBS)", variable=self.example_var,
+                            takefocus=0, command=lambda: plugin.change(example=self.example_var.get())).pack(
+                anchor="w", pady=(0, 10))
+        else:
+            ttk.Label(page, text="Without a countdown, the preview shows an example.", style="Muted.TLabel").pack(
+                anchor="w", pady=(2, 10))
 
         bottom = ttk.Frame(page)                # packed before the editor, so it stays visible
         bottom.pack(side="bottom", fill="x", pady=(10, 0))
         self.sass_button = ttk.Button(bottom, style="Accent.TButton", takefocus=0,
-                                      command=self.plugin.styling.add_sass)
+                                      command=self.style.add_sass)
         self.message = ttk.Label(bottom, wraplength=WIDTH, justify="left")
         self.message.pack(side="left", anchor="w")
         self.message.bind("<Button-1>", self._to_mistake)
@@ -177,7 +92,7 @@ class OverlayWindow:
         self.editor.tag_configure("comment", foreground=colors["MUTED"])
         self.editor.tag_configure("mistake", background="#7f2a2a", foreground="#ffffff")
         self.editor.tag_raise("sel")
-        self.editor.insert("1.0", self.plugin.styling.text)
+        self.editor.insert("1.0", self.style.text)
         self.editor.edit_reset()
         self.editor.edit_modified(False)
         self.editor.bind("<<Modified>>", self._edited)
@@ -196,7 +111,7 @@ class OverlayWindow:
     def _edited(self, event=None):
         if self.editor.edit_modified():
             self.editor.edit_modified(False)        # (this sends the event once more)
-            self.plugin.styling.edit(self.editor.get("1.0", "end-1c"))
+            self.style.edit(self.editor.get("1.0", "end-1c"))
             self._decorate()
 
     def _decorate(self):
@@ -235,8 +150,8 @@ class OverlayWindow:
         menu = tk.Menu(self.win, tearoff=0, bg=colors["PANEL"], fg=colors["FG"],
                        activebackground=colors["TRACK_BG"], activeforeground=colors["FG"])
         menu.add_command(label="A short example, with an overview of the parts",
-                         command=lambda: self._replace(styling.OVERVIEW))
-        menu.add_command(label="The complete standard styling", command=lambda: self._replace(styling.standard()))
+                         command=lambda: self._replace(self.about[0]))
+        menu.add_command(label="The complete standard styling", command=lambda: self._replace(styling.standard(self.about[1])))
         menu.add_separator()
         menu.add_command(label="Nothing (the standard look)", command=lambda: self._replace(""))
         button = self.insert_button
@@ -254,9 +169,9 @@ class OverlayWindow:
         self.editor.see("1.0")
         self.editor.focus_set()
 
-    def refresh_styling(self):
+    def refresh(self):
         """Tell how the styling is doing."""
-        style = self.plugin.styling
+        style = self.style
         mistake, accent = style.mistake, False
         self.editor.tag_remove("mistake", "1.0", "end")
         if style.needs_sass or style.installing:
@@ -271,24 +186,221 @@ class OverlayWindow:
             self.message.configure(wraplength=WIDTH)
             if mistake is not None:
                 where = f"Line {mistake.line}: " if mistake.line else ""
-                text = f"{where}{mistake}\nUntil it's fixed, the overlay keeps the last styling that worked."
+                text = f"{where}{mistake}\nUntil it's fixed, the last styling that worked stays."
                 if mistake.line:
                     self.editor.tag_add("mistake", f"{mistake.line}.0", f"{mistake.line}.end")
             elif not style.text.strip():
                 text = "Type your CSS or SCSS here. It's saved by itself, and shows in OBS and the preview right away."
             else:
-                text, accent = "●  In use" if self.plugin.settings["own_style"] else "Saved, but turned off", True
+                text, accent = "●  In use" if self.plugin.settings[self.setting] else "Saved, but turned off", True
         self.message.configure(text=text, foreground=self.colors[
-            "ACCENT" if accent and self.plugin.settings["own_style"] else "FG"])
+            "ACCENT" if accent and self.plugin.settings[self.setting] else "FG"])
 
     def _to_mistake(self, event=None):
-        mistake = self.plugin.styling.mistake
+        mistake = self.style.mistake
         if mistake is not None and mistake.line:
             self.editor.see(f"{mistake.line}.0")
             self.editor.mark_set("insert", f"{mistake.line}.0")
             self.editor.focus_set()
 
+    def keep(self):
+        """Settings is closed."""
+        self.style.edit(self.editor.get("1.0", "end-1c"))
+
+
+class OverlayWindow:
+    """The pages, made by Settings (see api.add_settings). The name is from when it was a window of its own."""
+    last_page = OVERLAY
+    last_style = "song"         # the one that was open on the Styling page
+
+    def __init__(self, plugin, host):
+        self.plugin = plugin
+        self.host = host
+        self.api = plugin.api
+        self.colors = self.api.colors()
+        self.win = host.win
+        self.pages = host.frames
+        self._typing = None
+        self._build_overlay(self.pages[OVERLAY])
+        self._build_countdown(self.pages[COUNTDOWN])
+        self._build_styling(self.pages[STYLING])
+        self.refresh()
+        self.refresh_styling()
+
+    def show_page(self, index):
+        self.host.show(index)
+
+    def shown(self, index):
+        OverlayWindow.last_page = index
+
+    # ------------------------------------------------------------ Overlay
+    def _build_overlay(self, page):
+        colors = self.colors
+        self._heading(page, "IN OBS", first=True)
+        self.steps = ttk.Label(page, wraplength=WIDTH, justify="left")
+        self.steps.pack(anchor="w")
+        self.link = self._link_row(page, lambda: self.plugin.link, self._preview)
+        self.problem = ttk.Label(page, wraplength=WIDTH, justify="left")
+
+        self.look_heading = self._heading(page, "LOOK")
+        self.boxes = {}
+        for key, (label, values) in CHOICES.items():
+            self._choice_row(page, key, label, values)
+        self.ticks = {}
+        for key, label in TICKS.items():
+            var = self.ticks[key] = tk.BooleanVar(self.win, self.plugin.settings[key])
+            ttk.Checkbutton(page, text=label, variable=var, takefocus=0,
+                            command=lambda k=key: self.plugin.change(**{k: self.ticks[k].get()})).pack(
+                anchor="w", pady=(4, 0))
+        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
+                  text="Changes show in OBS right away. The overlay hides by itself when the music stops or the "
+                       "player is closed.").pack(anchor="w", pady=(12, 0))
+
+    def _link_row(self, page, link, preview):
+        """The link for OBS, with Copy and Preview. Returns the box with the link."""
+        colors = self.colors
+        row = ttk.Frame(page)
+        row.pack(fill="x", pady=(10, 0))
+        ttk.Button(row, text="Preview", takefocus=0, command=preview).pack(side="right")
+
+        def copy():
+            self.win.clipboard_clear()
+            self.win.clipboard_append(link())
+            button.configure(text="Copied")
+            self.win.after(1500, lambda: button.configure(text="Copy"))
+        button = ttk.Button(row, text="Copy", style="Accent.TButton", takefocus=0, command=copy)
+        button.pack(side="right", padx=8)
+        box = tk.Frame(row, bg=colors["PANEL"])
+        box.pack(side="left", fill="x", expand=True)
+        entry = tk.Entry(box, bg=colors["PANEL"], fg=colors["FG"], readonlybackground=colors["PANEL"],
+                         selectbackground=colors["TRACK_BG"], selectforeground=colors["FG"],
+                         relief="flat", font=("Segoe UI", 10))
+        entry.pack(fill="x", expand=True, padx=8, pady=6)
+        return entry
+
+    def _choice_row(self, page, key, label, values):
+        row = ttk.Frame(page)
+        row.pack(fill="x", pady=(0, 6))
+        ttk.Label(row, text=label).pack(side="left")
+        choice = ttk.Combobox(row, state="readonly", width=24, values=list(values.values()))
+        choice.set(values.get(self.plugin.settings[key], self.plugin.settings[key]))
+        choice.pack(side="right")
+        choice.bind("<<ComboboxSelected>>", lambda e: self._chosen(key, values))
+        self.boxes[key] = choice
+
+    @staticmethod
+    def _heading(parent, text, first=False):
+        label = ttk.Label(parent, text=text, style="Section.TLabel")
+        label.pack(anchor="w", pady=(0 if first else 18, 6))
+        return label
+
+    def refresh(self):
+        width, height = SIZES[self.plugin.settings["layout"]]
+        self.steps.configure(text="Under Sources, click + and choose Browser. Paste this link as the URL, and set "
+                                  f"Width to {width} and Height to {height}. For a bigger one, use double those numbers. It doesn't matter "
+                                  "whether you open OBS or the player first.")
+        for box, link in ((self.link, self.plugin.link), (self.count_link, self.plugin.count_link)):
+            box.configure(state="normal")
+            box.delete(0, "end")
+            box.insert(0, link)
+            box.configure(state="readonly")
+        if self.plugin.server.running:
+            self.problem.pack_forget()
+        else:
+            self.problem.configure(text=f"The overlay can't start: another program uses port "
+                                        f"{self.plugin.settings['port']}. Trying again by itself…")
+            self.problem.pack(anchor="w", pady=(8, 0), before=self.look_heading)
+
+    def _chosen(self, key, values):
+        box = self.boxes[key]
+        self.plugin.change(**{key: list(values)[box.current()]})
+        box.selection_clear()
+        self.refresh()
+
+    def _preview(self, countdown=False):
+        webbrowser.open((self.plugin.count_page if countdown else self.plugin.page) + "?preview")
+
+    # ------------------------------------------------------------ Countdown
+    def _build_countdown(self, page):
+        settings = self.plugin.settings
+        self.count_var = tk.BooleanVar(self.win, settings["countdown"])
+        ttk.Checkbutton(page, text="Show the countdown to the start of my stream", variable=self.count_var, takefocus=0,
+                        command=lambda: self.plugin.change(countdown=self.count_var.get())).pack(anchor="w")
+        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
+                  text="Start it in the player: click the moon, then “Starting soon…”. Viewers see the time that's left, "
+                       "and then your other text for half a minute.").pack(anchor="w", pady=(4, 0))
+        self._heading(page, "IN OBS")
+        width, height = COUNTDOWN_SIZE
+        ttk.Label(page, wraplength=WIDTH, justify="left",
+                  text="It's a source of its own, so you can put it in your “Starting soon” scene. Under Sources, click + "
+                       f"and choose Browser. Paste this link as the URL, and set Width to {width} and Height to {height}. "
+                       "For a bigger one, use double those numbers.").pack(anchor="w")
+        self.count_link = self._link_row(page, lambda: self.plugin.count_link, lambda: self._preview(True))
+        self._heading(page, "LOOK")
+        self.count_texts = {}
+        for key, label in COUNT_TEXTS.items():
+            row = ttk.Frame(page)
+            row.pack(fill="x", pady=(0, 6))
+            ttk.Label(row, text=label).pack(side="left")
+            var = self.count_texts[key] = tk.StringVar(self.win, settings[key])
+            box = tk.Frame(row, bg=self.colors["PANEL"])
+            box.pack(side="right")
+            tk.Entry(box, textvariable=var, width=28, bg=self.colors["PANEL"], fg=self.colors["FG"],
+                     insertbackground=self.colors["FG"], relief="flat", font=("Segoe UI", 10)).pack(padx=8, pady=5)
+            var.trace_add("write", lambda *a, k=key: self._count_typed(k))
+        for key, (label, values) in COUNT_CHOICES.items():
+            self._choice_row(page, key, label, values)
+        self.ticks["countdown_bar"] = var = tk.BooleanVar(self.win, settings["countdown_bar"])
+        ttk.Checkbutton(page, text="Show a bar that fills up", variable=var, takefocus=0,
+                        command=lambda: self.plugin.change(countdown_bar=self.ticks["countdown_bar"].get())).pack(
+            anchor="w", pady=(4, 0))
+        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
+                  text="The colours are those of the song overlay. Want more? Change the CSS on the Styling page, under "
+                       "Countdown.").pack(anchor="w", pady=(12, 0))
+
+    def _count_typed(self, key):
+        if self._typing is not None:
+            self.win.after_cancel(self._typing)
+        self._typing = self.win.after(400, self._keep_texts)
+
+    def _keep_texts(self):
+        self._typing = None
+        self.plugin.change(**{key: var.get().strip()[:80] for key, var in self.count_texts.items()})
+
+    # ------------------------------------------------------------ Styling
+    def _build_styling(self, page):
+        """Two editors: for the song, and for the countdown."""
+        row = ttk.Frame(page)
+        row.pack(fill="x", pady=(0, 10))
+        ttk.Label(row, text="Styling of").pack(side="left", padx=(0, 10))
+        self.which = tk.StringVar(self.win, OverlayWindow.last_style)
+        self.style_frames = {}
+        for key, text in (("song", "The song"), ("countdown", "The countdown")):
+            ttk.Radiobutton(row, text=text, variable=self.which, value=key, takefocus=0,
+                            command=self._show_style).pack(side="left", padx=(0, 14))
+            self.style_frames[key] = ttk.Frame(page)
+        plugin, frames = self.plugin, self.style_frames
+        self.editors = {
+            "song": StyleEditor(plugin, frames["song"], self.win, plugin.styling, "own_style",
+                                (styling.OVERVIEW, "overlay.html"), self._preview, example=True),
+            "countdown": StyleEditor(plugin, frames["countdown"], self.win, plugin.count_styling, "countdown_own_style",
+                                     (styling.COUNTDOWN, "countdown.html"), lambda: self._preview(True))}
+        self._show_style()
+
+    def _show_style(self):
+        OverlayWindow.last_style = self.which.get()
+        for key, frame in self.style_frames.items():
+            frame.pack(fill="both", expand=True) if key == self.which.get() else frame.pack_forget()
+
+    def refresh_styling(self):
+        for editor in self.editors.values():
+            editor.refresh()
+
     # ------------------------------------------------------------ Settings is closed
     def closed(self):
-        self.plugin.styling.edit(self.editor.get("1.0", "end-1c"))
+        for editor in self.editors.values():
+            editor.keep()
+        if self._typing is not None:
+            self.win.after_cancel(self._typing)
+            self._keep_texts()
         self.plugin.window = None
