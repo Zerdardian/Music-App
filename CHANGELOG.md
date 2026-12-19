@@ -9,6 +9,12 @@ wasn't kept.
 
 ## Music Player
 
+### 1.19.15 (2026-12-19)
+- Library check-up: right-click All music, or Settings › Library. It looks for songs that can't be played, songs
+  without an artist, album, track number or year, albums without a cover, songs you have twice, and albums whose
+  name is spelled two ways. “Show” puts those songs in a list, where you can select and edit them. It only looks:
+  nothing changes until you choose something, and Steam's files are never changed. - 1.19.15
+
 ### 1.19.14 (2026-12-15)
 - Plugins can play a short piece of a song for you to listen to first, on the player's output and at its
   volume. The music pauses meanwhile and goes on after; pressing Play stops the piece. - 1.19.14

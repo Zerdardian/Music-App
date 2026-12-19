@@ -327,6 +327,7 @@ class SettingsWindow:
         self.count_label.pack(side="left")
         ttk.Button(row, text="Clear library…", command=self.clear_library).pack(side="right")
         ttk.Button(row, text="Find duplicates…", command=self.app.open_duplicates).pack(side="right", padx=6)
+        ttk.Button(row, text="Check-up…", command=self.app.open_checkup).pack(side="right")
         row = ttk.Frame(page)
         row.pack(fill="x", pady=(8, 0))
         self.removed_label = ttk.Label(row, text="", style="Muted.TLabel")

@@ -31,7 +31,7 @@ from .core.themes import (ACCENTS, DEFAULT_ACCENT, DEFAULT_THEME, ROLES, THEMES,
                           palette, set_title_bar)
 from .ui.stats import StatsPanel
 from .core.history import HEARD_SECONDS, PLAY_FRACTION, PLAY_SECONDS, PlayHistory
-from .core import layouts, mythemes
+from .core import checkup, layouts, mythemes
 from .core.jsonfile import load_json, write_json
 from .core.loudness import LoudnessStore
 from .core.recycle import to_recycle_bin
@@ -53,6 +53,7 @@ from .control.instance import InstanceGuard
 from .control.tray import PAUSED, PLAYING, Tray
 from .control.filedrop import FileDrop
 from .control import autostart, streamdeck
+from .ui.checkup import CheckupWindow
 from .ui.duplicates import DuplicatesWindow
 from .ui.settings import SettingsWindow
 from .ui.tools import ToolsPanel
@@ -170,9 +171,15 @@ def is_smart(view):
     return isinstance(view, tuple) and len(view) == 2 and view[0] == "smart"
 
 
+def is_check(view):
+    """Songs the library check-up found: ("check", one of checkup.SONGS)."""
+    return isinstance(view, tuple) and len(view) == 2 and view[0] == "check"
+
+
 def is_list(view):
-    """A list the app puts together (with an extra column): Favourites, the smart lists, own smart playlists."""
-    return view in LIST_VIEWS or is_smart(view)
+    """A list the app puts together (with an extra column): Favourites, the smart lists, own smart playlists.
+    And what the check-up found (without one)."""
+    return view in LIST_VIEWS or is_smart(view) or is_check(view)
 
 
 def fmt_when(timestamp):
@@ -228,6 +235,8 @@ def view_to_json(view):
         return {"artist": view[1]}
     if is_smart(view):
         return {"smart": view[1]}
+    if is_check(view):
+        return LIBRARY
     return view  # None (All music) or a playlist name
 
 
@@ -510,6 +519,8 @@ class MusicApp:
         self._not_dupes_file = os.path.join(library_dir, "not_duplicates.json")
         self.not_duplicates = [set(g) for g in load_json(self._not_dupes_file, {}).get("groups", [])]
         self.duplicates_window = None
+        self.checkup = checkup.Choices(os.path.join(library_dir, "checkup.json"))
+        self.checkup_window = None
         # The same song in two formats: only the best one is shown (see core/formats.py)
         self.doubles = Doubles(os.path.join(library_dir, "hidden.json"))
         self.best_var = tk.BooleanVar(value=True)    # Settings › Library
@@ -1257,6 +1268,8 @@ class MusicApp:
             return view in self.artist_rows
         if is_smart(view):
             return view[1] in self.smart
+        if is_check(view):
+            return view[1] in checkup.SONGS
         return isinstance(view, str) and view in self.playlists
 
     def _view_name(self, view):
@@ -1290,6 +1303,8 @@ class MusicApp:
             return self._artist_name(view)
         if is_smart(view):
             return view[1]
+        if is_check(view):
+            return checkup.CHECKS[view[1]][0]
         return view
 
     def show_view(self, view):
@@ -1328,6 +1343,8 @@ class MusicApp:
             self.nav_lib.selection_set(NAV_VIEWS.index(ALBUMS))
         elif is_artist(self.view):
             self.nav_lib.selection_set(NAV_VIEWS.index(ARTISTS))
+        elif is_check(self.view):
+            self.nav_lib.selection_set(NAV_VIEWS.index(LIBRARY))
         else:
             names = list(self.playlists)
             if self.view in names:
@@ -1470,8 +1487,9 @@ class MusicApp:
             self.view_label.configure(text="Listening stats")
             self.view_count.configure(text="")
             return
-        if is_album(view) or is_artist(view):
-            self.back_btn.configure(text="←  Albums" if is_album(view) else "←  Artists")
+        if is_album(view) or is_artist(view) or is_check(view):
+            self.back_btn.configure(text="←  Albums" if is_album(view) else "←  Artists" if is_artist(view) else
+                                    "←  Check-up")
             self.back_btn.pack(side="left", padx=(0, 14), pady=(4, 0), before=self.view_label)
         else:
             self.back_btn.pack_forget()
@@ -1528,6 +1546,9 @@ class MusicApp:
             empty = ("Songs you listen to show up here" if view == RECENT
                      else "Songs you play most show up here, once you've heard at least half of them")
             self.view_count.configure(text=count if total else empty)
+        elif is_check(view):
+            self.view_count.configure(text=f"{count} · select them and press Ctrl+I to edit their info"
+                                      if total and view[1] != "broken" else count if total else "None left")
         else:
             self.view_count.configure(text=f"Smart playlist · {count}" if is_smart(view) else f"Playlist · {count}")
         shown_below = is_artist(view) and view != UNKNOWN_ARTIST and not self.query   # (see ArtistHead)
@@ -1617,6 +1638,10 @@ class MusicApp:
             self._refresh_album_grid()
 
     def _go_back(self):
+        if is_check(self.view):
+            self.show_view(LIBRARY)
+            self.open_checkup()
+            return
         self.show_view(ARTISTS if is_artist(self.view) else ALBUMS)
 
     def play_album(self, key, shuffle=False):
@@ -2454,6 +2479,7 @@ class MusicApp:
                 self._add_queue_items(menu, self._list_songs(view))
             if view is LIBRARY:
                 menu.add_command(label="Find duplicates…", command=self.open_duplicates)
+                menu.add_command(label="Library check-up…", command=self.open_checkup)
         menu.add_separator()
         menu.add_command(label="Settings…", command=self.open_settings)
         menu.tk_popup(event.x_root, event.y_root)
@@ -3180,6 +3206,10 @@ class MusicApp:
             self._rebuild_rows()
         elif self.view in GRIDS:
             self._refresh_grid()
+        elif is_check(self.view) and details:       # what's filled in now is out of the list
+            if self.view != self.queue_src:
+                self._history_lists.pop(self.view, None)
+            self._rebuild_in_place()
 
     # Reordering by dragging ----------------------------------------------
     def reorder_blocked(self):
@@ -3543,6 +3573,19 @@ class MusicApp:
         else:
             self.duplicates_window = DuplicatesWindow(self, (BG, PANEL, FG, MUTED, TRACK_BG, ACCENT))
 
+    # ---------------------------------------------------- library check-up
+    def open_checkup(self):
+        if self.checkup_window is not None:
+            self.checkup_window.lift()
+        else:
+            self.checkup_window = CheckupWindow(self)
+
+    def songs_to_check(self, kind, steam=None):
+        """The songs of one of the checks (see core/checkup.py). steam: with the Steam soundtracks? (As chosen.)"""
+        without = self.checkup.without_steam if steam is None else not steam or self.checkup.without_steam
+        return checkup.songs_with(kind, self.meta, self.library, self.track_album, self._broken,
+                                  self.covers.has_cover, without)
+
     def mark_not_duplicates(self, paths):
         self.not_duplicates.append(set(paths))
         write_json(self._not_dupes_file, {"version": 1, "groups": [sorted(g) for g in self.not_duplicates]})
@@ -3690,7 +3733,7 @@ class MusicApp:
         if self.view in (FAVOURITES, FORGOTTEN):
             self.remove_favourites(paths)
         elif self.view is LIBRARY or is_album(self.view) or is_artist(self.view) or is_smart(self.view) or \
-                self.view in (ADDED, NEVER, REDISCOVER):
+                is_check(self.view) or self.view in (ADDED, NEVER, REDISCOVER):
             self._remove_from_library(paths)
         elif self.view == QUEUE:
             self.unqueue(paths)
@@ -4134,6 +4177,8 @@ class MusicApp:
             rows = self._smart_songs(view[1])
             if self.library and not self.scanning:     # (while songs load, it's only known in part)
                 self._history_lists[view] = rows
+        if rows is None and is_check(view):
+            rows = self._history_lists[view] = self.songs_to_check(view[1])
         if rows is None:
             make = {ADDED: self._recently_added, RECENT: self.history.recent, MOST: self.history.most,
                     FAVOURITES: self.favourites.newest_first, NEVER: self._never_played,
@@ -5149,6 +5194,8 @@ class MusicApp:
             return self._view_name(src)
         if is_smart(src):
             return f"smart playlist “{src[1]}”"
+        if is_check(src):
+            return self._view_name(src)
         return f"playlist “{src}”"
 
     def _refresh_highlight(self):
@@ -5819,6 +5866,8 @@ class MusicApp:
         self.artist_grid.close()
         if self.duplicates_window is not None:
             self.duplicates_window.close()
+        if self.checkup_window is not None:
+            self.checkup_window.close()
         # Cancel pending timers (tick, scan steps) so none fire after the window is gone.
         # (Cancelled in Tcl directly: root.after_cancel() would also delete the
         # callback of a timer owned by another widget, which then fails to clean up.)
