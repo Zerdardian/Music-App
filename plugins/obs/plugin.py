@@ -8,6 +8,7 @@
     styles.py     the styles to choose from
     styling.py    the user's own CSS or SCSS, on top of that
     scenes.py     the music follows the scenes in OBS; connection.py talks to OBS
+    golive.py     “Starting soon…” can start the stream in OBS
     window.py     the pages in Settings: the links for OBS, the choices, and the styling; pages.py has Scenes and Styles
 """
 
@@ -16,6 +17,7 @@ import os
 import pathlib
 import time
 
+from .golive import GoLive
 from .queue import Queue
 from .scenes import Scenes
 from .server import Server
@@ -65,6 +67,7 @@ DEFAULTS = {"port": 8767,
             "big_own_style": True,
             "style": "standard",    # for all of them, see styles.py
             # The music follows the scenes in OBS, see scenes.py
+            "soon_stream": "no",    # “Starting soon” also starts the stream: no, now or end, see golive.py
             "scenes_on": False,
             "scenes_port": 4455,
             "scenes_live": False,   # only while streaming
@@ -130,6 +133,7 @@ class Overlay:
         self._make_link()
         api.on("song_started", self._song_started)
         self.scenes = Scenes(self)
+        self.golive = GoLive(self)
         self._update()
         self._listen()
         self._tick()
@@ -213,6 +217,7 @@ class Overlay:
     # ------------------------------------------------------------ what's playing
     def _tick(self):
         self.scenes.step()
+        self.golive.step()
         self._update()
         self.api.after(200, self._tick)
 

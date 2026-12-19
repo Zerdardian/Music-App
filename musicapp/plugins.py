@@ -102,6 +102,7 @@ class PluginAPI:
         self._song_menus = []     # the same with a menu of their own: (label, build)
         self._settings = None     # its pages in Settings: {"pages", "build", "sidebar"}, see add_settings()
         self._tool = None         # its tab in the Tools panel: (name, build), see add_tool()
+        self._soon_choice = None  # see add_soon_choice()
         self._rule_fields = {}    # label -> test(path): yes-or-no rules for smart playlists, see add_rule_field()
         self._artist_lookup = None    # lookup(name, parent, use), see add_artist_lookup()
         self._blocks = {}         # in the main window: id -> {"title", "build", "place", "height"}
@@ -168,6 +169,12 @@ class PluginAPI:
         the answer is no."""
         self._rule_fields[" ".join(str(label).split())] = test
         self._manager.changed()
+
+    def add_soon_choice(self, title, choices, now, note, chosen):
+        """A choice of the plugin in the window of “Starting soon…”. choices: {value: text}; now(): the value that's
+        chosen when it opens; note(value): (a text under it, can the choice be used), asked every second; chosen(value,
+        new): called after the music for it was started (new), or the running one was changed."""
+        self._soon_choice = {"title": title, "choices": choices, "now": now, "note": note, "chosen": chosen}
 
     def add_artist_lookup(self, lookup):
         """“Look up online…” in the window where the user edits an artist's info. lookup(name, parent, use) is
@@ -870,6 +877,7 @@ class PluginManager:
         api._settings = None
         api._tool = None
         api._rule_fields.clear()
+        api._soon_choice = None
         api.mark_requested({})
         for callbacks in api._events.values():
             callbacks.clear()
@@ -940,6 +948,11 @@ class PluginManager:
             if info.running:
                 fields.update(info.api._rule_fields)
         return fields
+
+    def soon_choices(self):
+        """[(plugin info, its choice)] of the running plugins for “Starting soon…” (see add_soon_choice)."""
+        return [(info, info.api._soon_choice) for info in self.plugins.values()
+                if info.running and info.api._soon_choice is not None]
 
     def tools(self):
         """[(plugin info, name, build)] of the running plugins that have a tool."""

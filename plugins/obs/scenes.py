@@ -30,6 +30,7 @@ class Scenes:
         self._before = None         # where the music was before that
         self._paused = False        # by a scene
         self._ending = False        # a scene asked to stop the music
+        self._counting = False      # until the stream ends
         self._file = os.path.join(self.api.data_dir, "obs.dat")
         self.password = secret.load(self._file)
         self.api.on("songs_moved", self._moved)
@@ -65,7 +66,7 @@ class Scenes:
             self.password = password
             secret.save(self._file, password, self.api.log)
         self.disconnect()
-        if self.settings["scenes_on"]:
+        if self.settings["scenes_on"] or self.settings["soon_stream"] != "no":     # (that one is for golive.py)
             self.connection = Connection(self.password, self.settings["scenes_port"] or PORT)
             self._status("connecting")
 
@@ -80,7 +81,7 @@ class Scenes:
         self._first, self._heard, self.streaming, self.now = True, False, False, None
         self._own = self._before = None
         self._paused = False
-        self.api.stop_count()
+        self._stop_count()
         self.api.set_level(1, SLOW)
 
     def _status(self, state, text=""):
@@ -110,6 +111,8 @@ class Scenes:
                 self._renamed(*what)
             elif kind == "streaming":
                 self._streaming(what[0])
+            elif kind == "started":
+                self.plugin.golive.answer(what[0])
             elif kind == "ended":
                 if what[0]:
                     self.api.log(f"OBS didn't end the stream: {what[0]}")
@@ -152,7 +155,7 @@ class Scenes:
             else:
                 self._volume(row)
         if was and not on:
-            self.api.stop_count()
+            self._stop_count()
 
     def _scene(self, name):
         if name == self.now:
@@ -183,7 +186,7 @@ class Scenes:
     def _enter(self, name):
         api, row = self.api, self.row(name)
         self._volume(row)
-        api.stop_count()
+        self._stop_count()
         if self._ending:
             self._ending = False
             api.keep_playing()
@@ -230,8 +233,9 @@ class Scenes:
             self._ending = False
             self._own = self._before = None
             if row["end"] and self.now == name and self.streaming and self.active:
+                self._counting = True
                 api.count_down("Your stream ends in", "The music has stopped.", "Don't end it", row["wait"],
-                               lambda: self._end_stream(name))
+                               lambda: self._end_stream(name), self._stopped)
         ok = api.last_song(song, row["fade"], done) if kind == LAST else api.fade_out(FADE_OUT, done)
         if ok:
             self._ending = True
@@ -240,7 +244,16 @@ class Scenes:
         elif row["end"] and self.streaming:
             api.flash("Nothing plays, so your stream isn't ended")
 
+    def _stopped(self):
+        self._counting = False
+
+    def _stop_count(self):
+        """(Not the one before the stream starts.)"""
+        if self._counting:
+            self.api.stop_count()
+
     def _end_stream(self, name):
+        self._counting = False
         if self.now == name and self.streaming and self.connection is not None:
             self.api.log(f"ending the stream, as chosen for the scene “{name}”")
             self.connection.end_stream()

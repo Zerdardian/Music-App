@@ -1,4 +1,4 @@
-"""The connection with OBS itself: which scenes there are, which one is on, and ending the stream.
+"""The connection with OBS itself: which scenes there are, which one is on, and starting or ending the stream.
 
 OBS has a WebSocket server for this (Tools › WebSocket Server Settings). This speaks its protocol, version 5, with
 only what Python has itself. A thread does the work; what happens is put in `events`, for the app's thread:
@@ -9,6 +9,7 @@ only what Python has itself. A thread does the work; what happens is put in `eve
     "renamed", old, new
     "streaming", on           is the stream on?
     "ended", text             the answer to end_stream(): "" if it worked
+    "started", text           the same for start_stream(); it's on a moment later
 """
 
 import base64
@@ -138,6 +139,13 @@ class Connection:
         except (OSError, AttributeError):
             self._tell("ended", "OBS isn't connected")
 
+    def start_stream(self):
+        """Start the stream in OBS. The answer comes as "started"."""
+        try:
+            self._ask("StartStream")
+        except (OSError, AttributeError):
+            self._tell("started", "OBS isn't connected")
+
     def _tell(self, *event):
         if not self._stop.is_set():
             self.events.put(event)
@@ -222,8 +230,8 @@ class Connection:
 
     def _answer(self, answer):
         kind, status, data = answer["requestType"], answer["requestStatus"], answer.get("responseData") or {}
-        if kind == "StopStream":
-            self._tell("ended", "" if status["result"] else status.get("comment") or f"error {status.get('code')}")
+        if kind in ("StopStream", "StartStream"):
+            self._tell("ended" if kind == "StopStream" else "started", "" if status["result"] else status.get("comment") or f"error {status.get('code')}")
         elif not status["result"]:
             return                      # (OBS is busy with another scene collection: it tells when it's ready)
         elif kind == "GetSceneList":

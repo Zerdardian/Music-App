@@ -12,6 +12,7 @@ wasn't kept.
 ### 1.19.17 (2026-12-19)
 - Plugins can see what plays next: the songs in Up next, and then those of the list that's playing. The OBS overlay
   uses this to show your queue. - 1.19.17
+- Plugins can add a choice to “Starting soon…”. The OBS overlay uses this to start your stream. - 1.19.17
 
 ### 1.19.16 (2026-12-19)
 - Break: the moon › “Break…”, for when you're away from your stream for a moment. Choose how long, the text your
@@ -327,6 +328,9 @@ wasn't kept.
 - While viewers can request songs, it says how: “Request a song: !sr and its name”. That line slides away
   when requests close, and comes back when they open.
 - The styles work for the queue too, and it has its own CSS on the Styling page. Needs Music Player 1.19.17.
+- “Starting soon…” can start your stream in OBS: right away, so your viewers see the countdown, or when the countdown
+  ends. It counts down first, with a button to stop it, and tells you if OBS didn't start it. It uses the connection
+  with OBS from the Scenes page, but the music doesn't have to follow your scenes for it.
 
 **1.3.0** (2026-12-19)
 - Scenes: the music follows your scenes in OBS. For each scene choose a list, a pause, one last song or fading out,

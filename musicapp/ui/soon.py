@@ -279,6 +279,43 @@ class SoonDialog(_Dialog):
         ttk.Radiobutton(left, text="Go on with", variable=self.goes_on, value=True, takefocus=0,
                         command=self._go_on).pack(anchor="w", pady=(4, 4))
         self.then = self._menu_button(left, lambda: self._list_menu(lambda view: self._set(then=(view,))))
+        self.extras = [extra for info, choice in self.app.plugins.soon_choices() if (extra := self._extra(left, info, choice))]
+
+    # ------------------------------------------------------------ what plugins add
+    def _extra(self, left, info, choice):
+        """A choice of a plugin, see PluginAPI.add_soon_choice()."""
+        value = self.app.plugins.guard(info, choice["now"])
+        if value not in choice["choices"]:
+            return None
+        self._caption(left, choice["title"]).pack(anchor="w", pady=(18, 6))
+        extra = {"info": info, "choice": choice, "value": value}
+
+        def use(value):
+            extra["value"] = value
+            self._show_extras()
+
+        def menu():
+            menu = tk.Menu(self.win, tearoff=0)
+            for value, text in choice["choices"].items():
+                menu.add_command(label=text, command=lambda v=value: use(v))
+            return menu
+        extra["button"] = self._menu_button(left, menu)
+        extra["note"] = ttk.Label(left, style="Muted.TLabel", font=fonts.SMALL, wraplength=256, justify="left")
+        extra["note"].pack(anchor="w", pady=(4, 0))
+        return extra
+
+    def _show_extras(self):
+        for extra in self.extras:
+            info, choice = extra["info"], extra["choice"]
+            text, usable = info.running and self.app.plugins.guard(info, choice["note"], extra["value"]) or ("", False)
+            extra["button"].configure(text=choice["choices"][extra["value"]] + "  ▾")
+            extra["button"].state(["!disabled" if usable else "disabled"])
+            extra["note"].configure(text=text)
+            extra["usable"] = usable
+
+    def chosen_extras(self):
+        """[(plugin info, its choice, the value)]"""
+        return [(e["info"], e["choice"], e["value"]) for e in self.extras if e["info"].running and e["usable"]]
 
     def _menu_button(self, parent, build):
         """A button that says what's chosen, and opens a menu under it."""
@@ -404,6 +441,7 @@ class SoonDialog(_Dialog):
             self._pick()
         else:
             self._show()
+        self._show_extras()
         self._job = self.win.after(1000, self._look)
 
     def done(self):

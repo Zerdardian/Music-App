@@ -5005,6 +5005,8 @@ class MusicApp:
             self._soon_changed()
         else:
             self.start_soon(soon)
+        for info, choice, value in dialog.chosen_extras():
+            self.plugins.guard(info, choice["chosen"], value, running is None)
         self._save_state()
 
     def _view_there(self, view):
