@@ -408,6 +408,10 @@ class SettingsWindow:
         ttk.Checkbutton(page, text="Volume levelling: play every song at a similar loudness",
                         variable=self.levelling_var, command=self._on_levelling).pack(anchor="w")
         self.levelling_label = self._hint(page)
+        row = ttk.Frame(page)
+        row.pack(fill="x", pady=(8, 0))
+        ttk.Label(row, text="Equalizer: more or less bass, voices and treble").pack(side="left")
+        ttk.Button(row, text="Open…", command=app.open_equalizer).pack(side="right")
 
     def _build_history(self, page, panel, fg, track_bg):
         self._section(page, "WHAT'S RECORDED", first=True)

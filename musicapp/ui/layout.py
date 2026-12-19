@@ -338,15 +338,24 @@ class Arranger:
         button = {"side": "left", "padx": 4 if not under and not one_line else 1 if narrow else 2}
         self._row(("skip", p["previous"], button), (None, p["play"], button), ("skip", p["next"], button),
                   ("stop", p["stop"], button))
-        p["volume_bar"].configure(width=min(160, layout["sidebar_width"] - 135) if under else 70 if one_line else 140)
+        # (EQ only where the volume keeps enough room; it's in Settings › Playback too)
+        for_eq = 0 if self.hidden("eq") else p["eq"].winfo_reqwidth() + 8
+        if under and layout["sidebar_width"] - 135 - for_eq < 40:
+            for_eq = 0
+        p["volume_bar"].configure(width=min(160, layout["sidebar_width"] - 135 - for_eq) if under else 70 if one_line
+                                  else 140)
         space = {"side": "left", "padx": (0, 2)}
+        place = {"side": "left", "padx": (12, 0)} if beside or one_line else {"side": "right"}
+        volume, eq = ("volume", p["volume"], place), ("eq", p["eq"], {**place, "padx": (8, 0) if beside or one_line else (0, 8)})
         self._row(("shuffle", p["shuffle"], space), ("repeat", p["repeat"], space), ("sleep", p["sleep"], space),
-                  ("volume", p["volume"], {"side": "left", "padx": (12, 0)} if beside or one_line else {"side": "right"}))
+                  *((volume, eq) if not beside and not one_line else (eq, volume)))
+        if not for_eq:
+            p["eq"].pack_forget()
         self.place_sleep_label()
         p["options"].pack_forget()
         p["controls"].pack_forget()
         place = layout["controls"]
-        any_option = not all(self.hidden(part) for part in ("shuffle", "repeat", "sleep", "volume"))
+        any_option = not all(self.hidden(part) for part in ("shuffle", "repeat", "sleep", "eq", "volume"))
         if one_line:                # the buttons, the time in what's left, then shuffle and the rest
             p["controls"].pack(side="left")
             if any_option:

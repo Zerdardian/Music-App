@@ -8,6 +8,8 @@ os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame
 from mutagen import File as MutagenFile
 
+from .equalizer import BUFFER, Equalizer
+
 SUPPORTED_EXTENSIONS = {".mp3", ".ogg", ".wav", ".flac", ".opus"}
 CROSSFADE_CHOICES = (0, 2, 3, 4, 5, 6, 8, 10, 12)   # crossfade lengths offered, in seconds; 0 = off
 SOFT_CHOICES = (0, 0.2, 0.3, 0.5, 1)   # fade lengths offered for play / pause / stop, in seconds; 0 = off
@@ -210,6 +212,8 @@ class Player:
         self._next = None        # for "load": [path, start, gain] of the song skipped to
         self.on_error = None     # called with (path, exception) if that song can't be loaded
         self.device = None       # output device name; None = system default
+        self.equalizer = Equalizer()
+        self._large_buffer = False
         self._init_mixer(None)
         self.current = None      # path of the loaded track
         self.length = 0.0        # seconds
@@ -223,12 +227,14 @@ class Player:
         self._preview = None     # channel playing a piece of a song to listen to first (see play_preview)
         self._apply_volume()
 
-    @staticmethod
-    def _init_mixer(device):
-        if device:
-            pygame.mixer.init(devicename=device)
-        else:
-            pygame.mixer.init()
+    def _init_mixer(self, device):
+        options = {"devicename": device} if device else {}
+        if self.equalizer.on:
+            options["buffer"] = BUFFER
+        pygame.mixer.init(**options)
+        self._large_buffer = self.equalizer.on
+        if self.equalizer.on:
+            self.equalizer.attach()
         pygame.mixer.set_reserved(2)   # channel 0: the fading-out end of a song; 1: a preview
 
     @property
@@ -251,6 +257,7 @@ class Player:
         self.stop_tail()
         self.stop_preview()
         pygame.mixer.music.stop()
+        self.equalizer.detach()
         pygame.mixer.quit()
         ok = True
         try:
@@ -270,11 +277,37 @@ class Player:
                 elif resume:
                     self._start_at(position)
                     if paused:
-                        pygame.mixer.music.pause()
+                        self._pause_music()
                         self.paused = True
             except pygame.error:
                 self.current = None
         return ok
+
+    def _pause_music(self):
+        with self.equalizer.lock():
+            pygame.mixer.music.pause()
+
+    def _unpause_music(self):
+        with self.equalizer.lock():
+            pygame.mixer.music.unpause()
+
+    def set_equalizer(self, on, bands):
+        """The equalizer on or off, and its bands (see equalizer.py). Turning it on the first time opens the output
+        again with a larger buffer, so the sound is gone for a moment. Returns False if it can't be used here."""
+        self.equalizer.set(on, bands)
+        if on and not self.equalizer.attached:
+            if not (self._large_buffer and self.equalizer.attach()):
+                self.set_device(self.device)
+            if not self.equalizer.attached:
+                self.equalizer.set(False, bands)
+                return False
+        elif not on and self.equalizer.attached and self._schedule is not None:
+            self._schedule(500, self._equalizer_off)        # (first it goes back to the plain sound)
+        return True
+
+    def _equalizer_off(self):
+        if not self.equalizer.on:
+            self.equalizer.detach()
 
     # --- playback -------------------------------------------------------
     def load_and_play(self, path, start=0.0, length=None, gain=None, fade_in=0.0):
@@ -365,7 +398,7 @@ class Player:
         else:
             if soft:
                 self._set_ramp(0.0)
-            pygame.mixer.music.unpause()
+            self._unpause_music()
             if self._tail is not None:
                 self._tail.unpause()
         if soft:
@@ -404,7 +437,7 @@ class Player:
         was_paused = self.paused
         self._start_at(seconds)
         if was_paused:
-            pygame.mixer.music.pause()
+            self._pause_music()
             self.paused = True
 
     def restart(self):
@@ -460,7 +493,7 @@ class Player:
         pending, self._pending = self._pending, None
         paused = self.paused
         if pending == "pause":
-            pygame.mixer.music.pause()
+            self._pause_music()
             if self._tail is not None:
                 self._tail.pause()
         elif pending in ("stop", "load"):
@@ -655,4 +688,5 @@ class Player:
     def quit(self):
         self.stop_tail()
         self.stop_preview()
+        self.equalizer.detach()
         pygame.mixer.quit()

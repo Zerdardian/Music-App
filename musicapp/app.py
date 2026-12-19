@@ -32,7 +32,7 @@ from .core.themes import (ACCENTS, DEFAULT_ACCENT, DEFAULT_THEME, ROLES, THEMES,
                           palette, set_title_bar)
 from .ui.stats import StatsPanel
 from .core.history import HEARD_SECONDS, PLAY_FRACTION, PLAY_SECONDS, PlayHistory
-from .core import checkup, layouts, mythemes
+from .core import checkup, equalizer, layouts, mythemes
 from .core.jsonfile import load_json, write_json
 from .core.loudness import LoudnessStore
 from .core.recycle import to_recycle_bin
@@ -56,6 +56,7 @@ from .control.filedrop import FileDrop
 from .control import autostart, streamdeck
 from .ui.checkup import CheckupWindow
 from .ui.duplicates import DuplicatesWindow
+from .ui.equalizer import EqualizerPanel
 from .ui.settings import SettingsWindow
 from .ui.tools import ToolsPanel
 from .ui.playlistfiles import ADD, KEEP, REPLACE, DropSign, ImportCheck, SaveChoice
@@ -457,6 +458,7 @@ class MusicApp:
         self.root = root
         self.with_windows = with_windows    # Windows started it, not the user
         self.player = Player(schedule=root.after)
+        self.eq_own = {}            # the user's own settings of the equalizer: name -> bands
         self.player.on_error = self._cant_play
 
         # Library ("All music") and playlists. Playlists store file paths; a
@@ -810,6 +812,8 @@ class MusicApp:
         style.map("Sort.Main.TButton", foreground=[("active", FG)])
         style.configure("SortOn.Main.TButton", font=fonts.SMALL, foreground=ACCENT, background=TRACK_BG, padding=(10, 4))
         style.configure("Main.Side.TButton", font=fonts.SMALL)
+        style.configure("Eq.TButton", font=fonts.SMALL, padding=(9, 4))
+        style.configure("EqOn.TButton", font=fonts.SMALL, padding=(9, 4), foreground=ACCENT, background=TRACK_BG)
         for name, color in (("Tab", FG), ("TabOn", ACCENT)):            # the two kinds of plugins in Settings
             style.configure(f"{name}.TButton", background=BG, foreground=color, padding=(12, 6))
             style.map(f"{name}.TButton", background=[("active", PANEL)])
@@ -1167,6 +1171,9 @@ class MusicApp:
         self.repeat.trace_add("write", tell)
         tell()
 
+        self.eq_btn = ttk.Button(bottom, text="EQ", style="Eq.TButton", cursor="hand2", width=0, takefocus=0)
+        self.eq_panel = EqualizerPanel(self)
+        self.eq_btn.configure(command=self.eq_panel.toggle)
         self.volume_var = tk.DoubleVar(value=self.player.volume * 100)
         volume = ttk.Frame(bottom)
         self.volume_bar = VolumeBar(volume, self.volume_var,
@@ -1176,7 +1183,7 @@ class MusicApp:
             side="right", padx=(0, 6))
         self.arranger.parts.update(
             controls_row=controls, controls=center, previous=previous, play=self.play_btn, next=next_btn, stop=stop,
-            options=bottom, shuffle=shuffle, repeat=repeat, sleep=self.sleep_btn, sleep_label=self.sleep_label, volume=volume,
+            options=bottom, shuffle=shuffle, repeat=repeat, sleep=self.sleep_btn, sleep_label=self.sleep_label, eq=self.eq_btn, volume=volume,
             volume_bar=self.volume_bar, cover=self.cover_label, text=text, seek=seek)
 
     def _bind_keys(self):
@@ -4834,6 +4841,27 @@ class MusicApp:
         self.volume_var.set(value)
         self.player.volume = value / 100
 
+    def set_equalizer(self, on, bands):
+        """The equalizer on or off, with these bands; kept for the next time."""
+        if not self.player.set_equalizer(on, bands):
+            self._flash("The equalizer doesn't work with this output")
+        self.output_var.set(self.player.device or "")
+        self._show_equalizer()
+        self._save_state()
+
+    def _show_equalizer(self):
+        self.eq_btn.configure(style="EqOn.TButton" if self.player.equalizer.on else "Eq.TButton")
+
+    def ask_equalizer_name(self, now=""):
+        return ask_name(self.root, "Equalizer", "Name for these settings:", now or "My sound")
+
+    def open_equalizer(self):
+        """From Settings."""
+        if self.settings_window is not None:
+            self.settings_window.close()
+        self.show_window()
+        self.eq_panel.show()
+
     def cycle_repeat(self):
         order = ["off", "all", "one"]
         self.repeat.set(order[(order.index(self.repeat.get()) + 1) % 3])
@@ -4991,6 +5019,7 @@ class MusicApp:
         new = palette(theme, self.accent_var.get(), cover, self.theme_accent.get())
         old = self._palette
         if new != old:
+            self.eq_panel.close()
             self._palette = new
             _set_palette(new)
             mapping = {old[r].lower(): new[r] for r in ROLES if old[r].lower() != new[r].lower()}
@@ -5480,6 +5509,8 @@ class MusicApp:
             "crossfade": self.crossfade.get(),
             "crossfade_albums": self.crossfade_albums.get(),
             "soft_start_stop": self.player.soft,
+            "equalizer": {"on": self.player.equalizer.on, "bands": list(self.player.equalizer.bands),
+                          "own": {name: list(bands) for name, bands in self.eq_own.items()}},
             "volume_levelling": self.levelling.get(),
             "tray": self.tray_var.get(),
             "tray_popup": self.popup_var.get(),
@@ -5535,6 +5566,12 @@ class MusicApp:
         soft = data.get("soft_start_stop", 0.3)
         self.player.soft = soft if soft in SOFT_CHOICES else 0.3
         self.levelling.set(bool(data.get("volume_levelling", True)))
+        eq = data.get("equalizer")
+        eq = eq if isinstance(eq, dict) else {}
+        self.eq_own = {name: equalizer.clean(bands) for name, bands in eq["own"].items()} \
+            if isinstance(eq.get("own"), dict) else {}
+        self.player.set_equalizer(eq.get("on") is True, equalizer.clean(eq.get("bands")))
+        self._show_equalizer()
         self.tray_var.set(bool(data.get("tray", True)))
         self.popup_var.set(bool(data.get("tray_popup", True)))
         self.mini_place = dict(data["mini"]) if isinstance(data.get("mini"), dict) else {}

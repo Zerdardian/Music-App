@@ -42,7 +42,8 @@ BLOCK = re.compile(r"[a-z0-9][a-z0-9_-]{0,40}/[a-z0-9][a-z0-9_-]{0,40}")
 # title, the line with the time and the play button either: then it's no player anymore.
 HIDEABLE = {"sidebar": "Sidebar", "smart": "Smart lists", "search": "Search", "random": "Play random",
             "mini": "Mini player button", "settings": "Settings button", "cover": "Cover", "skip": "Previous and next",
-            "stop": "Stop", "shuffle": "Shuffle", "repeat": "Repeat", "sleep": "Sleep", "volume": "Volume"}
+            "stop": "Stop", "shuffle": "Shuffle", "repeat": "Repeat", "sleep": "Sleep", "eq": "Equalizer",
+            "volume": "Volume"}
 
 DEFAULT = "standard"
 PREFIX = "my:"
@@ -59,7 +60,7 @@ LAYOUTS = {DEFAULT: STANDARD,
                       "blocks": [{"block": "player/next", "place": "below", "size": 182}]},
            "bigcover": {**STANDARD, "name": "Big cover", "player": "panel", "sidebar_width": 200, "panel_width": 380},
            "compact": {**STANDARD, "name": "Compact", "sidebar_width": 170, "slim": True, "cover_size": 42,
-                       "hidden": ["random", "mini", "stop"], "own_look": {"row_height": 26, "smaller_text": 1}}}
+                       "hidden": ["random", "mini", "stop", "eq"], "own_look": {"row_height": 26, "smaller_text": 1}}}
 
 
 def slim(layout):
