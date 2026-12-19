@@ -9,7 +9,7 @@ wasn't kept.
 
 ## Music Player
 
-### 1.19.17 (2026-12-19)
+### 1.19.17 (2026-12-20)
 - Plugins can see what plays next: the songs in Up next, and then those of the list that's playing. The OBS overlay
   uses this to show your queue. - 1.19.17
 - Plugins can add a choice to “Starting soon…”. The OBS overlay uses this to start your stream. - 1.19.17
@@ -321,7 +321,7 @@ wasn't kept.
 - Choose what to show, and what's in the list of people after "Listening to".
 
 ### OBS overlay
-**1.4.0** (2026-12-19)
+**1.4.0** (2026-12-20)
 - Queue: the songs that come next, as a source of its own in OBS. Requests come first, with who requested them (with
   the Twitch plugin), and then your own music. A new request slides in and lights up, and a song that starts leaves.
   The same goes for a song you put in Up next yourself.
@@ -378,7 +378,7 @@ wasn't kept.
 - The song that's playing as a wide bar, a card or only text, with colours from the cover. - 0.1.0
 
 ### Twitch
-**1.6.0** (2026-12-19)
+**1.6.0** (2026-12-20)
 - Who requested the songs that are waiting shows in the queue of the OBS overlay 1.4.0. The name of a viewer you
   blocked is never shown.
 - Two more words for your messages: {points} is what your channel points are called, which you type on the Channel
