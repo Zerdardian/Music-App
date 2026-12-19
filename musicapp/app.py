@@ -24,6 +24,7 @@ from .core import renaming
 from .core.analysis import MAX_LEVEL_SECONDS, MAX_TAIL_SECONDS, Analyzer
 from .core.listens import ListenLog, fmt_duration
 from .core.artistinfo import ArtistInfo
+from .core.series import Series, is_series
 from .core.watcher import FolderWatcher, is_there
 from . import __version__
 from .plugins import PluginManager
@@ -70,6 +71,7 @@ from .ui.pluginquestion import short
 from .ui.tageditor import TagEditor
 from .ui.artistedit import ArtistEditor
 from .ui.artisthead import ArtistHead
+from .ui.serieshead import SeriesEditor, SeriesHead
 from .ui.renamer import RenameFiles
 from .ui.themeeditor import ThemeEditor
 from .core.tags import TagError, write_tags
@@ -113,7 +115,8 @@ COLUMNS = {
 COVER_MARGIN = 8       # pixels above and below a cover in the list, together
 # How the grids can be sorted: {order: (its button, the largest or newest first at first?)}
 GRID_SORTS = {"album_sort": {"artist": ("Artist", False), "title": ("A to Z", False), "year": ("Release date", True)},
-              "artist_sort": {"title": ("A to Z", False), "albums": ("Number of albums", True)}}
+              "artist_sort": {"title": ("A to Z", False), "albums": ("Number of albums", True)},
+              "series_sort": {"songs": ("Number of songs", True), "title": ("A to Z", False)}}
 SLEEP_MINUTES = (15, 30, 45, 60, 90)   # the sleep timer's choices
 MOST_SKIPPED = 100    # songs in a row that can't be played, before the music stops
 SLEEP_FADE = 10       # seconds the music fades out before the sleep timer pauses it
@@ -129,14 +132,15 @@ POLL_BUDGET = 0.012
 
 # Views (what the main area shows). Playlists are identified by their name
 # (a string); one album by its album key, a tuple ("album", artist, title);
-# one artist by ("artist", name in lower case).
+# one artist by ("artist", name in lower case); one game series by ("series", its id).
 LIBRARY = None          # "All music"
 ALBUMS = ("albums",)    # the grid of album covers
 ARTISTS = ("artists",)  # the grid of artists
+SERIES = ("series",)    # the grid of game series (see core/series.py)
 QUEUE = ("queue",)      # "Up next": songs queued with Play next / Add to queue
 RECENT = ("recent",)    # songs heard lately, newest first
 MOST = ("most",)        # most played songs
-GRIDS = (ALBUMS, ARTISTS)
+GRIDS = (ALBUMS, ARTISTS, SERIES)
 ADDED = ("added",)      # songs added lately, newest first
 FAVOURITES = ("favourites",)
 NEVER = ("never",)      # songs never listened to
@@ -146,7 +150,7 @@ STATS = ("stats",)              # listening stats (a page, not a list of songs)
 HISTORY_VIEWS = (RECENT, MOST)
 SMART_VIEWS = (ADDED, RECENT, MOST, NEVER, REDISCOVER, FORGOTTEN)   # the sidebar's SMART LISTS
 LIST_VIEWS = (FAVOURITES,) + SMART_VIEWS   # lists the app puts together (with an extra column)
-NAV_VIEWS = (LIBRARY, ALBUMS, ARTISTS, FAVOURITES, QUEUE, STATS)   # the sidebar's LIBRARY list, top to bottom
+NAV_VIEWS = (LIBRARY, ALBUMS, ARTISTS, SERIES, FAVOURITES, QUEUE, STATS)   # the sidebar's LIBRARY list, top to bottom
 FAVOURITES_NAV_INDEX = NAV_VIEWS.index(FAVOURITES)
 # Remote names for the app's own lists ("smart:favourites" etc.), so they can't clash with playlists.
 REMOTE_LISTS = {"smart:" + view[0]: view for view in LIST_VIEWS}
@@ -169,6 +173,11 @@ def is_album(view):
 def is_smart(view):
     """One of the user's own smart playlists: ("smart", name)."""
     return isinstance(view, tuple) and len(view) == 2 and view[0] == "smart"
+
+
+def on_grid(view):
+    """Is this shown as covers, instead of a list of songs?"""
+    return view in GRIDS or is_series(view)
 
 
 def is_check(view):
@@ -223,6 +232,10 @@ def view_to_json(view):
         return {"special": "albums"}
     if view == ARTISTS:
         return {"special": "artists"}
+    if view == SERIES:
+        return {"special": "series"}
+    if is_series(view):
+        return {"series": view[1]}
     if view in LIST_VIEWS:
         return {"special": view[0]}
     if view == QUEUE:
@@ -246,6 +259,10 @@ def view_from_json(value):
             return ALBUMS
         if value.get("special") == "artists":
             return ARTISTS
+        if value.get("special") == "series":
+            return SERIES
+        if isinstance(value.get("series"), str):
+            return ("series", value["series"])
         for view in LIST_VIEWS:
             if value.get("special") == view[0]:
                 return view
@@ -509,6 +526,9 @@ class MusicApp:
         self.loudness = LoudnessStore(os.path.join(library_dir, "loudness.json"))
         self.listens = ListenLog(os.path.join(library_dir, "listens.jsonl"))   # for the stats
         self.artist_info = ArtistInfo(library_dir)  # pictures, names and texts the user gave artists
+        self.series = Series(os.path.join(library_dir, "series.json"))
+        self._series_cache = {}     # SERIES -> {id: album keys}, ("series", id) -> songs (until something changes)
+        self._back_to = None        # the series an album was opened from
         self._stats_refreshed = 0.0
         self.analyzer = Analyzer()  # helper process: loudness + the ends of songs for crossfades
         # Songs removed from the library that sit in a music folder: the folder
@@ -925,6 +945,9 @@ class MusicApp:
                                      on_open=self.show_view, on_play=self.play_artist,
                                      on_menu=self._on_artist_right_click, round=True)
         self.artist_grid.empty_text = "No artists yet"
+        self.series_grid = AlbumGrid(main, self.covers, (PANEL, FG, MUTED, ACCENT),
+                                     on_open=self.show_view, on_play=self.play_series,
+                                     on_menu=self._on_series_right_click)
         self.stats_panel = StatsPanel(main, self, (BG, PANEL, FG, MUTED, ACCENT, TRACK_BG))
         self.stats_panel.hover = ACCENT_ACTIVE
 
@@ -935,6 +958,12 @@ class MusicApp:
                                       on_shuffle=lambda key: self.play_artist(key, shuffle=True),
                                       on_edit=self.edit_artist, on_album=self.show_view)
         main.bind("<Configure>", lambda e: e.widget is main and self.artist_head.resized(), add="+")
+        # The same for a game series, above its albums
+        self.series_head = SeriesHead(main, self, on_play=self.play_series,
+                                      on_shuffle=lambda key: self.play_series(key, shuffle=True),
+                                      on_edit=self.edit_series)
+        main.bind("<Configure>", lambda e: e.widget is main and is_series(self.view) and self.series_head.resized(),
+                  add="+")
         # Only there in Up next, when there's something in it
         self.queue_bar = ttk.Frame(main, padding=(16, 8, 16, 0))
         self.queue_shuffle_btn = ttk.Button(self.queue_bar, text="Shuffle", style="Main.TButton",
@@ -944,7 +973,7 @@ class MusicApp:
             side="left", padx=6)
         ttk.Button(self.queue_bar, text="Clear", style="Main.TButton", command=self.clear_queue).pack(side="left")
 
-        # Only there in Albums and Artists
+        # Only there in Albums, Artists and Series
         self.sort_bar = ttk.Frame(main, padding=(16, 8, 16, 0))
         ttk.Label(self.sort_bar, text="Sort by", style="Muted.TLabel", font=fonts.SMALL).pack(side="left", padx=(0, 8))
         self.sort_buttons = {name: {order: ttk.Button(self.sort_bar, command=lambda n=name, o=order: self.sort_grid(n, o))
@@ -1031,7 +1060,7 @@ class MusicApp:
         ttk.Label(side, text="LIBRARY", style="SideHead.TLabel", font=fonts.SIDE_HEAD,
                   padding=(16, 16, 16, 4)).pack(anchor="w")
         self.nav_lib = tk.Listbox(side, height=len(NAV_VIEWS), **box_opts)
-        for label in ("  ♫   All music", "  ▦   Albums", "  ◉   Artists", "  ♥   Favourites", "  ☰   Up next",
+        for label in ("  ♫   All music", "  ▦   Albums", "  ◉   Artists", "  ❖   Series", "  ♥   Favourites", "  ☰   Up next",
                       "  ◔   Listening stats"):
             self.nav_lib.insert("end", label)
         self.nav_lib.pack(fill="x", padx=8)
@@ -1266,6 +1295,8 @@ class MusicApp:
             return view in self.album_rows
         if is_artist(view):
             return view in self.artist_rows
+        if is_series(view):
+            return view[1] in self._series_albums()
         if is_smart(view):
             return view[1] in self.smart
         if is_check(view):
@@ -1279,6 +1310,8 @@ class MusicApp:
             return "Albums"
         if view == ARTISTS:
             return "Artists"
+        if view == SERIES:
+            return "Series"
         if view == ADDED:
             return "Recently added"
         if view == FAVOURITES:
@@ -1301,6 +1334,8 @@ class MusicApp:
             return self._album_info(view)["title"]
         if is_artist(view):
             return self._artist_name(view)
+        if is_series(view):
+            return self.series.all[view[1]]["name"] if view[1] in self.series.all else "Series"
         if is_smart(view):
             return view[1]
         if is_check(view):
@@ -1315,6 +1350,8 @@ class MusicApp:
             # A new list starts unfiltered.
             self.search_var.set("")
             self.query = []
+        if view != self.view:
+            self._back_to = self.view if is_series(self.view) and is_album(view) else None
         self.view = view
         if is_list(view) and view != self.queue_src:
             # Opening the list shows it as it is now. (Not while playing from it:
@@ -1326,7 +1363,7 @@ class MusicApp:
                 self.side_scroll.see(box, box.curselection()[0])
         self._rebuild_rows()
         self.tree.yview_moveto(0)
-        if view in GRIDS or view == STATS:
+        if on_grid(view) or view == STATS:
             self._grid_for(view).scroll_to_top()
 
     def _select_nav(self):
@@ -1339,6 +1376,8 @@ class MusicApp:
             self.nav_smart.selection_set(len(SMART_VIEWS) + list(self.smart).index(self.view[1]))
         elif self.view in NAV_VIEWS:
             self.nav_lib.selection_set(NAV_VIEWS.index(self.view))
+        elif is_series(self.view) or (is_album(self.view) and self._back_to is not None):
+            self.nav_lib.selection_set(NAV_VIEWS.index(SERIES))
         elif is_album(self.view):
             self.nav_lib.selection_set(NAV_VIEWS.index(ALBUMS))
         elif is_artist(self.view):
@@ -1394,6 +1433,8 @@ class MusicApp:
             return self._album_tracks(view)
         if is_artist(view):
             return self._artist_tracks(view)
+        if is_series(view):
+            return self._series_tracks(view)
         if is_list(view):
             return self._history_list(view)
         return [p for p in self.playlists.get(view, []) if p in self.meta]
@@ -1421,6 +1462,11 @@ class MusicApp:
             self.artist_head.frame.pack(fill="x", before=self.table_frame)
         else:
             self.artist_head.frame.pack_forget()
+        if is_series(self.view):
+            self._show_series_head()
+            self.series_head.frame.pack(fill="x", before=grid)
+        else:
+            self.series_head.frame.pack_forget()
         if is_smart(self.view):
             self.smart_bar.show(self.smart[self.view[1]])
             self.smart_bar.frame.pack(fill="x", before=self.table_frame)
@@ -1443,7 +1489,7 @@ class MusicApp:
         self.tree.delete(*self.tree.get_children())
         self._row_image.clear()
         self._highlighted = None
-        self.rows = self._visible_paths(self.view)
+        self.rows = [] if is_series(self.view) else self._visible_paths(self.view)
         for path in self.rows:
             self.tree.insert("", "end", iid=path, values=self._row_values(path))
         self._refresh_cover_images()
@@ -1487,13 +1533,27 @@ class MusicApp:
             self.view_label.configure(text="Listening stats")
             self.view_count.configure(text="")
             return
-        if is_album(view) or is_artist(view) or is_check(view):
-            self.back_btn.configure(text="←  Albums" if is_album(view) else "←  Artists" if is_artist(view) else
-                                    "←  Check-up")
+        if is_album(view) or is_artist(view) or is_check(view) or is_series(view):
+            back = self._back_to if is_album(view) and self._back_to is not None else ALBUMS if is_album(view) else \
+                ARTISTS if is_artist(view) else SERIES
+            self.back_btn.configure(text="←  Check-up" if is_check(view) else f"←  {self._view_name(back)}")
             self.back_btn.pack(side="left", padx=(0, 14), pady=(4, 0), before=self.view_label)
         else:
             self.back_btn.pack_forget()
 
+        if is_series(view):
+            self.view_label.configure(text="")          # (it's all in the header under it: see SeriesHead)
+            total, shown = len(self._series_albums().get(view[1], ())), len(self.album_grid.albums)
+            self.view_count.configure(text=f"{shown:,} of {plural(total, 'album')}" if self.query else "")
+            return
+        if view == SERIES:
+            found = self._series_albums()
+            songs = sum(len(self.album_rows[k]) for keys in found.values() for k in keys)
+            shown = len(self.series_grid.albums)
+            self.view_label.configure(text="Series")
+            self.view_count.configure(text=f"{shown:,} of {len(found):,} series" if self.query else
+                                      f"{len(found):,} series · {plural(songs)}" if found else "")
+            return
         if view in GRIDS:
             word = "album" if view == ALBUMS else "artist"
             total = len(self._all_albums()) if view == ALBUMS else len(self.artist_rows)
@@ -1583,13 +1643,15 @@ class MusicApp:
         """Rebuild the album grid: sorted by artist, then year, then title; filtered by search. (Or sorted by what's
         chosen above it.)"""
         self._albums_job = None
-        albums = [self._album_info(k) for k in self._all_albums()]
+        series = is_series(self.view)
+        albums = [self._album_info(k) for k in (self._series_albums().get(self.view[1], ()) if series else
+                                                self._all_albums())]
         if self.query:
             albums = [a for a in albums
                       if all(w in normalise(f"{a['title']} {a['artist']} {a['year']}") for w in self.query)]
         # The order within the same artist, year or title; then the order that's chosen, either way around.
         albums.sort(key=lambda a: (a["artist"].casefold(), a["year"] or "9999", a["title"].casefold()))
-        order, other_way = self.grid_sorts["album_sort"]
+        order, other_way = ("year", True) if series else self.grid_sorts["album_sort"]      # (a series: oldest first)
         albums.sort(key={"artist": lambda a: a["artist"].casefold(), "title": lambda a: normalise(a["title"]),
                          "year": lambda a: a["year"]}[order],
                     reverse=GRID_SORTS["album_sort"][order][1] != other_way)
@@ -1614,7 +1676,7 @@ class MusicApp:
             chosen, other_way = self.grid_sorts[name]
             for order, button in buttons.items():
                 button.pack_forget()
-                if name != ("album_sort" if self.view == ALBUMS else "artist_sort"):
+                if name != {ALBUMS: "album_sort", ARTISTS: "artist_sort", SERIES: "series_sort"}.get(self.view):
                     continue
                 text, down = GRID_SORTS[name][order]
                 arrow = "" if order != chosen else "  ▼" if down != other_way else "  ▲"
@@ -1623,18 +1685,24 @@ class MusicApp:
 
     def _schedule_album_refresh(self):
         # While a folder is loading, redraw the grid at most twice a second.
-        if self.view in GRIDS and self._albums_job is None:
+        if on_grid(self.view) and self._albums_job is None:
             self._albums_job = self.root.after(500, self._refresh_grid)
 
     def _grid_for(self, view):
-        return {ALBUMS: self.album_grid, ARTISTS: self.artist_grid, STATS: self.stats_panel}.get(view)
+        if is_series(view):
+            return self.album_grid
+        return {ALBUMS: self.album_grid, ARTISTS: self.artist_grid, SERIES: self.series_grid, STATS: self.stats_panel}.get(view)
 
     def _refresh_grid(self):
         if self.view == STATS:
             self._refresh_stats()
         elif self.view == ARTISTS:
             self._refresh_artist_grid()
+        elif self.view == SERIES:
+            self._refresh_series_grid()
         else:
+            if is_series(self.view):
+                self._show_series_head()
             self._refresh_album_grid()
 
     def _go_back(self):
@@ -1642,7 +1710,10 @@ class MusicApp:
             self.show_view(LIBRARY)
             self.open_checkup()
             return
-        self.show_view(ARTISTS if is_artist(self.view) else ALBUMS)
+        if is_album(self.view) and self._back_to is not None:
+            self.show_view(self._back_to if self._valid_view(self._back_to) else SERIES)
+            return
+        self.show_view(ARTISTS if is_artist(self.view) else SERIES if is_series(self.view) else ALBUMS)
 
     def play_album(self, key, shuffle=False):
         tracks = self._album_tracks(key)
@@ -1664,9 +1735,145 @@ class MusicApp:
         for artist in artists:
             menu.add_command(label=f"Go to artist “{self._artist_name(artist)}”",
                              command=lambda a=artist: self.show_view(a))
+        if is_album(key):
+            menu.add_cascade(label="Series", menu=self._series_submenu(menu, key))
         self._add_split_items(menu, tracks)
         self._add_plugin_items(menu, tracks, "album", key[2] if is_album(key) else "")
         menu.tk_popup(event.x_root, event.y_root)
+
+    # -------------------------------------------------------- game series
+    def _series_albums(self):
+        """{id: [album keys]} of every series there is something of."""
+        found = self._series_cache.get(SERIES)
+        if found is None:
+            found = self._series_cache[SERIES] = self.series.group(self._all_albums())
+        return found
+
+    def _series_tracks(self, key):
+        """The songs of a series: album by album (oldest first), each in track order."""
+        songs = self._series_cache.get(key)
+        if songs is None:
+            infos = [self._album_info(k) for k in self._series_albums().get(key[1], ())]
+            infos.sort(key=lambda a: (a["year"] or "9999", a["artist"].casefold(), a["title"].casefold()))
+            songs = self._series_cache[key] = [p for a in infos for p in self._album_tracks(a["key"])]
+        return list(songs)
+
+    def _series_info(self, sid):
+        """A series as an item of the grid: its name, numbers and covers."""
+        albums = sorted(self._series_albums().get(sid, ()), key=lambda k: -len(self.album_rows[k]))
+        count = sum(len(self.album_rows[k]) for k in albums)
+        covers = [a for a in albums if self.covers.has_cover(a)]
+        info = {"key": ("series", sid), "title": self.series.all[sid]["name"], "count": count,
+                "subtitle": f"{plural(len(albums), 'album')} · {plural(count)}", "cover": covers[0] if covers else None}
+        if len(covers) >= 4:
+            info["covers"] = covers[:4]
+        return info
+
+    def _refresh_series_grid(self):
+        self._albums_job = None
+        items = [self._series_info(sid) for sid in self._series_albums()]
+        if self.query:
+            items = [a for a in items if all(w in normalise(a["title"]) for w in self.query)]
+        items.sort(key=lambda a: normalise(a["title"]))
+        order, other_way = self.grid_sorts["series_sort"]
+        items.sort(key=(lambda a: a["count"]) if order == "songs" else (lambda a: normalise(a["title"])),
+                   reverse=GRID_SORTS["series_sort"][order][1] != other_way)
+        self.series_grid.empty_text = ("No series match your search" if self.query else
+                                       "No game series yet. Two albums of one game series show up here together.")
+        self.series_grid.set_albums(items)
+        self._update_view_header()
+
+    def _show_series_head(self):
+        info = self._series_info(self.view[1])
+        self.series_head.show(self.view, info["title"], info["subtitle"],
+                              ("four", *info["covers"]) if "covers" in info else info["cover"])
+
+    def _series_changed(self):
+        """The user changed which albums are in a series, or a series itself."""
+        self._series_cache.clear()
+        if is_series(self.view) and not self._valid_view(self.view):
+            self.show_view(SERIES)
+        elif on_grid(self.view):
+            self._refresh_grid()
+        self._update_now_playing()
+
+    def play_series(self, key, shuffle=False):
+        tracks = self._series_tracks(key)
+        if tracks:
+            self.play_path(random.choice(tracks) if shuffle else tracks[0], key)
+
+    def _on_series_right_click(self, key, event):
+        tracks = self._series_tracks(key)
+        menu = tk.Menu(self.root, tearoff=False)
+        menu.add_command(label="Play", command=lambda: self.play_series(key))
+        menu.add_command(label="Shuffle", command=lambda: self.play_series(key, shuffle=True))
+        menu.add_command(label="Open", command=lambda: self.show_view(key))
+        menu.add_command(label="Edit series…", command=lambda: self.edit_series(key))
+        menu.add_separator()
+        self._add_queue_items(menu, tracks)
+        menu.add_cascade(label=f"Add {plural(len(tracks))} to playlist", menu=self._playlist_submenu(menu, tracks))
+        menu.tk_popup(event.x_root, event.y_root)
+
+    def _series_submenu(self, parent, album):
+        """Right-click on an album › Series: which one it's in."""
+        menu = tk.Menu(parent, tearoff=False)
+        now = self.series.of(album)
+        now = now if now in self._series_albums() else ""
+        menu.chosen = tk.StringVar(self.root, now)
+        # Every series there's an album of (also those that aren't shown, with just one), and the user's own.
+        there = {self.series.of(k) for k in self._all_albums()} - {None}
+        there |= {sid for sid in self.series.all if self.series.own(sid)}
+        names = sorted(((self.series.all[sid]["name"], sid) for sid in there if not self.series.all[sid]["hidden"]),
+                       key=lambda item: (item[1] != now, normalise(item[0])))       # the one it's in on top
+        for i, (name, sid) in enumerate(names):
+            menu.add_radiobutton(label=name, variable=menu.chosen, value=sid, columnbreak=i > 0 and i % 25 == 0,
+                                 command=lambda s=sid: self.set_series(album, s))
+        menu.add_separator()
+        menu.add_radiobutton(label="No series", variable=menu.chosen, value="",
+                             command=lambda: self.set_series(album, ""))
+        menu.add_command(label="＋ New series…", command=lambda: self.new_series(album))
+        return menu
+
+    def set_series(self, album, sid):
+        self.series.set_album(album, sid)
+        self._series_changed()
+        title = self._album_info(album)["title"]
+        self._flash(f"“{title}” is in {self.series.all[sid]['name']} now" if sid else f"“{title}” is in no series now")
+
+    def new_series(self, album=None):
+        """Make one; album: the one it's made for goes in it."""
+        answer = SeriesEditor(self, self.series, [a for a in self._all_albums() if a != album],
+                              album=self._album_info(album)["title"] if album else None).ask()
+        if not isinstance(answer, dict):
+            return
+        sid = self.series.save(None, answer["name"], answer["words"])
+        if album is not None:
+            self.series.set_album(album, sid)
+        self._series_changed()
+        self._flash(f"Made the series {answer['name']}" if self._valid_view(("series", sid)) else
+                    f"Made {answer['name']}. It shows up once there's an album in it.")
+
+    def edit_series(self, key):
+        sid = key[1]
+        if sid not in self.series.all:
+            return
+        name = self.series.all[sid]["name"]
+        answer = SeriesEditor(self, self.series, self._all_albums(), sid).ask()
+        if answer is None:
+            return
+        if answer == "hide":
+            self.series.hide(sid)
+            self._flash(f"{name} is hidden. Right-click Series to show it again.")
+        elif answer == "delete":
+            self.series.delete(sid)
+            self._flash(f"Deleted the series {name}. Nothing happened to the songs.")
+        else:
+            self.series.save(sid, answer["name"], answer["words"])
+        self._series_changed()
+
+    def show_series_again(self, sid):
+        self.series.hide(sid, False)
+        self._series_changed()
 
     # ------------------------------------------------------------- artists
     def _add_artist(self, path, meta):
@@ -2403,7 +2610,8 @@ class MusicApp:
         if view == STATS:
             view = LIBRARY
         if view == ALBUMS:
-            albums = [a["key"] for a in self.album_grid.albums] or self._all_albums()
+            # (what's found while searching; the same grid also shows the albums of a series)
+            albums = self.view == ALBUMS and [a["key"] for a in self.album_grid.albums] or self._all_albums()
             if albums:
                 self.play_album(random.choice(albums))
             else:
@@ -2415,6 +2623,14 @@ class MusicApp:
                 self.play_artist(random.choice(artists), shuffle=True)
             else:
                 self._flash("No artists yet")
+            return
+        if view == SERIES:
+            series = self.view == SERIES and [a["key"] for a in self.series_grid.albums] or \
+                [("series", sid) for sid in self._series_albums()]
+            if series:
+                self.play_series(random.choice(series), shuffle=True)
+            else:
+                self._flash("No series yet")
             return
         songs = self._view_paths(view)
         if not songs:
@@ -2473,13 +2689,21 @@ class MusicApp:
             menu.add_command(label="Clear Up next", command=self.clear_queue, state=state)
         else:
             view = NAV_VIEWS[i]
-            what = {ALBUMS: "album", ARTISTS: "artist"}.get(view, "song")
+            what = {ALBUMS: "album", ARTISTS: "artist", SERIES: "series"}.get(view, "song")
             menu.add_command(label=f"Play random {what}", command=lambda: self.play_random(view))
             if view == FAVOURITES:
                 self._add_queue_items(menu, self._list_songs(view))
             if view is LIBRARY:
                 menu.add_command(label="Find duplicates…", command=self.open_duplicates)
                 menu.add_command(label="Library check-up…", command=self.open_checkup)
+            if view == SERIES:
+                menu.add_command(label="New series…", command=self.new_series)
+                hidden = self.series.hidden()
+                if hidden:
+                    again = tk.Menu(menu, tearoff=False)
+                    for sid, name in sorted(hidden.items(), key=lambda item: normalise(item[1])):
+                        again.add_command(label=name, command=lambda s=sid: self.show_series_again(s))
+                    menu.add_cascade(label="Show again", menu=again)
         menu.add_separator()
         menu.add_command(label="Settings…", command=self.open_settings)
         menu.tk_popup(event.x_root, event.y_root)
@@ -2725,6 +2949,7 @@ class MusicApp:
                 self.added.date_songs([p for p in added if p not in known])
             else:
                 self.added.date_songs(added)
+            self._series_cache.clear()
 
         if self.view is LIBRARY:
             if self.rows is self.library:  # not searching: the table shows the library itself
@@ -2736,7 +2961,7 @@ class MusicApp:
                 self.tree.insert("", "end", iid=path, values=self._row_values(path))
             self._refresh_cover_images(rows_start)
             self._update_view_header()
-        elif self.view in GRIDS:
+        elif on_grid(self.view):
             if added:
                 self._schedule_album_refresh()
         elif added:
@@ -2848,7 +3073,7 @@ class MusicApp:
                     (self.history.last_heard(path),)
             return album_order          # "#": album order, by track number
 
-        if self.view in GRIDS:
+        if on_grid(self.view):
             return
         if self.view is LIBRARY:
             self.library.sort(key=key, reverse=desc)
@@ -2989,6 +3214,7 @@ class MusicApp:
             self.album_rows[new_key].add(new)
             if key != new_key:                      # a song without an album: its cover goes by its file
                 touched.add(new_key)
+        self._series_cache.clear()
         self._known = {get(p) for p in self._known}
         self.library[:] = [get(p) for p in self.library]
         if self.rows is not self.library:
@@ -3022,8 +3248,8 @@ class MusicApp:
         self.cache.move(moved)
         self.doubles.move(moved)
         for key in touched:
-            self.album_grid.forget_cover(key)
-            self.artist_grid.forget_cover(key)
+            for grid in (self.album_grid, self.artist_grid, self.series_grid):
+                grid.forget_cover(key)
             self.covers.reload(key, sorted(self.album_rows[key]))
 
         self._rebuild_rows()
@@ -3188,10 +3414,14 @@ class MusicApp:
             if self.tree.exists(path):
                 self.tree.item(path, values=self._row_values(path))
 
+        if details:
+            self._series_cache.clear()
         # Covers of the albums that changed: look them up again.
+        if touched_keys:
+            self.series_head.again()
         for key in touched_keys:
-            self.album_grid.forget_cover(key)
-            self.artist_grid.forget_cover(key)
+            for grid in (self.album_grid, self.artist_grid, self.series_grid):
+                grid.forget_cover(key)
             if key in self.album_rows:
                 songs = sorted(self.album_rows[key])
                 self.covers.reload(key, songs) or self.covers.reload(
@@ -3202,9 +3432,11 @@ class MusicApp:
             self.show_view(ALBUMS)  # renamed the whole album that was open
         elif is_artist(self.view) and self.view not in self.artist_rows:
             self.show_view(ARTISTS)  # renamed the artist that was open
+        elif is_series(self.view) and not self._valid_view(self.view):
+            self.show_view(SERIES)
         elif (is_album(self.view) and touched_keys) or is_artist(self.view):
             self._rebuild_rows()
-        elif self.view in GRIDS:
+        elif on_grid(self.view):
             self._refresh_grid()
         elif is_check(self.view) and details:       # what's filled in now is out of the list
             if self.view != self.queue_src:
@@ -3368,7 +3600,7 @@ class MusicApp:
             self._rebuild_in_place()    # in list order, now that every song is loaded
         self._refresh_settings()
         self._update_queue_nav()
-        if self.view in GRIDS:
+        if on_grid(self.view):
             self._refresh_grid()
         if self.player.current is None:
             self._update_now_playing()
@@ -3540,11 +3772,15 @@ class MusicApp:
                     self.covers.forget(key)
             self._drop_artist(path)
         self.library[:] = [p for p in self.library if p not in doomed]
+        self._series_cache.clear()
         if is_album(self.view) and self.view not in self.album_rows:
             self.view = ALBUMS  # removed the whole album we were looking at
             self._select_nav()
         elif is_artist(self.view) and self.view not in self.artist_rows:
             self.view = ARTISTS
+            self._select_nav()
+        elif is_series(self.view) and not self._valid_view(self.view):
+            self.view = SERIES
             self._select_nav()
         self._rebuild_rows()
         self._update_queue_nav()
@@ -3784,6 +4020,7 @@ class MusicApp:
         self.artist_rows.clear()
         self.track_artists.clear()
         self._artist_infos.clear()
+        self._series_cache.clear()
         self.covers.clear()
         self.loader.cancel()
         self._after_scan = []
@@ -4759,14 +4996,16 @@ class MusicApp:
             mapping = {old[r].lower(): new[r] for r in ROLES if old[r].lower() != new[r].lower()}
             self._build_styles()
             self.tree.tag_configure("current", foreground=ACCENT)
-            grids = (self.album_grid, self.artist_grid)
+            grids = (self.album_grid, self.artist_grid, self.series_grid)
             self._recolor(self.root, mapping, {str(g.canvas) for g in grids})
             for obj in grids + (self.drag, self.stats_panel, self.settings_window, self.duplicates_window):
                 if obj is not None:
                     for name, value in list(vars(obj).items()):
                         if isinstance(value, str) and value.lower() in mapping:
                             setattr(obj, name, mapping[value.lower()])
-            self.drag.on_accent = self.album_grid._on_accent = self.artist_grid._on_accent = ON_ACCENT
+            self.drag.on_accent = ON_ACCENT
+            for grid in grids:
+                grid._on_accent = ON_ACCENT
             self.stats_panel.hover = ACCENT_ACTIVE
             bg_changed = old["BG"] != new["BG"]
             if bg_changed or old["TRACK_BG"] != new["TRACK_BG"] or old["MUTED"] != new["MUTED"]:
@@ -4775,6 +5014,9 @@ class MusicApp:
             for grid in grids:
                 grid.recolor(bg_changed, accent_only)
             self.artist_head.recolor()
+            self.series_head.again()
+            if is_series(self.view):
+                self._show_series_head()
             self.seekbar.redraw()
             self.volume_bar.redraw()
             self._update_heart()
@@ -4891,7 +5133,7 @@ class MusicApp:
         self.arranger.apply()           # the player's texts may need to be cut off somewhere else
         self.root.after_idle(self._fit_columns, tuple(self.tree.cget("displaycolumns")))
         self._grid_looks()
-        for grid in (self.album_grid, self.artist_grid):
+        for grid in (self.album_grid, self.artist_grid, self.series_grid):
             if grid.winfo_ismapped():
                 grid._layout()
         if self.view == STATS:
@@ -4902,6 +5144,7 @@ class MusicApp:
         self.album_grid.set_look(self.look["albums"] == "wall", self.look["album_covers"])
         self.artist_grid.set_look(self.look["artists"] != "round", self.look["album_covers"],
                                   four=self.look["artists"] == "four")
+        self.series_grid.set_look(self.look["albums"] == "wall", self.look["album_covers"], four=True)
 
     def _sharpen_covers(self):
         more = self.covers.sharpen()
@@ -5188,6 +5431,8 @@ class MusicApp:
             return "All music"
         if is_album(src):
             return f"album “{self._view_name(src)}”"
+        if is_series(src):
+            return f"series “{self._view_name(src)}”"
         if is_artist(src):
             return f"artist “{self._view_name(src)}”"
         if src in LIST_VIEWS:
@@ -5360,9 +5605,9 @@ class MusicApp:
         self._refresh_smart_nav()
         self._refresh_playlist_nav()
         view = view_from_json(data.get("view"))
-        if is_album(view) or is_artist(view):
+        if is_album(view) or is_artist(view) or is_series(view):
             # albums / artists aren't loaded yet at this point; open the grid
-            view = ALBUMS if is_album(view) else ARTISTS
+            view = ALBUMS if is_album(view) else ARTISTS if is_artist(view) else SERIES
         self.show_view(view)
         self._update_now_playing()
 
@@ -5864,6 +6109,7 @@ class MusicApp:
             self.remote.stop()
         self.album_grid.close()
         self.artist_grid.close()
+        self.series_grid.close()
         if self.duplicates_window is not None:
             self.duplicates_window.close()
         if self.checkup_window is not None:

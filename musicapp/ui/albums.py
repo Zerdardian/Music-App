@@ -8,7 +8,7 @@ background thread, and kept in a small cache, so memory stays bounded.
 Each item is a dict: key (passed to the callbacks), title, and either a
 "subtitle" or artist + year; "cover" is the album key whose picture to show
 (defaults to key; None = no picture). "covers": up to four album keys, shown
-together in one square in a wall with four covers (artists), when there are four.
+together in one square when there are four: for game series, and in a wall with four covers (artists).
 """
 
 import tkinter as tk
@@ -86,9 +86,9 @@ class AlbumGrid(tk.Frame):
         self._layout()
 
     def set_look(self, wall, size, four=False):
-        """wall: only the covers, right against each other. size: one of SIZES. four: in a wall, items
-        with four "covers" show those four in one square."""
-        four = four and wall
+        """wall: only the covers, right against each other. size: one of SIZES. four: items with
+        four "covers" show those four in one square (but not in a circle)."""
+        four = four and (wall or not self.round)
         if (wall, size, four) != (self.wall, self.size, self.four):
             self.wall, self.size, self.four = wall, size, four
             self._pictures.clear()       # those may be too small now

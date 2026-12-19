@@ -14,6 +14,11 @@ wasn't kept.
   without an artist, album, track number or year, albums without a cover, songs you have twice, and albums whose
   name is spelled two ways. “Show” puts those songs in a list, where you can select and edit them. It only looks:
   nothing changes until you choose something, and Steam's files are never changed. - 1.19.15
+- Game series: a new place under Artists, with the albums of one series together: “Mario Kart 8” and “Paper Mario”
+  are both Super Mario. The player guesses it from the album names. Open a series to see its albums, or play all of
+  it. Nothing changes in your files. - 1.19.15
+- A wrong guess? Right-click the album › Series. Your choice always wins over the guess. “Edit series…” changes the
+  name and the words it looks for, and you can hide a series or make your own. - 1.19.15
 
 ### 1.19.14 (2026-12-15)
 - Plugins can play a short piece of a song for you to listen to first, on the player's output and at its
