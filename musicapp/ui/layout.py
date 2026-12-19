@@ -11,7 +11,7 @@ from .fonts import SMALL, SMALL_TITLE, short
 # Pictures from Windows' own icon font, "Segoe MDL2 Assets"
 SHUFFLE, REPEAT, REPEAT_ONE, SLEEP = "\ue8b1", "\ue8ee", "\ue8ed", "\ue708"
 PREVIOUS, PLAY, PAUSE, NEXT, STOP = "\ue892", "\ue768", "\ue769", "\ue893", "\ue71a"
-SPEAKER = "\ue767"
+SPEAKER, EQUALIZER = "\ue767", "\ue9e9"
 
 
 class ShortLabel(ttk.Label):
@@ -338,7 +338,7 @@ class Arranger:
         button = {"side": "left", "padx": 4 if not under and not one_line else 1 if narrow else 2}
         self._row(("skip", p["previous"], button), (None, p["play"], button), ("skip", p["next"], button),
                   ("stop", p["stop"], button))
-        # (EQ only where the volume keeps enough room; it's in Settings › Playback too)
+        # (The equalizer only where the volume keeps enough room; it's in Settings › Playback too)
         for_eq = 0 if self.hidden("eq") else p["eq"].winfo_reqwidth() + 8
         if under and layout["sidebar_width"] - 135 - for_eq < 40:
             for_eq = 0

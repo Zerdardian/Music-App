@@ -19,10 +19,10 @@ wasn't kept.
   it. Nothing changes in your files. - 1.19.15
 - A wrong guess? Right-click the album › Series. Your choice always wins over the guess. “Edit series…” changes the
   name and the words it looks for, and you can hide a series or make your own. - 1.19.15
-- Equalizer: the EQ button next to the volume, or Settings › Playback. Choose More bass, Clear voices, Soft or Small
-  speakers, or drag the seven sliders and save your own. It's for everything you play, and you hear a change right
-  away. When the music would get too loud, it's turned down a little so it doesn't crackle. Off until you turn it
-  on. - 1.19.15
+- Equalizer: the button with the sliders next to the volume, or Settings › Playback. Choose More bass, Clear voices,
+  Soft or Small speakers, or drag the seven sliders and save your own. It's for everything you play, and you hear a
+  change right away. When the music would get too loud, it's turned down a little so it doesn't crackle. Off until you
+  turn it on. - 1.19.15
 
 ### 1.19.14 (2026-12-15)
 - Plugins can play a short piece of a song for you to listen to first, on the player's output and at its

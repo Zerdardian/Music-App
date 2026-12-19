@@ -64,8 +64,8 @@ from .core import playlistfile
 from .core import smartlists
 from .ui.smarteditor import SmartBar, SmartEditor
 from .core.storage import Storage
-from .ui.layout import (NEXT, PAUSE, PLAY, PREVIOUS, REPEAT, REPEAT_ONE, SHUFFLE, SLEEP, SPEAKER, STOP, Arranger,
-                        IconButton, ShortLabel, StatusCopy, StatusLabel)
+from .ui.layout import (EQUALIZER, NEXT, PAUSE, PLAY, PREVIOUS, REPEAT, REPEAT_ONE, SHUFFLE, SLEEP, SPEAKER, STOP,
+                        Arranger, IconButton, ShortLabel, StatusCopy, StatusLabel)
 from .ui import fonts
 from .ui.layouteditor import LayoutEditor
 from .ui.pluginquestion import short
@@ -839,7 +839,7 @@ class MusicApp:
         self.root.option_add("*TCombobox*Listbox.selectBackground", TRACK_BG)
         self.root.option_add("*TCombobox*Listbox.selectForeground", ACCENT)
         self.root.option_add("*TCombobox*Listbox.font", ("Segoe UI", 10))
-        for name, color in (("Icon", MUTED), ("IconOn", ACCENT)):       # shuffle, repeat and sleep
+        for name, color in (("Icon", MUTED), ("IconOn", ACCENT)):       # shuffle, repeat, sleep and equalizer
             style.configure(f"{name}.TButton", background=BG, foreground=color, padding=(4, 4),
                             font=("Segoe MDL2 Assets", 11))
             style.map(f"{name}.TButton", background=[("active", PANEL)],
@@ -1171,9 +1171,9 @@ class MusicApp:
         self.repeat.trace_add("write", tell)
         tell()
 
-        self.eq_btn = ttk.Button(bottom, text="EQ", style="Eq.TButton", cursor="hand2", width=0, takefocus=0)
         self.eq_panel = EqualizerPanel(self)
-        self.eq_btn.configure(command=self.eq_panel.toggle)
+        self.eq_btn = IconButton(bottom, EQUALIZER, self.eq_panel.toggle)
+        self.show_equalizer()
         self.volume_var = tk.DoubleVar(value=self.player.volume * 100)
         volume = ttk.Frame(bottom)
         self.volume_bar = VolumeBar(volume, self.volume_var,
@@ -4846,11 +4846,14 @@ class MusicApp:
         if not self.player.set_equalizer(on, bands):
             self._flash("The equalizer doesn't work with this output")
         self.output_var.set(self.player.device or "")
-        self._show_equalizer()
+        self.show_equalizer()
         self._save_state()
 
-    def _show_equalizer(self):
-        self.eq_btn.configure(style="EqOn.TButton" if self.player.equalizer.on else "Eq.TButton")
+    def show_equalizer(self):
+        """Its button: coloured while it's on, and the text by the mouse tells what it's set to."""
+        on, bands = self.player.equalizer.on, self.player.equalizer.bands
+        name = next((n for n, b in [*equalizer.PRESETS.items(), *self.eq_own.items()] if b == bands), "on")
+        self.eq_btn.tell(f"Equalizer: {name if on else 'off'}", on)
 
     def ask_equalizer_name(self, now=""):
         return ask_name(self.root, "Equalizer", "Name for these settings:", now or "My sound")
@@ -5571,7 +5574,7 @@ class MusicApp:
         self.eq_own = {name: equalizer.clean(bands) for name, bands in eq["own"].items()} \
             if isinstance(eq.get("own"), dict) else {}
         self.player.set_equalizer(eq.get("on") is True, equalizer.clean(eq.get("bands")))
-        self._show_equalizer()
+        self.show_equalizer()
         self.tray_var.set(bool(data.get("tray", True)))
         self.popup_var.set(bool(data.get("tray_popup", True)))
         self.mini_place = dict(data["mini"]) if isinstance(data.get("mini"), dict) else {}

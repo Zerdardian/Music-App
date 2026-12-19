@@ -1,5 +1,5 @@
-"""The equalizer (see core/equalizer.py): a small panel over the player, opened with the EQ button next to the volume.
-A click outside it, Esc or the button closes it again."""
+"""The equalizer (see core/equalizer.py): a small panel over the player, opened with the button with the sliders next
+to the volume. A click outside it, Esc or the button closes it again."""
 
 import tkinter as tk
 from tkinter import font as tkfont
@@ -74,7 +74,7 @@ class EqualizerPanel:
         self.frame.focus_set()
 
     def _place(self):
-        """Above the EQ button; below it where the player is at the top; always inside the window."""
+        """Above its button; below it where the player is at the top; always inside the window."""
         root, button = self.app.root, self.app.eq_btn
         root.update_idletasks()
         width, height = self.frame.winfo_reqwidth(), self.frame.winfo_reqheight()
@@ -197,11 +197,13 @@ class EqualizerPanel:
         if same is not None:
             del own[same]
         own[name] = tuple(self._bands)
+        self.app.show_equalizer()
         self.app._save_state()
         self._draw()
 
     def _forget(self, name):
         self.app.eq_own.pop(name, None)
+        self.app.show_equalizer()
         self.app._save_state()
         if self.is_open:
             self._draw()
