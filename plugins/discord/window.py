@@ -1,5 +1,6 @@
 """The Discord status page in Settings: if it's connected, what others see now, and the choices."""
 
+import io
 import os
 import time
 import tkinter as tk
@@ -8,13 +9,20 @@ from tkinter import ttk
 from PIL import Image, ImageTk
 
 from .connection import CONNECTED, OFF, WRONG
+from .covers import picture
 
 WIDTH = 460
 LOGO = 84
 TICKS = {"artist": "Show the artist",
          "album": "Show the album",
+         "cover": "Show the album's cover",
          "progress": "Show how far the song is",
          "paused": "Also show it while the music is paused (for 10 minutes)"}
+# What's under that one
+COVER = "Discord only shows pictures from the internet, so the cover is looked up by the album's name and artist " \
+        "at Apple Music, Deezer and MusicBrainz. If it isn't there, the logo shows."
+COVERS = {"searching": "looking for the cover…", "none": "this album's cover wasn't found online",
+          "trouble": "the cover couldn't be looked up, trying again later"}
 LISTS = {"title": "The song's title", "artist": "The artist", "name": "The player's name"}
 
 
@@ -42,6 +50,7 @@ class StatusPage:
         card.pack_propagate(False)
         with Image.open(os.path.join(api.plugin_dir, "logo.png")) as image:
             self.picture = ImageTk.PhotoImage(image.convert("RGB").resize((LOGO, LOGO), Image.LANCZOS), master=win)
+        self.cover, self._link = None, None     # the album's cover as it is online, and its link
         self.logo = tk.Label(card, image=self.picture, bg=colors["PANEL"], borderwidth=0)
         self.words = tk.Frame(card, bg=colors["PANEL"])
         self.lines = [tk.Label(self.words, bg=colors["PANEL"], fg=colors[color], anchor="w",
@@ -56,6 +65,9 @@ class StatusPage:
             ttk.Checkbutton(page, text=label, variable=var, takefocus=0,
                             command=lambda k=key: plugin.change(**{k: self.ticks[k].get()})).pack(
                 anchor="w", pady=(0, 4))
+            if key == "cover":
+                ttk.Label(page, text=COVER, style="Muted.TLabel", wraplength=WIDTH - 24, justify="left").pack(
+                    anchor="w", padx=(24, 0), pady=(0, 8))
         row = ttk.Frame(page)
         row.pack(fill="x", pady=(6, 0))
         ttk.Label(row, text="In the list of people, after “Listening to”").pack(side="left")
@@ -85,6 +97,8 @@ class StatusPage:
             text = "Turned off."
         elif connection.state == CONNECTED:
             text, accent = "●  Connected" + (f" as {connection.user}" if connection.user else ""), True
+            if self.plugin.cover in COVERS:
+                text += " · " + COVERS[self.plugin.cover]
         elif connection.state == WRONG:
             text = f"Discord refused the connection: {connection.problem}. Trying again in a minute."
         else:
@@ -101,6 +115,7 @@ class StatusPage:
         if not self.logo.winfo_manager():
             self.logo.pack(side="left", padx=14, pady=14)
             self.words.pack(side="left", fill="x", expand=True, padx=(0, 14))
+        self._show_cover(activity["assets"]["large_image"])
         times = activity.get("timestamps")
         texts = [activity["details"], activity.get("state"), activity["assets"].get("large_text")]
         if times:
@@ -113,6 +128,25 @@ class StatusPage:
                 label.pack(fill="x")
             else:
                 label.pack_forget()
+
+    def _show_cover(self, link):
+        """The picture others see: read from the same link."""
+        if link == self._link:
+            return
+        self._link, self.cover = link, None
+        self.logo.configure(image=self.picture)
+        if link == self.plugin.logo:
+            return
+
+        def load():
+            with Image.open(io.BytesIO(picture(link))) as image:
+                return image.convert("RGB").resize((LOGO, LOGO), Image.LANCZOS)
+
+        def show(image, error):
+            if image is not None and link == self._link and self.plugin.window is self:
+                self.cover = ImageTk.PhotoImage(image, master=self.win)
+                self.logo.configure(image=self.cover)
+        self.plugin.api.run_in_background(load, show)
 
     def closed(self):
         self.plugin.window = None

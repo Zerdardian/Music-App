@@ -2,12 +2,15 @@
 
     connection.py  talks to the Discord app on this PC
     window.py      its page in Settings: what to show, and how it looks
+    covers.py      finds the link of an album's cover, for Discord
     logo.png       the picture on the profile (Discord gets it from GitHub, see LOGO)
 """
 
+import os
 import time
 
 from .connection import Connection
+from .covers import Covers
 from .window import StatusPage
 
 # The application on https://discord.com/developers/applications. Its name is what shows after
@@ -17,6 +20,7 @@ LOGO = "https://raw.githubusercontent.com/Zerdardian/Music-App/main/plugins/disc
 DEFAULTS = {"on": True,
             "artist": True,
             "album": True,
+            "cover": False,         # look up the album's cover online (Discord can't get it from this PC)
             "progress": True,
             "paused": True,         # also show it while paused
             "list": "title"}        # in the list of people: title, artist or name (of the application)
@@ -35,10 +39,14 @@ def fit(text):
 
 
 class Status:
+    logo = LOGO
+
     def __init__(self, api):
         self.api = api
         self.settings = {**DEFAULTS, **api.load_settings({})}
         self.window = None
+        self.covers = Covers(os.path.join(api.data_dir, "covers.json"), api.run_in_background)
+        self.cover = ""                 # how that's going for this song: see Covers.get(), or "" (no album, or off)
         self.connection = Connection(APPLICATION, api.log)
         self.activity = None            # what shows on Discord
         self._start = None              # when the song would have started, in milliseconds
@@ -70,6 +78,7 @@ class Status:
 
     def _make(self, song):
         choice = self.settings
+        self.cover = ""
         if song is None or not choice["on"]:
             self._start = None
             return None
@@ -88,6 +97,10 @@ class Status:
             activity["assets"]["large_text"] = "Paused"
         elif choice["album"] and album and album.lower() != "unknown album":
             activity["assets"]["large_text"] = album
+        if choice["cover"] and album and album.lower() != "unknown album":
+            link, self.cover = self.covers.get(song["album"], song["album_artist"] or song["artist"] or "")
+            if link:
+                activity["assets"]["large_image"] = link
         if song["playing"] and choice["progress"] and song["length"]:
             start = round((time.time() - song["position"]) * 1000)
             if self._start is None or abs(start - self._start) > JUMP:
