@@ -38,6 +38,7 @@ TICKS = {"progress": "Show how far the song is",
 QUEUE_WIDTH, LINE_SIZE = 400, (1000, 72)        # same as in queue.html
 QUEUE_CHOICES = {
     "queue_layout": ("Layout", {"list": "A list", "line": "One line"}),
+    "queue_order": ("Direction of the list", {"down": "From top to bottom", "up": "From bottom to top"}),
     "queue_songs": ("Songs", {n: str(n) for n in (1, 2, 3, 4, 5, 6, 8, 10)}),
     "queue_what": ("What to show", {"all": "Requests, then my music", "requests": "Only requests"}),
     "queue_side": CHOICES["side"],

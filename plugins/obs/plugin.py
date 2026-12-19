@@ -48,6 +48,7 @@ DEFAULTS = {"port": 8767,
             "liker": True,          # say who it was
             # The queue
             "queue_layout": "list",     # list or line
+            "queue_order": "down",      # down, or up: the list starts at the bottom
             "queue_songs": 5,
             "queue_what": "all",        # all, or requests: only those
             "queue_side": "left",       # left or right
@@ -293,7 +294,7 @@ class Overlay:
         self.server.states["queue"] = {
             **self.queue.state(), "style": self._styles["queue"], "colors": colors,
             "look": {key: self.settings["queue_" + key]
-                     for key in ("layout", "songs", "side", "back", "title", "covers", "who", "how")}}
+                     for key in ("layout", "order", "songs", "side", "back", "title", "covers", "who", "how")}}
 
     def _count(self, colors):
         """What the countdown shows: until the stream starts (after it, the other text for a while; nothing when it was

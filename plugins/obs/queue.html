@@ -36,6 +36,11 @@ body.shown #panel { opacity: 1; transform: none; }
 body.right #head, body.right .song { flex-direction: row-reverse; }
 body.right #title, body.right .words, body.right #how { text-align: right; }
 body.right .number { text-align: left; }
+/* from bottom to top: the title below, and the first song right above it */
+body.up { align-items: flex-end; }
+body.up #panel, body.up #songs { display: flex; flex-direction: column-reverse; }
+body.up #head { padding: .8rem 1rem 0; }
+body.up #how { padding: 0 1rem .9rem; }
 /* one line */
 body.line { align-items: center; }
 body.line #panel { display: flex; align-items: center; gap: 2rem; padding: .9rem 1.8rem; white-space: nowrap; }
@@ -107,6 +112,7 @@ function dress(s) {
   const body = document.body, look = s.look, changed = body.classList.contains("line") !== (look.layout === "line");
   body.classList.toggle("line", look.layout === "line");
   body.classList.toggle("list", look.layout !== "line");
+  body.classList.toggle("up", look.layout !== "line" && look.order === "up");
   body.classList.toggle("right", look.side === "right");
   body.classList.toggle("bare", !look.back);
   if (changed) scale();
@@ -154,20 +160,23 @@ function fill(row, song, number, look) {
   if (look.covers && cover.getAttribute("src") !== src) cover.src = src;
 }
 
-// The songs slide to their new places; new ones come in from the side, and the one that starts playing leaves at the top.
+// The songs slide to their new places; new ones come in from the side, and the one that starts playing leaves at the top
+// (or at the bottom, when the list goes up: then its bottom stays in place, so heights count from there).
 function list(songs, look) {
   const box = $("songs"), body = document.body.classList, moving = body.contains("shown") && !first;
   const line = body.contains("line"), from = body.contains("right") ? 1 : -1, how = { duration: SLIDE, easing: "ease" };
+  const up = body.contains("up"), height = row => row.offsetTop - (up ? box.offsetHeight : 0);
   const at = new Map();
-  for (const [id, row] of rows) at.set(id, [row.offsetLeft, row.offsetTop, row.offsetWidth]);
+  for (const [id, row] of rows) at.set(id, [row.offsetLeft, height(row), row.offsetWidth, row.offsetHeight]);
   const stay = new Set(songs.map(song => song.id)), top = box.querySelector(".song:not(.gone)");
   for (const [id, row] of [...rows]) {
     if (stay.has(id)) continue;
     rows.delete(id);
     if (!moving || row.style.visibility) { row.remove(); continue; }
-    const [x, y, wide] = at.get(id), away = row !== top ? "none" : line ? "translateX(-3rem)" : "translateY(-3rem)";
+    const [x, y, wide, high] = at.get(id), away = row !== top ? "none" : line ? "translateX(-3rem)" : `translateY(${up ? 3 : -3}rem)`;
     row.classList.add("gone");
-    Object.assign(row.style, { position: "absolute", left: x + "px", top: y + "px", width: wide + "px" });
+    Object.assign(row.style, { position: "absolute", left: x + "px", width: wide + "px" },
+                  up ? { bottom: -y - high + "px" } : { top: y + "px" });
     row.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: away }], { ...how, fill: "forwards" });
     setTimeout(() => row.remove(), SLIDE);
   }
@@ -188,7 +197,7 @@ function list(songs, look) {
   if (moving) for (const [id, row] of rows) {
     const old = at.get(id);
     if (!old) continue;
-    const x = old[0] - row.offsetLeft, y = old[1] - row.offsetTop;
+    const x = old[0] - row.offsetLeft, y = old[1] - height(row);
     if (Math.abs(x) + Math.abs(y) > 1) row.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }], how);
   }
   first = false;
