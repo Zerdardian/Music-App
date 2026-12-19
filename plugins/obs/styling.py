@@ -93,6 +93,32 @@ body.soon #time {
 """
 
 
+QUEUE = """/* This comes on top of the standard look. The parts:
+
+   #panel     everything together, with the background
+   #head      #title, and #more ("+ 3 more")
+   #songs     the songs. In each .song:
+     .number  its place
+     .cover   the album cover
+     .words   .name (the title) and .who (who requested it, or
+              the artist: that one is .who.artist)
+   #how       how to request a song
+
+   .song.asked                       it's a request
+   .song.new                         a request that just came in
+   body.list  body.line              the chosen layout
+   body.right                        it's on the right side
+   body.shown                        it's visible (opacity of #panel)
+
+   var(--accent)  var(--text)  var(--soft)   the colours
+   1rem is 10 pixels, and grows along with the size in OBS */
+
+.song.asked .name {
+  color: var(--accent);
+}
+"""
+
+
 BIG = """/* This comes on top of the standard look. The parts:
 
    #back      the background (#back div: the blurred cover)
@@ -122,7 +148,7 @@ BIG = """/* This comes on top of the standard look. The parts:
 
 
 def standard(page="overlay.html"):
-    """The overlay's (or the countdown's) own CSS, as a starting point."""
+    """The overlay's (or another page's) own CSS, as a starting point."""
     with open(os.path.join(HERE, page), encoding="utf-8") as f:
         page = f.read()
     return page.split("/* parts */", 1)[1].split("/* end of parts */", 1)[0].strip() + "\n"

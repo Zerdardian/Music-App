@@ -1,6 +1,6 @@
 """The overlay's pages in Settings, under Plugins › OBS overlay: Overlay (the link for OBS, and the choices),
-Countdown and Big screen (the same for those), Scenes and Styles (see pages.py) and Styling (the user's own CSS or
-SCSS for all three)."""
+Countdown, Queue and Big screen (the same for those), Scenes and Styles (see pages.py) and Styling (the user's own CSS or
+SCSS for all of them)."""
 
 import tkinter as tk
 import webbrowser
@@ -9,8 +9,8 @@ from tkinter import messagebox, ttk
 from . import styling
 from .pages import ScenesPage, StylesPage
 
-PAGES = ("Overlay", "Countdown", "Big screen", "Scenes", "Styles", "Styling")
-OVERLAY, COUNTDOWN, BIG, SCENES, STYLES, STYLING = range(6)
+PAGES = ("Overlay", "Countdown", "Queue", "Big screen", "Scenes", "Styles", "Styling")
+OVERLAY, COUNTDOWN, QUEUE, BIG, SCENES, STYLES, STYLING = range(7)
 WIDTH = 570                     # of longer texts
 SIZES = {"bar": (640, 140), "card": (300, 410), "words": (640, 100)}      # same as in overlay.html
 # setting -> (label, {value: text})
@@ -35,6 +35,18 @@ TICKS = {"progress": "Show how far the song is",
          "likes": "Show likes from chat (with the Twitch plugin)",
          "liker": "Say who liked it",
          "paused": "Also show it while the music is paused"}
+QUEUE_WIDTH, LINE_SIZE = 400, (1000, 72)        # same as in queue.html
+QUEUE_CHOICES = {
+    "queue_layout": ("Layout", {"list": "A list", "line": "One line"}),
+    "queue_songs": ("Songs", {n: str(n) for n in (1, 2, 3, 4, 5, 6, 8, 10)}),
+    "queue_what": ("What to show", {"all": "Requests, then my music", "requests": "Only requests"}),
+    "queue_side": CHOICES["side"],
+    "queue_back": CHOICES["opacity"],
+}
+QUEUE_TICKS = {"queue_covers": "Show the covers",
+               "queue_who": "Show who requested a song (with the Twitch plugin)",
+               "queue_how": "Show how to request a song, while requests are open",
+               "queue_only": "Only show it while there are requests"}
 BIG_SIZE = (1920, 1080)         # same as in big.html
 BIG_BACKS = {"cover": "The cover, blurred", "color": "The colour of the cover", "dark": "Dark",
              "none": "None: see-through"}
@@ -64,7 +76,7 @@ class StyleEditor:
                             takefocus=0, command=lambda: plugin.change(example=self.example_var.get())).pack(
                 anchor="w", pady=(0, 10))
         else:
-            ttk.Label(page, text="Without a countdown, the preview shows an example.", style="Muted.TLabel").pack(
+            ttk.Label(page, text="When there's nothing to show, the preview has an example.", style="Muted.TLabel").pack(
                 anchor="w", pady=(2, 10))
 
         bottom = ttk.Frame(page)                # packed before the editor, so it stays visible
@@ -236,8 +248,10 @@ class OverlayWindow:
         self.win = host.win
         self.pages = host.frames
         self._typing = None
+        self.texts = {}             # setting -> what's in its box
         self._build_overlay(self.pages[OVERLAY])
         self._build_countdown(self.pages[COUNTDOWN])
+        self._build_queue(self.pages[QUEUE])
         self._build_big(self.pages[BIG])
         self._build_styling(self.pages[STYLING])
         self.scenes = ScenesPage(plugin, self.pages[SCENES], self.win)
@@ -274,8 +288,12 @@ class OverlayWindow:
         for key, label in ticks.items():
             var = self.ticks[key] = tk.BooleanVar(self.win, self.plugin.settings[key])
             ttk.Checkbutton(page, text=label, variable=var, takefocus=0,
-                            command=lambda k=key: self.plugin.change(**{k: self.ticks[k].get()})).pack(
+                            command=lambda k=key: self._ticked(k)).pack(
                 anchor="w", pady=(4, 0))
+
+    def _ticked(self, key):
+        self.plugin.change(**{key: self.ticks[key].get()})
+        self.refresh()                  # (how high the queue is)
 
     def _link_row(self, page, link, preview):
         """The link for OBS, with Copy and Preview. Returns the box with the link."""
@@ -321,11 +339,14 @@ class OverlayWindow:
                                   f"Width to {width} and Height to {height}. For a bigger one, use double those numbers. It doesn't matter "
                                   "whether you open OBS or the player first.")
         for box, link in ((self.link, self.plugin.link), (self.count_link, self.plugin.count_link),
-                          (self.big_link, self.plugin.big_link)):
+                          (self.big_link, self.plugin.big_link), (self.queue_link, self.plugin.queue_link)):
             box.configure(state="normal")
             box.delete(0, "end")
             box.insert(0, link)
             box.configure(state="readonly")
+        self.queue_steps.configure(text="It's a source of its own. Under Sources, click + and choose Browser. Paste this link "
+                                        "as the URL, and set Width to %d and Height to %d. For a bigger one, use double those "
+                                        "numbers." % self._queue_size())
         if self.plugin.server.running:
             self.problem.pack_forget()
         else:
@@ -359,17 +380,8 @@ class OverlayWindow:
                        "For a bigger one, use double those numbers.").pack(anchor="w")
         self.count_link = self._link_row(page, lambda: self.plugin.count_link, lambda: self._preview(self.plugin.count_page))
         self._heading(page, "LOOK")
-        self.count_texts = {}
         for key, label in COUNT_TEXTS.items():
-            row = ttk.Frame(page)
-            row.pack(fill="x", pady=(0, 6))
-            ttk.Label(row, text=label).pack(side="left")
-            var = self.count_texts[key] = tk.StringVar(self.win, settings[key])
-            box = tk.Frame(row, bg=self.colors["PANEL"])
-            box.pack(side="right")
-            tk.Entry(box, textvariable=var, width=28, bg=self.colors["PANEL"], fg=self.colors["FG"],
-                     insertbackground=self.colors["FG"], relief="flat", font=("Segoe UI", 10)).pack(padx=8, pady=5)
-            var.trace_add("write", lambda *a, k=key: self._count_typed(k))
+            self._text_row(page, key, label)
         for key, (label, values) in COUNT_CHOICES.items():
             self._choice_row(page, key, label, values)
         self.ticks["countdown_bar"] = var = tk.BooleanVar(self.win, settings["countdown_bar"])
@@ -380,14 +392,52 @@ class OverlayWindow:
                   text="The colours are those of the song overlay. Want more? Choose a style on the Styles page, or write "
                        "your own CSS on the Styling page.").pack(anchor="w", pady=(12, 0))
 
-    def _count_typed(self, key):
+    def _text_row(self, page, key, label):
+        """A text of the user that viewers see."""
+        row = ttk.Frame(page)
+        row.pack(fill="x", pady=(0, 6))
+        ttk.Label(row, text=label).pack(side="left")
+        var = self.texts[key] = tk.StringVar(self.win, self.plugin.settings[key])
+        box = tk.Frame(row, bg=self.colors["PANEL"])
+        box.pack(side="right")
+        tk.Entry(box, textvariable=var, width=28, bg=self.colors["PANEL"], fg=self.colors["FG"],
+                 insertbackground=self.colors["FG"], relief="flat", font=("Segoe UI", 10)).pack(padx=8, pady=5)
+        var.trace_add("write", lambda *a: self._typed())
+
+    def _typed(self):
         if self._typing is not None:
             self.win.after_cancel(self._typing)
         self._typing = self.win.after(400, self._keep_texts)
 
     def _keep_texts(self):
         self._typing = None
-        self.plugin.change(**{key: var.get().strip()[:80] for key, var in self.count_texts.items()})
+        self.plugin.change(**{key: var.get().strip()[:80] for key, var in self.texts.items()})
+
+    # ------------------------------------------------------------ Queue
+    def _queue_size(self):
+        """What the source needs, for the chosen look."""
+        settings = self.plugin.settings
+        if settings["queue_layout"] == "line":
+            return LINE_SIZE
+        height = 90 + settings["queue_songs"] * (58 if settings["queue_covers"] else 55) + (30 if settings["queue_how"] else 0)
+        return QUEUE_WIDTH, -(-height // 10) * 10
+
+    def _build_queue(self, page):
+        ttk.Label(page, wraplength=WIDTH, justify="left",
+                  text="The songs that come next, for viewers who like to know when their request plays.").pack(anchor="w")
+        self._heading(page, "IN OBS")
+        self.queue_steps = ttk.Label(page, wraplength=WIDTH, justify="left")
+        self.queue_steps.pack(anchor="w")
+        self.queue_link = self._link_row(page, lambda: self.plugin.queue_link, lambda: self._preview(self.plugin.queue_page))
+        self._heading(page, "LOOK")
+        for key, (label, values) in QUEUE_CHOICES.items():
+            self._choice_row(page, key, label, values)
+        self._text_row(page, "queue_title", "Title")
+        self._ticks(page, QUEUE_TICKS)
+        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
+                  text="With only requests, your own music stays a surprise. It hides by itself when nothing comes next. The "
+                       "colours are those of the song overlay, and it has its own CSS on the Styling page.").pack(
+            anchor="w", pady=(12, 0))
 
     # ------------------------------------------------------------ Big screen
     def _build_big(self, page):
@@ -410,13 +460,13 @@ class OverlayWindow:
 
     # ------------------------------------------------------------ Styling
     def _build_styling(self, page):
-        """An editor for each: the song, the countdown and the big screen."""
+        """An editor for each: the song, the countdown, the queue and the big screen."""
         row = ttk.Frame(page)
         row.pack(fill="x", pady=(0, 10))
         ttk.Label(row, text="Styling of").pack(side="left", padx=(0, 10))
         self.which = tk.StringVar(self.win, OverlayWindow.last_style)
         self.style_frames = {}
-        for key, text in (("song", "The song"), ("countdown", "The countdown"), ("big", "The big screen")):
+        for key, text in (("song", "The song"), ("countdown", "The countdown"), ("queue", "The queue"), ("big", "The big screen")):
             ttk.Radiobutton(row, text=text, variable=self.which, value=key, takefocus=0,
                             command=self._show_style).pack(side="left", padx=(0, 14))
             self.style_frames[key] = ttk.Frame(page)
@@ -426,6 +476,8 @@ class OverlayWindow:
                                 (styling.OVERVIEW, "overlay.html"), self._preview, example=True),
             "countdown": StyleEditor(plugin, frames["countdown"], self.win, plugin.count_styling, "countdown_own_style",
                                      (styling.COUNTDOWN, "countdown.html"), lambda: self._preview(plugin.count_page)),
+            "queue": StyleEditor(plugin, frames["queue"], self.win, plugin.queue_styling, "queue_own_style",
+                                 (styling.QUEUE, "queue.html"), lambda: self._preview(plugin.queue_page)),
             "big": StyleEditor(plugin, frames["big"], self.win, plugin.big_styling, "big_own_style",
                                (styling.BIG, "big.html"), lambda: self._preview(plugin.big_page))}
         self._show_style()

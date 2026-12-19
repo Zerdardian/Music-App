@@ -8,7 +8,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PAGES = {"": "overlay.html", "countdown": "countdown.html", "big": "big.html"}       # address -> file
+PAGES = {"": "overlay.html", "countdown": "countdown.html", "big": "big.html",         # address -> file
+         "queue": "queue.html"}
 LOCAL = {"127.0.0.1", "localhost"}
 
 
@@ -27,6 +28,7 @@ class Server:
         self.states = {page: {} for page in PAGES}
         self.styles = {page: "" for page in PAGES}
         self.cover = (0, None)       # (song number, PNG bytes or None)
+        self.covers = {}             # of the songs in the queue: number -> JPEG bytes
         self.picture = None          # of who requested the song: PNG bytes or None
         self._server = None
 
@@ -61,6 +63,10 @@ class Server:
                 if path == "/requester":
                     png = owner.picture
                     return self.answer(200, png, "image/png") if png else self.answer(404)
+                if path.startswith("/queue/cover/"):
+                    number = path.rpartition("/")[2]
+                    cover = owner.covers.get(int(number)) if number.isdecimal() and len(number) < 20 else None
+                    return self.answer(200, cover, "image/jpeg") if cover else self.answer(404)
                 page, _, what = path.strip("/").rpartition("/")
                 if what in PAGES:           # ("/countdown" is a page, "/countdown/state" belongs to it)
                     page, what = what, ""

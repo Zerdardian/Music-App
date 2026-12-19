@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Queue</title>
+<style>
+/* 1rem = 1/10 of the design's size unit: the script scales it to the size of the source in OBS. */
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: transparent; }
+body { font-family: "Segoe UI", "Yu Gothic UI", "Malgun Gothic", sans-serif; color: var(--text); display: flex;
+       align-items: flex-start; --text: #fff; --soft: #ffffffb8; --accent: #1db954; --back: 18 20 26; --alpha: .9; }
+/* parts */
+#panel { margin: 1rem; padding: 1.4rem 1.2rem; width: calc(100vw - 2rem); border-radius: 1.6rem;
+         background: rgb(var(--back) / var(--alpha)); opacity: 0; transform: translateX(-3rem);
+         transition: opacity .5s ease, transform .5s ease, background-color .6s ease; }
+body.right #panel { transform: translateX(3rem); }
+body.shown #panel { opacity: 1; transform: none; }
+#head { display: flex; align-items: baseline; padding: 0 1rem .8rem; }
+#title { flex: 1; min-width: 0; font-size: 2rem; font-weight: 700; line-height: 1.3; white-space: nowrap; overflow: hidden;
+         text-overflow: ellipsis; }
+#more { font-size: 1.4rem; color: var(--soft); }
+#songs { position: relative; }
+.song { display: flex; align-items: center; gap: 1.2rem; width: 100%; padding: .6rem 1rem; border-radius: .9rem; }
+.number { flex: none; min-width: 1.4rem; font-size: 1.5rem; font-weight: 600; text-align: right; color: var(--soft); }
+.cover { flex: none; width: 4.6rem; height: 4.6rem; border-radius: .6rem; object-fit: cover; background: rgb(128 128 128 / .25); }
+.words { flex: 1; min-width: 0; }
+.name, .who { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.name { font-size: 1.8rem; font-weight: 600; line-height: 1.3; }
+.who { font-size: 1.4rem; line-height: 1.35; color: var(--soft); }
+.who i { font-style: normal; }
+.who b, #how b { font-weight: 600; color: var(--accent); }
+.song.new { animation: light 4s ease; }
+@keyframes light { 0%, 60% { background: color-mix(in srgb, var(--accent) 35%, transparent); } 100% { background: transparent; } }
+#how { padding: .9rem 1rem 0; font-size: 1.4rem; line-height: 1.35; color: var(--soft); }
+/* on the right side */
+body.right #head, body.right .song { flex-direction: row-reverse; }
+body.right #title, body.right .words, body.right #how { text-align: right; }
+body.right .number { text-align: left; }
+/* one line */
+body.line { align-items: center; }
+body.line #panel { display: flex; align-items: center; gap: 2rem; padding: .9rem 1.8rem; white-space: nowrap; }
+body.line #head { padding: 0; flex: none; }
+body.line #more, body.line #how { display: none; }
+body.line #songs { display: flex; flex: 1; gap: 1.6rem; min-width: 0; }
+body.line .song { width: auto; flex: none; padding: .2rem .6rem; gap: .9rem; max-width: 100%; }
+body.line .number { min-width: 0; }
+body.line .cover { width: 3.2rem; height: 3.2rem; border-radius: .4rem; }
+body.line .words { display: flex; align-items: baseline; gap: .9rem; }
+body.line .who.artist, body.line .who i { display: none; }      /* only the name of who requested it */
+body.line.right #panel, body.line.right #songs, body.line.right .words { flex-direction: row-reverse; }
+/* no background: a shadow keeps it readable */
+body.bare #panel { text-shadow: 0 .1rem .3rem #000, 0 0 .8rem #000c; }
+[hidden] { display: none !important; }
+
+/* end of parts */
+
+/* ?preview: something behind it, instead of your stream */
+html.preview { background: linear-gradient(120deg, #35506b, #6b4a63 55%, #97724f); }
+</style>
+<style id="colors"></style>
+<style id="own"></style>
+</head>
+<body class="list">
+<div id="panel">
+  <div id="head"><div id="title"></div><div id="more"></div></div>
+  <div id="songs"></div>
+  <div id="how">Request a song: <b></b> and its name</div>
+</div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const SLIDE = 450, LIGHT = 4000;     // milliseconds
+const preview = new URLSearchParams(location.search).has("preview");
+if (preview) document.documentElement.classList.add("preview");
+const rows = new Map();              // id of a song -> its element
+let now = null, style = 0, first = true;
+
+function scale() {
+  let size = now && now.look.layout === "line" ? innerHeight / 72 * 10 : innerWidth / 400 * 10;
+  if (preview) size = Math.min(size, 12);
+  document.documentElement.style.fontSize = size + "px";
+  fit();
+}
+
+// In one line: only the songs that fit completely. (The first one is always there, and gets shorter.)
+function fit() {
+  const all = [...$("songs").children].filter(row => !row.classList.contains("gone"));
+  const line = document.body.classList.contains("line"), wide = $("songs").clientWidth;
+  let full = false;
+  all.forEach((row, i) => {
+    full ||= line && i > 0 && (row.offsetLeft < -1 || row.offsetLeft + row.offsetWidth > wide + 1);
+    row.style.visibility = full ? "hidden" : "";
+  });
+}
+
+// Without songs, the preview has an example.
+function example(s) {
+  const made = [["Gusty Garden Galaxy", "Mahito Yokota", "Viewer"], ["Aquatic Ambiance", "David Wise", "Somebody"],
+                ["Gourmet Race", "Jun Ishikawa", ""], ["Bubbly Clouds", "Jun Ishikawa", ""], ["Green Greens", "Hirokazu Ando", ""]];
+  return { ...s, on: true, more: 0, command: s.look.how ? "!sr" : "", songs: Array.from({ length: s.look.songs }, (_, i) => {
+    const [title, artist, who] = made[i % made.length];
+    return { id: -1 - i, title, artist, who: s.look.who ? who : "", cover: 0 };
+  }) };
+}
+
+function dress(s) {
+  const body = document.body, look = s.look, changed = body.classList.contains("line") !== (look.layout === "line");
+  body.classList.toggle("line", look.layout === "line");
+  body.classList.toggle("list", look.layout !== "line");
+  body.classList.toggle("right", look.side === "right");
+  body.classList.toggle("bare", !look.back);
+  if (changed) scale();
+  // In a style sheet before the user's own, so that one can change them.
+  const colors = Object.entries({ ...s.colors, alpha: look.back / 100 });
+  const text = "body {" + colors.map(([name, value]) => `--${name}: ${value};`).join(" ") + "}";
+  if ($("colors").textContent !== text) $("colors").textContent = text;
+  const set = (box, value) => { if (box.textContent !== value) box.textContent = value; };
+  set($("title"), look.title);
+  set($("more"), s.more ? "+ " + s.more + " more" : "");
+  $("head").hidden = !look.title && (!s.more || look.layout === "line");
+  set($("how").querySelector("b"), s.command || "");
+  $("how").hidden = !s.command;
+}
+
+const EMPTY = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">' +
+  '<path fill="#fff" opacity=".55" d="M14 4v8.5a2 2 0 1 1-1-1.7V6.6l-5 1v6.4a2 2 0 1 1-1-1.7V5.4z"/></svg>');
+
+function make() {
+  const row = document.createElement("div");
+  row.className = "song";
+  row.innerHTML = '<div class="number"></div><img class="cover" alt=""><div class="words"><div class="name"></div><div class="who"></div></div>';
+  return row;
+}
+
+function fill(row, song, number, look) {
+  const about = JSON.stringify([song, number, look.covers]);
+  if (row.about === about) return;
+  row.about = about;
+  const part = name => row.querySelector("." + name), who = part("who"), cover = part("cover");
+  part("number").textContent = number;
+  part("name").textContent = song.title;
+  row.classList.toggle("asked", !!song.who);
+  who.classList.toggle("artist", !song.who);
+  who.textContent = song.who ? "" : song.artist;
+  if (song.who) {
+    const text = document.createElement("i"), name = document.createElement("b");
+    text.textContent = "Requested by ";
+    name.textContent = song.who;
+    who.append(text, name);
+  }
+  who.hidden = !song.who && !song.artist;
+  cover.hidden = !look.covers;
+  const src = song.cover ? "/queue/cover/" + song.cover : EMPTY;
+  if (look.covers && cover.getAttribute("src") !== src) cover.src = src;
+}
+
+// The songs slide to their new places; new ones come in from the side, and the one that starts playing leaves at the top.
+function list(songs, look) {
+  const box = $("songs"), body = document.body.classList, moving = body.contains("shown") && !first;
+  const line = body.contains("line"), from = body.contains("right") ? 1 : -1, how = { duration: SLIDE, easing: "ease" };
+  const at = new Map();
+  for (const [id, row] of rows) at.set(id, [row.offsetLeft, row.offsetTop, row.offsetWidth]);
+  const stay = new Set(songs.map(song => song.id)), top = box.querySelector(".song:not(.gone)");
+  for (const [id, row] of [...rows]) {
+    if (stay.has(id)) continue;
+    rows.delete(id);
+    if (!moving || row.style.visibility) { row.remove(); continue; }
+    const [x, y, wide] = at.get(id), away = row !== top ? "none" : line ? "translateX(-3rem)" : "translateY(-3rem)";
+    row.classList.add("gone");
+    Object.assign(row.style, { position: "absolute", left: x + "px", top: y + "px", width: wide + "px" });
+    row.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: away }], { ...how, fill: "forwards" });
+    setTimeout(() => row.remove(), SLIDE);
+  }
+  let before = null;
+  songs.forEach((song, i) => {
+    let row = rows.get(song.id);
+    const isNew = !row;
+    if (isNew) rows.set(song.id, row = make());
+    fill(row, song, i + 1, look);
+    const place = before ? before.nextSibling : box.firstChild;
+    if (place !== row) box.insertBefore(row, place);
+    before = row;
+    if (isNew && moving) {
+      row.animate([{ opacity: 0, transform: `translateX(${from * 4}rem)` }, { opacity: 1, transform: "none" }], how);
+      if (song.who) { row.classList.add("new"); setTimeout(() => row.classList.remove("new"), LIGHT); }
+    }
+  });
+  if (moving) for (const [id, row] of rows) {
+    const old = at.get(id);
+    if (!old) continue;
+    const x = old[0] - row.offsetLeft, y = old[1] - row.offsetTop;
+    if (Math.abs(x) + Math.abs(y) > 1) row.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }], how);
+  }
+  first = false;
+  fit();
+}
+
+async function restyle(version) {
+  const answer = await fetch("/queue/style", { cache: "no-store" });
+  $("own").textContent = await answer.text();
+  style = version;
+  fit();
+}
+
+async function refresh() {
+  let shown = false;
+  try {
+    const answer = await fetch("/queue/state", { cache: "no-store" });
+    let s = await answer.json();
+    if (preview && !s.on) s = example(s);
+    now = s;
+    if (s.style !== style) await restyle(s.style);
+    shown = s.on;
+    if (shown) { dress(s); list(s.songs, s.look); }     // (hiding: the last ones stay while it fades)
+  } catch {
+    now = null;                       // the player is closed
+  }
+  document.body.classList.toggle("shown", shown);
+  if (!shown) first = true;
+}
+
+addEventListener("resize", scale);
+scale();
+(async () => { for (;;) { await refresh(); await new Promise(done => setTimeout(done, 500)); } })();
+</script>
+</body>
+</html>

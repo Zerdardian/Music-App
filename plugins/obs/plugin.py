@@ -4,6 +4,7 @@
     overlay.html  the page: how it looks, and when it shows
     countdown.html  the same for the countdown to the start of the stream, or a break: a source of its own
     big.html      the same for the big screen: the song and the countdown on a whole screen
+    queue.html    the same for the songs that come next; queue.py has what's in it
     styles.py     the styles to choose from
     styling.py    the user's own CSS or SCSS, on top of that
     scenes.py     the music follows the scenes in OBS; connection.py talks to OBS
@@ -15,6 +16,7 @@ import os
 import pathlib
 import time
 
+from .queue import Queue
 from .scenes import Scenes
 from .server import Server
 from .styles import PARTS, Styles, with_own
@@ -44,18 +46,32 @@ DEFAULTS = {"port": 8767,
             # Likes from chat (from the Twitch plugin)
             "likes": True,
             "liker": True,          # say who it was
+            # The queue
+            "queue_layout": "list",     # list or line
+            "queue_songs": 5,
+            "queue_what": "all",        # all, or requests: only those
+            "queue_side": "left",       # left or right
+            "queue_back": 90,           # like opacity
+            "queue_title": "Up next",
+            "queue_covers": True,
+            "queue_who": True,          # who requested it
+            "queue_how": True,          # how to request a song
+            "queue_only": False,        # only while there are requests
+            "queue_own_style": True,
             # The big screen
             "big_count": True, "big_album": True, "big_likes": True,
             "big_back": "cover",    # cover (blurred), color (of the cover), dark or none
             "big_own_style": True,
-            "style": "standard",    # for all three, see styles.py
+            "style": "standard",    # for all of them, see styles.py
             # The music follows the scenes in OBS, see scenes.py
             "scenes_on": False,
             "scenes_port": 4455,
             "scenes_live": False,   # only while streaming
             "scenes_back": True,    # go back to the music from before a scene with its own list
             "scenes": {}}           # name -> what it does
-PAGE_OF = {"song": "", "countdown": "countdown", "big": "big"}      # part of a style -> page of the server
+# part of a style -> page of the server, and the setting that turns the user's own CSS on
+PAGE_OF = {"song": "", "countdown": "countdown", "queue": "queue", "big": "big"}
+OWN = {"song": "own_style", "countdown": "countdown_own_style", "queue": "queue_own_style", "big": "big_own_style"}
 OVER = 30                           # seconds that the text at the end shows
 LOOK = ("layout", "side", "opacity", "seconds", "paused", "progress", "picture", "example")
 DARK = {"text": "#ffffff", "soft": "#ffffffb8", "accent": "#1db954", "back": "18 20 26"}
@@ -106,6 +122,8 @@ class Overlay:
         self.styling = Styling(api, self._styled)
         self.count_styling = Styling(api, self._styled, "countdown.scss")
         self.big_styling = Styling(api, self._styled, "big.scss")
+        self.queue_styling = Styling(api, self._styled, "queue.scss")
+        self.queue = Queue(self)
         self.styles = Styles(api)
         self._styled()
         self._make_link()
@@ -127,11 +145,16 @@ class Overlay:
     def big_page(self):
         return self.page + "big"
 
+    @property
+    def queue_page(self):
+        return self.page + "queue"
+
     def _make_link(self):
         """The links for OBS: to the files that wait for the player, or else to the pages themselves."""
         self.link = self._link("overlay.html", self.page, "Now playing")
         self.count_link = self._link("countdown.html", self.count_page, "Countdown")
         self.big_link = self._link("big.html", self.big_page, "Big screen")
+        self.queue_link = self._link("queue.html", self.queue_page, "Queue")
 
     def _link(self, file, page, title):
         path = os.path.join(self.api.data_dir, file)
@@ -151,14 +174,16 @@ class Overlay:
             self.server.stop()
             self.server.start(self.settings["port"])
             self._make_link()
-        if {"own_style", "countdown_own_style", "big_own_style", "style"} & set(settings):
+        if {"style", *OWN.values()} & set(settings):
             self._styled()
+        self.queue.again()
         self._update()
 
     @property
     def stylings(self):
         """The user's own CSS for each page."""
-        return {"song": self.styling, "countdown": self.count_styling, "big": self.big_styling}
+        return {"song": self.styling, "countdown": self.count_styling, "queue": self.queue_styling,
+                "big": self.big_styling}
 
     def _styled(self):
         if not hasattr(self, "styles"):         # (still starting)
@@ -166,8 +191,8 @@ class Overlay:
         for style in self.stylings.values():
             if style.needs_sass and not style.installing and installed():       # (added for another one)
                 style.again()
-        for (part, page), setting in zip(PAGE_OF.items(), ("own_style", "countdown_own_style", "big_own_style")):
-            own = self.stylings[part].css if self.settings[setting] else ""
+        for part, page in PAGE_OF.items():
+            own = self.stylings[part].css if self.settings[OWN[part]] else ""
             css = with_own(self.styles.css(self.settings["style"], part), own)
             if css != self.server.styles[page]:
                 self.server.styles[page] = css
@@ -264,6 +289,11 @@ class Overlay:
             "likes": likes.get("count", 0) if self.settings["big_likes"] else 0,
             "count": count if self.settings["big_count"] else None,
             "look": {"album": self.settings["big_album"], "back": self.settings["big_back"]}}
+
+        self.server.states["queue"] = {
+            **self.queue.state(), "style": self._styles["queue"], "colors": colors,
+            "look": {key: self.settings["queue_" + key]
+                     for key in ("layout", "songs", "side", "back", "title", "covers", "who", "how")}}
 
     def _count(self, colors):
         """What the countdown shows: until the stream starts (after it, the other text for a while; nothing when it was

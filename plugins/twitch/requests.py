@@ -49,6 +49,7 @@ class Requests:
         self._load()
         self.pictures = Pictures(plugin, self._share)
         self._share()
+        self.api.share("requests", self.waiting)        # (a function: so it's right too when somebody gets blocked)
         self._mark()
         self.api.on("library_changed", self._library_changed)
         self.api.on("song_started", self._song_started)
@@ -123,6 +124,14 @@ class Requests:
         now = self.current
         self.api.share("request", now and {"path": now["path"], "user": now["user"],
                                            "picture": self.pictures.get(now["user_id"])})
+
+    def waiting(self):
+        """For the queue in the OBS overlay: {"songs": {path: who requested it, "" for a blocked viewer}, "command": how
+        every viewer can request a song now, or ""}."""
+        settings, (on, command) = self.plugin.settings, self.plugin.command("sr")
+        open_now = on and settings["requests"] and settings["sr_who"] == "all" and self.plugin.state == "connected"
+        return {"songs": {r["path"]: "" if self.plugin.blocked.refuses_viewer(r["user_id"]) else r["user"] for r in self.open},
+                "command": command if open_now else ""}
 
     def tidy(self):
         """Forget requests that aren't in Up next any more, and follow its order."""

@@ -11,6 +11,7 @@ from . import scenes as S
 from .styles import PARTS, READY, with_own
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+OWN = ("own_style", "countdown_own_style", "queue_own_style", "big_own_style")      # settings
 WIDTH = 570                     # of longer texts
 VOLUMES = (None, 100, 90, 80, 70, 60, 50, 40, 30, 20, 10, 0)
 FADES = {0: "None: to the very end", 3: "The last 3 seconds", 5: "The last 5 seconds", 8: "The last 8 seconds",
@@ -343,8 +344,8 @@ class StylesPage:
         self.colors = plugin.api.colors()
         self.tiles, self.pictures = {}, {}
         ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH + 40, justify="left",
-                  text="Click a style to use it. It's for the song, the countdown and the big screen together, and shows in "
-                       "OBS right away. Your own CSS on the Styling page always comes on top.").pack(anchor="w", pady=(0, 8))
+                  text="Click a style to use it. It's for the song, the countdown, the queue and the big screen together, "
+                       "and shows in OBS right away. Your own CSS on the Styling page always comes on top.").pack(anchor="w", pady=(0, 8))
         row = ttk.Frame(page)
         row.pack(side="bottom", fill="x", pady=(8, 0))
         ttk.Button(row, text="Save my CSS as a style…", style="Accent.TButton", takefocus=0, command=self._save).pack(
@@ -439,7 +440,7 @@ class StylesPage:
         except OSError as exc:
             self._failed("It can't be saved", exc)
             return
-        plugin.change(style=sid, own_style=False, countdown_own_style=False, big_own_style=False)
+        plugin.change(style=sid, **dict.fromkeys(OWN, False))
         plugin.window.show_ticks()
         self._build()
         self.note.configure(text="Saved. It's off on the Styling page now, as this style has it")
@@ -475,7 +476,7 @@ class StylesPage:
             return
         for part in PARTS:
             plugin.window.editors[part].put(css.get(part, ""))
-        plugin.change(style="standard", own_style=True, countdown_own_style=True, big_own_style=True)
+        plugin.change(style="standard", **dict.fromkeys(OWN, True))
         plugin.window.show_ticks()
         self.refresh()
         self.show_styling()

@@ -1,4 +1,4 @@
-"""Styles to choose from: CSS for the three pages together (the song, the countdown and the big screen). The user's own
+"""Styles to choose from: CSS for all pages together (the song, the countdown, the queue and the big screen). The user's own
 CSS comes on top of it. They can keep theirs as a style too; those are files in the plugin's data folder.
 """
 
@@ -7,7 +7,7 @@ import os
 import re
 import time
 
-PARTS = ("song", "countdown", "big")
+PARTS = ("song", "countdown", "queue", "big")
 MOST = 300_000              # characters in the file of a style
 KIND = "music-player-obs-style"
 _IMPORT = re.compile(r"@import\s+(?:url\([^)]*\)|\"[^\"]*\"|'[^']*')[^;]*;")
@@ -46,6 +46,7 @@ READY = {
     "glass": ("Glass", "See-through, with light edges", {
         "song": _GLASS + "#cover { border-radius: 1.4rem; }\nbody.words #panel { background: none; border: none; }\n",
         "countdown": _GLASS,
+        "queue": _GLASS + ".cover { border-radius: 1rem; }\n",
         "big": """
 body { --text: #fff; --soft: #ffffffd0; --accent: #fff; }
 #back div { filter: blur(5rem) brightness(.6) saturate(1.3); }
@@ -58,6 +59,7 @@ body { --text: #fff; --soft: #ffffffd0; --accent: #fff; }
         "song": _MINIMAL + "#cover { border-radius: .2rem; }\nbody.words #panel { padding-left: 1.4rem; }\n"
                            "body.words.right #panel { padding-right: 1.4rem; }\n",
         "countdown": _MINIMAL,
+        "queue": _MINIMAL + ".cover { border-radius: .1rem; }\n",
         "big": """
 #cover { border-radius: 0; box-shadow: none; width: 54rem; height: 54rem; }
 #words { border-left: .8rem solid var(--accent); padding-left: 6rem; }
@@ -69,6 +71,8 @@ body.alone #words { border: none; }
         "song": _RETRO + "#cover { border-radius: 0; }\n#title { font-size: 2.3rem; }\n#artist { font-size: 1.6rem; }\n"
                          "body.words #panel { padding: 1rem 1.6rem; }\nbody.words #words { text-shadow: none; }\n",
         "countdown": _RETRO + "#time { font-size: 6rem; }\n",
+        "queue": _RETRO + "#panel { width: calc(100vw - 1.2rem); }\n.cover, .song { border-radius: 0; }\n"
+                          "#title { font-size: 1.8rem; }\n.name { font-size: 1.5rem; }\n.who, #how, #more { font-size: 1.2rem; }\n",
         "big": """
 body { font-family: "Lucida Console", "Courier New", monospace; --text: #fff; --soft: #c9d2ff; --accent: #ffd23f; }
 #back, body.color #back { background: #060a1e; }
@@ -84,6 +88,7 @@ body { font-family: "Lucida Console", "Courier New", monospace; --text: #fff; --
     "neon": ("Neon", "Glowing edges and letters", {
         "song": _NEON + "#title { text-shadow: 0 0 .9rem #ff4fd8; }\nbody.words #panel { padding: .8rem 1.6rem; }\n",
         "countdown": _NEON + "#time { text-shadow: 0 0 1.6rem #ff4fd8; }\n",
+        "queue": _NEON + "#title { text-shadow: 0 0 .9rem #ff4fd8; }\n",
         "big": """
 body { --text: #fff; --soft: #bfefff; --accent: #ff4fd8; }
 #back, body.color #back { background: #0a0618; }
@@ -99,6 +104,9 @@ body { --text: #fff; --soft: #bfefff; --accent: #ff4fd8; }
                 "body.words #panel { background: none; padding: 0 .8rem; }\n" + _SPIN,
         "countdown": "body { --accent: #e8b04a; }\n#panel { background: rgb(24 20 18 / .95); border-radius: 9rem; "
                      "padding-left: 5rem; padding-right: 5rem; }\n",
+        "queue": "body { --accent: #e8b04a; }\n#panel { background: rgb(24 20 18 / .95); border-radius: 3rem; }\n"
+                 "body.line #panel { border-radius: 4rem; padding-left: 2.6rem; padding-right: 2.6rem; }\n"
+                 ".cover, body.line .cover { border-radius: 50%; mask: radial-gradient(circle, #0000 8%, #000 9.5%); }\n",
         "big": "body { --accent: #e8b04a; }\n" + _SPIN + """
 #cover { box-shadow: none; }
 """}),

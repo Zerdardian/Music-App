@@ -473,6 +473,20 @@ class PluginAPI:
         player can't find (yet), for example while it's still starting up."""
         return [p for p in self._app.up_next if unloaded or p in self._app.meta]
 
+    def coming_up(self, count=5):
+        """What plays next, in order: all the songs in Up next, and then from the list that's playing until there are
+        `count`: [{"path", "title", "artist", "album", "album_artist", "length", "queued": is it from Up next?}]. Only
+        Up next while nothing plays, a song repeats or the “starting soon” music plays; nothing if the music stops
+        after this song."""
+        app, waiting = self._app, self.up_next()
+        if app.ending.on:
+            return []
+        found, there = [], set(waiting)
+        if app.player.current is not None and len(waiting) < count:
+            found, how = app.coming_up(count + len(waiting))
+            found = [] if how == "soon" else [p for p in found if p in app.meta and p not in there][:count - len(waiting)]
+        return [{**self.song(p), "queued": p in there} for p in waiting + found]
+
     def add_to_up_next(self, paths, at=None):
         """Put songs from the library in Up next: at the end, or at place `at` (0 = first).
         Songs that are waiting already stay where they are. Returns how many were added."""

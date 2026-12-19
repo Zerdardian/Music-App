@@ -9,6 +9,10 @@ wasn't kept.
 
 ## Music Player
 
+### 1.19.17 (2026-12-19)
+- Plugins can see what plays next: the songs in Up next, and then those of the list that's playing. The OBS overlay
+  uses this to show your queue. - 1.19.17
+
 ### 1.19.16 (2026-12-19)
 - Break: the moon › “Break…”, for when you're away from your stream for a moment. Choose how long, the text your
   viewers see in OBS, and whether the music goes on or a list plays meanwhile. Click the moon for more minutes or
@@ -312,6 +316,14 @@ wasn't kept.
 - Choose what to show, and what's in the list of people after "Listening to".
 
 ### OBS overlay
+**1.4.0** (2026-12-19)
+- Queue: the songs that come next, as a source of its own in OBS. Requests come first, with who requested them (with
+  the Twitch plugin), and then your own music. A new request slides in and lights up, and a song that starts leaves.
+- As a list or in one line, with 1 to 10 songs, on the left or the right. Show only requests to keep your own music a
+  surprise, or show it only while there are requests.
+- While viewers can request songs, it says how: “Request a song: !sr and its name”.
+- The styles work for the queue too, and it has its own CSS on the Styling page. Needs Music Player 1.19.17.
+
 **1.3.0** (2026-12-19)
 - Scenes: the music follows your scenes in OBS. For each scene choose a list, a pause, one last song or fading out,
   and how loud the music is. When you leave a scene with its own list, your music goes on where it was.
@@ -351,6 +363,10 @@ wasn't kept.
 - The song that's playing as a wide bar, a card or only text, with colours from the cover. - 0.1.0
 
 ### Twitch
+**1.6.0** (2026-12-19)
+- Who requested the songs that are waiting shows in the queue of the OBS overlay 1.4.0. The name of a viewer you
+  blocked is never shown.
+
 **1.5.0** (2026-12-19)
 - The likes of the song that's playing show in the player, and in OBS with the OBS overlay 1.3.0. The name of a
   viewer you blocked is never shown. Needs Music Player 1.19.16 for that.
