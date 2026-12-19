@@ -322,7 +322,8 @@ wasn't kept.
 - As a list or in one line, with 1 to 10 songs, on the left or the right. The list can also start at the bottom and
   go up, for a corner at the bottom of your stream. Show only requests to keep your own music a surprise, or show it
   only while there are requests.
-- While viewers can request songs, it says how: “Request a song: !sr and its name”.
+- While viewers can request songs, it says how: “Request a song: !sr and its name”. That line slides away
+  when requests close, and comes back when they open.
 - The styles work for the queue too, and it has its own CSS on the Styling page. Needs Music Player 1.19.17.
 
 **1.3.0** (2026-12-19)

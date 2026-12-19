@@ -36,10 +36,10 @@ body.shown #panel { opacity: 1; transform: none; }
 body.right #head, body.right .song { flex-direction: row-reverse; }
 body.right #title, body.right .words, body.right #how { text-align: right; }
 body.right .number { text-align: left; }
-/* from bottom to top: the title below, and the first song right above it */
+/* from bottom to top: the first song is at the bottom, and how to request one is under the title */
 body.up { align-items: flex-end; }
-body.up #panel, body.up #songs { display: flex; flex-direction: column-reverse; }
-body.up #head { padding: .8rem 1rem 0; }
+body.up #panel { display: flex; flex-direction: column; }
+body.up #songs { display: flex; flex-direction: column-reverse; order: 1; }
 body.up #how { padding: 0 1rem .9rem; }
 /* one line */
 body.line { align-items: center; }
@@ -69,12 +69,12 @@ html.preview { background: linear-gradient(120deg, #35506b, #6b4a63 55%, #97724f
 <div id="panel">
   <div id="head"><div id="title"></div><div id="more"></div></div>
   <div id="songs"></div>
-  <div id="how">Request a song: <b></b> and its name</div>
+  <div id="how" hidden>Request a song: <b></b> and its name</div>
 </div>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const SLIDE = 450, LIGHT = 4000;     // milliseconds
+const SLIDE = 450, LIGHT = 4000, ASK = 800;     // milliseconds
 const preview = new URLSearchParams(location.search).has("preview");
 if (preview) document.documentElement.classList.add("preview");
 const rows = new Map();              // id of a song -> its element
@@ -124,8 +124,29 @@ function dress(s) {
   set($("title"), look.title);
   set($("more"), s.more ? "+ " + s.more + " more" : "");
   $("head").hidden = !look.title && (!s.more || look.layout === "line");
-  set($("how").querySelector("b"), s.command || "");
-  $("how").hidden = !s.command;
+  if (s.command) set($("how").querySelector("b"), s.command);      // (while it leaves, it still says it)
+  ask(!!s.command);
+}
+
+// How to request a song: it leaves to the side when requests close, and comes back when they open. The room for it goes along.
+let asking = false, askMove = null;
+function ask(on) {
+  const how = $("how"), body = document.body.classList;
+  if (on === asking) return;
+  asking = on;
+  if (askMove) askMove.cancel();
+  askMove = null;
+  how.hidden = false;
+  const high = how.offsetHeight;                // (0: not there in one line)
+  if (first || !body.contains("shown") || !high) { how.hidden = !on; return; }
+  const look = getComputedStyle(how), away = `translateX(${body.contains("right") ? 4 : -4}rem)`;
+  const there = { height: high + "px", paddingTop: look.paddingTop, paddingBottom: look.paddingBottom, overflow: "hidden" };
+  const gone = { height: 0, paddingTop: 0, paddingBottom: 0, overflow: "hidden" };
+  const steps = [{ ...there, opacity: 1, transform: "none" }, { ...there, opacity: 0, transform: away, offset: .55 },
+                 { ...gone, opacity: 0, transform: away }];
+  if (on) steps.reverse()[1].offset = .45;      // first the room, then the words
+  const move = askMove = how.animate(steps, { duration: ASK, easing: "ease" });
+  move.onfinish = () => { how.hidden = !on; askMove = null; };
 }
 
 const EMPTY = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">' +
