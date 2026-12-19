@@ -319,9 +319,11 @@ wasn't kept.
 **1.4.0** (2026-12-19)
 - Queue: the songs that come next, as a source of its own in OBS. Requests come first, with who requested them (with
   the Twitch plugin), and then your own music. A new request slides in and lights up, and a song that starts leaves.
+  The same goes for a song you put in Up next yourself.
 - As a list or in one line, with 1 to 10 songs, on the left or the right. The list can also start at the bottom and
-  go up, for a corner at the bottom of your stream. Show only requests to keep your own music a surprise, or show it
-  only while there are requests.
+  go up, for a corner at the bottom of your stream. Show only queued songs (requests and what you
+  put in Up next yourself) or only requests to keep the rest of your music a surprise, or show it only while there
+  are requests.
 - While viewers can request songs, it says how: “Request a song: !sr and its name”. That line slides away
   when requests close, and comes back when they open.
 - The styles work for the queue too, and it has its own CSS on the Styling page. Needs Music Player 1.19.17.

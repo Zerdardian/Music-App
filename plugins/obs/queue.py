@@ -9,6 +9,7 @@ KEPT = 60                   # covers in memory
 AGAIN = 5                   # seconds before looking for a cover again
 TRIES = 4
 EVERY = 0.5                 # seconds
+FRESH = 3                   # seconds: so long a song in Up next is new
 
 
 class Queue:
@@ -16,6 +17,7 @@ class Queue:
         self.plugin, self.api = plugin, plugin.api
         self._songs = OrderedDict()     # path -> {"id", "cover": its number (0: none yet), "tries", "next"}, the newest last
         self._number = int(time.time())     # (OBS keeps the page open when the player restarts)
+        self._since = None              # song in Up next -> when it came (None: not looked yet)
         self._looked = 0.0
         self._looking = False
         self._state = {"on": False, "songs": [], "more": 0, "command": ""}
@@ -44,8 +46,13 @@ class Queue:
         songs = self.api.coming_up(settings["queue_songs"])
         waiting = [s for s in songs if s["queued"]]
         requested = [s for s in waiting if s["path"] in asked]
+        now, since = time.monotonic(), self._since
+        self._since = {s["path"]: -FRESH if since is None else since.get(s["path"], now) for s in waiting}
+        fresh = {path for path, came in self._since.items() if now - came < FRESH}
         if settings["queue_what"] == "requests":
             songs = waiting = requested
+        elif settings["queue_what"] == "queued":
+            songs = waiting
         shown = songs[:settings["queue_songs"]]
         about = [(song, self._about(song["path"])) for song in shown]
         on = bool(shown) and (bool(requested) or not settings["queue_only"])
@@ -53,6 +60,7 @@ class Queue:
             self._find([song["path"] for song in shown])
         return {"on": on, "more": max(0, len(waiting) - len(shown)), "command": command if settings["queue_how"] else "",
                 "songs": [{"id": known["id"], "cover": known["cover"], "title": song["title"], "artist": song["artist"],
+                           "fresh": song["path"] in fresh,
                            "who": asked.get(song["path"], "") if settings["queue_who"] else ""} for song, known in about]}
 
     # ------------------------------------------------------------ covers

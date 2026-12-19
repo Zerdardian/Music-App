@@ -40,7 +40,8 @@ QUEUE_CHOICES = {
     "queue_layout": ("Layout", {"list": "A list", "line": "One line"}),
     "queue_order": ("Direction of the list", {"down": "From top to bottom", "up": "From bottom to top"}),
     "queue_songs": ("Songs", {n: str(n) for n in (1, 2, 3, 4, 5, 6, 8, 10)}),
-    "queue_what": ("What to show", {"all": "Requests, then my music", "requests": "Only requests"}),
+    "queue_what": ("What to show", {"all": "Requests, then my music", "queued": "Only queued songs",
+                                    "requests": "Only requests"}),
     "queue_side": CHOICES["side"],
     "queue_back": CHOICES["opacity"],
 }
@@ -436,8 +437,9 @@ class OverlayWindow:
         self._text_row(page, "queue_title", "Title")
         self._ticks(page, QUEUE_TICKS)
         ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
-                  text="With only requests, your own music stays a surprise. It hides by itself when nothing comes next. The "
-                       "colours are those of the song overlay, and it has its own CSS on the Styling page.").pack(
+                  text="Queued songs are requests and what you put in Up next yourself, not what shuffle or your list plays after "
+                       "that: that stays a surprise. It hides by itself when nothing comes next. The colours are "
+                       "those of the song overlay, and it has its own CSS on the Styling page.").pack(
             anchor="w", pady=(12, 0))
 
     # ------------------------------------------------------------ Big screen

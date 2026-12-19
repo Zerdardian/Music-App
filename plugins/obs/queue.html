@@ -160,7 +160,7 @@ function make() {
 }
 
 function fill(row, song, number, look) {
-  const about = JSON.stringify([song, number, look.covers]);
+  const about = JSON.stringify([{ ...song, fresh: 0 }, number, look.covers]);
   if (row.about === about) return;
   row.about = about;
   const part = name => row.querySelector("." + name), who = part("who"), cover = part("cover");
@@ -212,8 +212,13 @@ function list(songs, look) {
     before = row;
     if (isNew && moving) {
       row.animate([{ opacity: 0, transform: `translateX(${from * 4}rem)` }, { opacity: 1, transform: "none" }], how);
-      if (song.who) { row.classList.add("new"); setTimeout(() => row.classList.remove("new"), LIGHT); }
     }
+    // Just put in Up next (it can be in the list already): it lights up.
+    if (song.fresh && !row.fresh && moving) {
+      row.classList.add("new");
+      setTimeout(() => row.classList.remove("new"), LIGHT);
+    }
+    row.fresh = song.fresh;
   });
   if (moving) for (const [id, row] of rows) {
     const old = at.get(id);

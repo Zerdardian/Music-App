@@ -50,7 +50,7 @@ DEFAULTS = {"port": 8767,
             "queue_layout": "list",     # list or line
             "queue_order": "down",      # down, or up: the list starts at the bottom
             "queue_songs": 5,
-            "queue_what": "all",        # all, or requests: only those
+            "queue_what": "all",        # all, queued: only Up next, or requests: only those
             "queue_side": "left",       # left or right
             "queue_back": 90,           # like opacity
             "queue_title": "Up next",

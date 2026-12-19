@@ -105,7 +105,7 @@ QUEUE = """/* This comes on top of the standard look. The parts:
    #how       how to request a song
 
    .song.asked                       it's a request
-   .song.new                         a request that just came in
+   .song.new                         a song that was just queued
    body.list  body.line              the chosen layout
    body.up                           the list goes from bottom to top
    body.right                        it's on the right side
