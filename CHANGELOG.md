@@ -10,8 +10,9 @@ wasn't kept.
 ## Music Player
 
 ### 1.20.0 (2026-12-20)
-- New plugin: Sound effects. Your own short sounds on tiles in the Tools panel, next to the music. Viewers can play them
-  too, with channel points or a command in chat, and your stream shows an alert with who it was. See below. - 1.20.0
+- A new plugin to download: Sound effects. Your own short sounds on tiles in the Tools panel, next to the music. Viewers can
+  play them too, with channel points or a command in chat, and your stream shows an alert with who it was.
+  https://github.com/Zerdardian/Music-App-SoundEffects - 1.20.0
 - Tools in a window of their own: the new button next to ✕ in the Tools panel, or right-click a tool's tab. Choose it
   for each tool. Its place and size are remembered, on another screen too, and a window that was open comes back the
   next time. “Back in the player” puts it in the panel again. What you typed or found stays. - 1.20.0
@@ -26,7 +27,8 @@ wasn't kept.
 - When two plugins make the music softer at the same time (a scene in OBS and a sound), they no longer undo each
   other. - 1.20.0
 - The YouTube plugin doesn't come with the player any more: it's a plugin to download now. If you have it, it stays, and it
-  stays on, with your settings. New versions of it come as a zip file, for “Add a plugin…”. - 1.20.0
+  stays on, with your settings. New versions of it come as a zip file, for “Add a plugin…”:
+  https://github.com/Zerdardian/Music-App-Youtube - 1.20.0
 - Plugins can be used from a Stream Deck: the new keys for sound effects work this way. - 1.20.0
 - Fixed: a plugin with a mistake in its list of modules could stop the player from starting. - 1.20.0
 - Plugins can see what plays next: the songs in Up next, and then those of the list that's playing. The OBS overlay
@@ -340,19 +342,7 @@ wasn't kept.
 - Choose what to show, and what's in the list of people after "Listening to".
 
 ### Sound effects
-**1.0.0** (2026-12-20)
-- Your sounds on tiles, in groups: click one to play it, or let the player pick a random one.
-  Each sound has its own volume, the part of it that plays, and how often it's picked. The sounds can have their own
-  output, such as a channel in Wave Link. Choose what the music does meanwhile, and if a new sound waits for its turn.
-- Channel points (with the Twitch plugin): a reward for a random sound, of all of them or of one group, and a reward for
-  one sound. Each has its own price, cooldown and most times per stream. Your chat reads what a random one was. If a
-  sound can't be played, or you press Stop before its turn, the viewer gets the points back by itself. The rewards are
-  paused while you aren't streaming, and during “Starting soon…” and “Break…”; turn that off if you like.
-- Chat commands: !sound for a random one, or a command for one sound, such as !trombone. Choose who can use them, and
-  how long a viewer waits before the next one.
-- An alert on your stream (with the OBS overlay plugin): the name of the sound and who played it. For a random one, names
-  roll by first, and a rare one is gold. Large or small, from any side, and a sound can have its own picture and text.
-- Keys on a Stream Deck: one sound, a random one, or stop them all. A dial can change their volume.
+A plugin to download, with a changelog of its own: https://github.com/Zerdardian/Music-App-SoundEffects
 
 ### OBS overlay
 **1.5.0** (2026-12-20)
@@ -533,7 +523,8 @@ wasn't kept.
 - A chat message for each new song - 1.0.0
 
 ### YouTube downloader
-Since 1.3.1 (2026-12-20) it doesn't come with the player any more, and has a changelog of its own.
+Since 1.3.1 (2026-12-20) it doesn't come with the player any more, and has a changelog of its own:
+https://github.com/Zerdardian/Music-App-Youtube
 
 **1.3.0** (2026-12-15)
 - Follow a playlist: tick “Follow this playlist” under a YouTube playlist on the Find page. Songs that are
@@ -607,8 +598,8 @@ Since 1.3.1 (2026-12-20) it doesn't come with the player any more, and has a cha
 
 ### 1.6 (2026-12-20)
 - Sound Effect: a key that plays one of your sounds, or a random one of a group. It shows the name with the colour of its
-  group, and lights up while it plays. Stop Sounds stops them all. Needs Music Player 1.20.0 with its plugin Sound
-  effects turned on. - 1.6
+  group, and lights up while it plays. Stop Sounds stops them all. Needs Music Player 1.20.0 and the plugin Sound
+  effects. - 1.6
 - The Volume Dial can be for the sound effects instead of the music; pressing it stops them. - 1.6
 
 ### 1.5 (2026-12-19)

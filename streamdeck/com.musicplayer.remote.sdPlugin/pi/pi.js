@@ -224,7 +224,7 @@ async function refresh() {
       sounds = await get("read/soundeffects").catch(() => null);
       if (!sounds) {
         status.className = "err";
-        status.textContent = "Turn on the plugin “Sound effects” in the app: Settings › Plugins.";
+        status.textContent = "This needs the plugin “Sound effects” in the app. Add it and turn it on in Settings › Plugins › Downloaded.";
       }
     }
   } catch (err) {
