@@ -148,6 +148,43 @@ BIG = """/* This comes on top of the standard look. The parts:
 """
 
 
+EVENTS = """/* The alerts of Stream helper: a source of their own in OBS (/events). This comes on top of the standard look. The parts:
+
+   #panel     everything together, with the background
+   #picture   the sign
+   #title     the big line
+   #text      the line under it (#text b: the viewer's name)
+   #label     the small line above it, for some variations
+
+   body.follow  body.sub  body.gift  body.raid  body.bits  body.goal
+                                     the kind of alert
+   body.card  body.unlocked  body.bubble  body.banner
+   body.letters  body.line           the variation, or yours
+   body.left  body.right  body.top  body.bottom
+                                     where it comes from
+   body.small                        the small one
+   body.shown                        it's visible (opacity of #panel)
+
+   var(--own)                        the colour of this alert
+   var(--accent)  var(--text)  var(--soft)   the colours
+   1rem is 10 pixels, and grows along with the size in OBS
+
+   These change every variation at once: */
+
+body {
+  --fill: #1b1030e0;                 /* the background */
+  --edge: .3rem solid var(--own);    /* the line around it */
+  --round: 2.4rem;                   /* its corners */
+  --ink: #fff;                       /* the letters */
+}
+
+/* Only raids */
+body.raid #title {
+  color: #ffd84a;
+}
+"""
+
+
 ALERT = """/* This comes on top of the standard look. The parts:
 
    #panel     everything together, with the background

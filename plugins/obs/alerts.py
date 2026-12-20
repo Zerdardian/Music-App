@@ -1,5 +1,6 @@
 """Alerts in OBS for other plugins, such as a sound that a viewer played. They get this object with
-api.shared("obs", "alerts") (None while this plugin is off), and decide what's shown and when."""
+api.shared("obs", "alerts") (None while this plugin is off), and decide what's shown and when. The alerts of Stream helper (follows,
+subs, raids, …) have a source of their own: api.shared("obs", "events"), the same kind of object with part "events"."""
 
 import time
 from urllib.parse import quote
@@ -17,8 +18,9 @@ BITS = "#a970ff"                # the colour of one that was paid with Bits
 class Alerts:
     size, roll = SIZE, ROLL
 
-    def __init__(self, plugin):
-        self.plugin = plugin
+    def __init__(self, plugin, part="alert"):
+        self.plugin, self.part = plugin, part
+        self.send_to = None     # another one (of the other part) that shows these instead
         self._number = int(time.time())         # (OBS keeps the page open when the player restarts)
         self._alert = None
         self._until = self._began = 0.0
@@ -28,17 +30,19 @@ class Alerts:
     @property
     def link(self):
         """For the source in OBS."""
-        return self.plugin.alert_link
+        return self.plugin.alert_link if self.part == "alert" else self.plugin.events_link
 
     @property
     def page(self):
         """The same for a browser; with ?preview it shows examples."""
-        return self.plugin.page + "alert"
+        return self.plugin.page + self.part
 
     @property
     def watched(self):
         """Is the source in a scene that's open now in OBS? (Otherwise nobody sees an alert.)"""
-        return time.monotonic() - self.plugin.server.asked.get("alert", -1e9) < WATCHING
+        if self.send_to is not None:
+            return self.send_to.watched
+        return time.monotonic() - self.plugin.server.asked.get(self.part, -1e9) < WATCHING
 
     def set_look(self, size, side):
         """size: "large" or "small"; side: where it comes from: "left", "right", "top" or "bottom"."""
@@ -63,7 +67,7 @@ class Alerts:
 
     def edit_css(self, name=""):
         """Open the Styling page on the alerts, with CSS for this sound."""
-        self.plugin.edit_alert(name)
+        self.plugin.edit_alert(name, self.part)
 
     def picture(self, size, variation="card", **about):
         """About how one looks, as a PIL image of this size: see alertdraw.py."""
@@ -78,27 +82,32 @@ class Alerts:
 
     # ------------------------------------------------------------ showing one
     def show(self, title, text="", user="", icon="♪", picture=None, color="", seconds=3.0, roll=(), rare=False, variation="card",
-             group="", bits=0, show_bits=True):
+             group="", bits=0, show_bits=True, kind=""):
         """Show one, instead of the one that's there. text: the line under it, with {user} where their name goes;
         picture: (bytes, its kind, such as "image/png") instead of the icon; roll: names that roll by first; rare: gold, with
         sparks; variation: one of self.variations; group: of the sound, for the CSS; bits: how many
-        Bits a viewer paid (it's purple then; show_bits: also say how many). Returns its number, for end()."""
+        Bits a viewer paid (it's purple then; show_bits: also say how many); kind: for the CSS too, such as "follow" or "raid".
+        Returns its number, for end()."""
+        if self.send_to is not None:
+            return self.send_to.show(title, text, user, icon, picture, color, seconds, roll, rare, variation, group, bits, show_bits, kind)
         self._number += 1
         now = time.monotonic()
         self._began, self._until = now, now + seconds + (ROLL if roll else 0)
         if picture is not None and len(picture[0]) > BIGGEST:
             picture = None
-        self.plugin.server.alert_picture = (self._number, picture)
+        self.plugin.server.pictures[self.part] = (self._number, picture)
         self._alert = {"id": self._number, "title": str(title), "text": str(text), "user": str(user), "icon": str(icon),
                        "picture": self._number if picture is not None else 0, "color": BITS if bits and not rare else color, "bits": int(bits) if show_bits else 0, "rare": bool(rare),
                        "variation": variation if variation in self.variations else self.base(variation), "base": self.base(variation),
-                       "classes": list(filter(None, (sound_class(title), group_class(group), "bits" if bits else ""))),
+                       "classes": list(filter(None, (kind or sound_class(title), group_class(group), "bits" if bits else ""))),
                        "roll": [str(name) for name in roll][:40]}
         self.refresh()
         return self._number
 
     def end(self, number):
         """Take it away, if it's still this one."""
+        if self.send_to is not None:
+            self.send_to.end(number)
         if self._alert is not None and self._alert["id"] == number:
             self._alert = None
             self.refresh()
@@ -108,6 +117,6 @@ class Alerts:
         if self._alert is not None and now >= self._until:
             self._alert = None
         about = {} if self._alert is None else {**self._alert, "age": round(now - self._began, 2)}
-        self.plugin.server.states["alert"] = {"on": self._alert is not None, "look": self.look, "colors": self.plugin.colors,
-                                              "style": self.plugin.style_number("alert"),
+        self.plugin.server.states[self.part] = {"on": self._alert is not None, "look": self.look, "colors": self.plugin.colors,
+                                                "style": self.plugin.style_number(self.part),
                                               "variations": {one: self.base(one) for one in self.variations}, **about}

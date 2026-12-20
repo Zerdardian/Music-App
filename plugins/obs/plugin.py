@@ -73,6 +73,7 @@ DEFAULTS = {"port": 8767,
             "big_back": "cover",    # cover (blurred), color (of the cover), dark or none
             "big_own_style": True,
             "alert_own_style": True,    # (its choices are those of the plugin that shows it)
+            "events_own_style": True,   # the same for the alerts of Stream helper (follows, subs, …)
             "variations": [],       # the user's own ones of an alert, see variations.py
             "style": "standard",    # for all of them, see styles.py
             # The music follows the scenes in OBS, see scenes.py
@@ -85,9 +86,9 @@ DEFAULTS = {"port": 8767,
             "scenes": {},           # name -> what it does
             "undo": []}             # what effects.py still has to put back in OBS
 # part of a style -> page of the server, and the setting that turns the user's own CSS on
-PAGE_OF = {"song": "", "countdown": "countdown", "queue": "queue", "big": "big", "alert": "alert"}
+PAGE_OF = {"song": "", "countdown": "countdown", "queue": "queue", "big": "big", "alert": "alert", "events": "events"}
 OWN = {"song": "own_style", "countdown": "countdown_own_style", "queue": "queue_own_style", "big": "big_own_style",
-       "alert": "alert_own_style"}
+       "alert": "alert_own_style", "events": "events_own_style"}
 OVER = 30                           # seconds that the text at the end shows
 LOOK = ("layout", "side", "opacity", "seconds", "paused", "progress", "picture", "example")
 DARK = {"text": "#ffffff", "soft": "#ffffffb8", "accent": "#1db954", "back": "18 20 26"}
@@ -131,7 +132,7 @@ class Overlay:
         start = int(time.time())
         self._number = start        # of the song
         self._picture = start       # of the profile picture
-        self._styles = dict.fromkeys(PARTS, start)      # of the styling of each page
+        self._styles = dict.fromkeys((*PARTS, "events"), start)      # of the styling of each page
         self._started = 0.0
         self._counted = None        # the last countdown: {"left", "end", "began"}
         self._cover = 0             # 0 = no cover (yet), else it goes up when there's a new one
@@ -141,13 +142,16 @@ class Overlay:
         self.big_styling = Styling(api, self._styled, "big.scss")
         self.queue_styling = Styling(api, self._styled, "queue.scss")
         self.alert_styling = Styling(api, self._styled, "alert.scss")
+        self.events_styling = Styling(api, self._styled, "events.scss")
         self.queue = Queue(self)
         self.colors = DARK
         self.alerts = Alerts(self)
+        self.events = Alerts(self, "events")
         self.styles = Styles(api)
         self._styled()
         self._make_link()
         api.share("alerts", self.alerts)
+        api.share("events", self.events)
         api.on("song_started", self._song_started)
         self.effects = Effects(self)
         api.share("effects", self.effects)
@@ -181,6 +185,7 @@ class Overlay:
         self.big_link = self._link("big.html", self.big_page, "Big screen")
         self.queue_link = self._link("queue.html", self.queue_page, "Queue")
         self.alert_link = self._link("alert.html", self.page + "alert", "Alerts")
+        self.events_link = self._link("events.html", self.page + "events", "Alerts of Stream helper")
 
     def style_number(self, part):
         return self._styles[part]
@@ -212,7 +217,7 @@ class Overlay:
     def stylings(self):
         """The user's own CSS for each page."""
         return {"song": self.styling, "countdown": self.count_styling, "queue": self.queue_styling,
-                "big": self.big_styling, "alert": self.alert_styling}
+                "big": self.big_styling, "alert": self.alert_styling, "events": self.events_styling}
 
     @property
     def own_variations(self):
@@ -221,11 +226,11 @@ class Overlay:
         known = {one["id"] for one in mine}
         return mine + [one for one in self.styles.variations(self.settings["style"]) if one["id"] not in known]
 
-    def edit_alert(self, name=""):
-        """Open the CSS of the alerts, with something to start from for a sound with this name."""
+    def edit_alert(self, name="", part="alert"):
+        """Open the CSS of the alerts (part "events": those of Stream helper), with something to start from for a sound with this name."""
         self.api.open_settings(STYLING)
         if self.window is not None:
-            self.window.edit_alert(name)
+            self.window.edit_alert(name, part)
 
     def _styled(self):
         if not hasattr(self, "styles"):         # (still starting)
@@ -235,7 +240,7 @@ class Overlay:
                 style.again()
         for part, page in PAGE_OF.items():
             own = self.stylings[part].css if self.settings[OWN[part]] else ""
-            css = with_own(self.styles.css(self.settings["style"], part), own)
+            css = with_own(self.styles.css(self.settings["style"], "alert" if part == "events" else part), own)
             if css != self.server.styles[page]:
                 self.server.styles[page] = css
                 self._styles[part] += 1
@@ -302,6 +307,7 @@ class Overlay:
             colors = from_cover(self._accent)
         self.colors = colors
         self.alerts.refresh()
+        self.events.refresh()
         state = {"song": song is not None, "id": self._number, "cover": self._cover, "colors": colors,
                  "style": self._styles["song"],
                  "look": {key: self.settings[key] for key in LOOK}}

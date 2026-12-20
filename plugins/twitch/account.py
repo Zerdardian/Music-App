@@ -26,7 +26,12 @@ SCOPES = f"user:read:chat user:write:chat {POINTS}"      # read chat, and send m
 BITS = "channel:manage:power_ups"
 # Only asked for if another plugin needs them (see needs() in extras.py), and what the user reads about them.
 CLIPS, FOLLOWERS, TITLE = "clips:edit", "moderator:read:followers", "channel:manage:broadcast"
-NEEDS = {CLIPS: "clips", FOLLOWERS: "seeing since when somebody follows you", TITLE: "changing your title and game"}
+SUBS, CHEERS, GOALS = "channel:read:subscriptions", "bits:read", "channel:read:goals"
+SHOUTOUTS, AUTOMOD = "moderator:manage:shoutouts", "moderation:read"
+NEEDS = {CLIPS: "clips", FOLLOWERS: "seeing since when somebody follows you", TITLE: "changing your title and game",
+         SUBS: "seeing your subs", CHEERS: "seeing Bits in chat", GOALS: "seeing your goals", SHOUTOUTS: "shoutouts",
+         AUTOMOD: "asking AutoMod about a name"}
+ALERT_NEEDS = {"follow": (FOLLOWERS,), "sub": (SUBS,), "gift": (SUBS,), "bits": (CHEERS,), "goal": (GOALS,)}    # (see ALERTS in chat.py)
 # Only asked for with a Client secret: answering in the own chat only, during a shared chat (with the app's own login).
 BOT = ("user:bot", "channel:bot")
 

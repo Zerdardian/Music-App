@@ -499,7 +499,7 @@ class OverlayWindow:
         self.which = tk.StringVar(self.win, OverlayWindow.last_style)
         self.style_frames = {}
         for key, text in (("song", "The song"), ("countdown", "The countdown"), ("queue", "The queue"), ("big", "The big screen"),
-                          ("alert", "The alerts")):
+                          ("alert", "The alerts"), ("events", "Events")):
             ttk.Radiobutton(row, text=text, variable=self.which, value=key, takefocus=0,
                             command=self._show_style).pack(side="left", padx=(0, 14))
             self.style_frames[key] = ttk.Frame(page)
@@ -515,7 +515,9 @@ class OverlayWindow:
             "big": StyleEditor(plugin, frames["big"], self.win, plugin.big_styling, "big_own_style",
                                (styling.BIG, "big.html"), lambda: self._preview(plugin.big_page)),
             "alert": StyleEditor(plugin, left, self.win, plugin.alert_styling, "alert_own_style",
-                                 (styling.ALERT, "alert.html"), lambda: self._preview(plugin.alerts.page))}
+                                 (styling.ALERT, "alert.html"), lambda: self._preview(plugin.alerts.page)),
+            "events": StyleEditor(plugin, frames["events"], self.win, plugin.events_styling, "events_own_style",
+                                  (styling.EVENTS, "alert.html"), lambda: self._preview(plugin.events.page))}
         self.variations = VariationPanel(plugin, frames["alert"], self.win, self.editors["alert"])
         left.pack(side="left", fill="both", expand=True)
         self._show_style()
@@ -525,11 +527,11 @@ class OverlayWindow:
         for key, frame in self.style_frames.items():
             frame.pack(fill="both", expand=True) if key == self.which.get() else frame.pack_forget()
 
-    def edit_alert(self, name=""):
-        """The CSS of the alerts, for a sound with this name. (Also from the Sound effects plugin.)"""
-        self.which.set("alert")
+    def edit_alert(self, name="", part="alert"):
+        """The CSS of the alerts, for a sound with this name. (Also from the Sound effects plugin; part "events": Stream helper.)"""
+        self.which.set(part)
         self._show_style()
-        editor, found = self.editors["alert"], sound_class(name)
+        editor, found = self.editors[part], sound_class(name)
         if name and not editor.go_to_class(found):
             editor.add(f"/* Only “{name.replace('*/', '')}” */\nbody.{found} #title {{\n  color: #ffd84a;\n}}\n")
 

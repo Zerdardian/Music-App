@@ -40,6 +40,10 @@ turned on again) and calls join(its id, guest). The guest has:
         reward_worked(owner, key, use, values)  a reward of ours, or of another guest, did what it does. key is the one of
                                 standard_rewards(). Other guests call reward_worked() of this object for this
     needs()                     (optional) which permissions it needs: some of NEEDS in account.py, for `channel` (see channel.py)
+    alerts()                    (optional) the kinds of alerts that it wants to hear about: of ALERTS in chat.py (follow, sub, gift,
+                                raid, bits, goal). Call alerts_changed() when that's different. Twitch has to allow some first: put
+                                those of ALERT_NEEDS in needs() too
+    alert(about)                (optional) one happened: see alert_of() in chat.py
     status_changed()            the status, or whether the channel is live, can be different now
 Everything happens on the app's thread. Call sync(id, changed) when rewards() gives something else, and sync_bits(id, changed) for
 powerups() and powerups_linked(). stream is what's known about the stream, and about(name, done) tells about another channel.
@@ -88,10 +92,13 @@ class Extras:
         self.plugin.managed_changed()
         if hasattr(guest, "needs"):
             self.plugin.needs_changed()
+        if hasattr(guest, "alerts"):
+            self.plugin.need_alerts()
 
     def leave(self, owner):
         """It's turned off: its rewards are paused, until it's back."""
         if self.guests.pop(owner, None) is not None:
+            self.plugin.need_alerts()
             self.plugin.points.sync()
             self.powerups.sync()
             self.plugin.managed_changed()
@@ -133,6 +140,18 @@ class Extras:
 
     def needs_changed(self):
         self.plugin.needs_changed()
+        self.plugin.need_alerts()
+
+    def alerts_wanted(self):
+        return {kind for owner in list(self.guests) if hasattr(self.guests[owner], "alerts") for kind in self.call(owner, "alerts", default=())}
+
+    def alerts_changed(self):
+        self.plugin.need_alerts()
+
+    def alert(self, about):
+        for owner in list(self.guests):
+            if hasattr(self.guests[owner], "alert"):
+                self.call(owner, "alert", dict(about))
 
     def can(self, scope):
         return self.plugin.own_ready() and self.plugin.own_account().can(scope)

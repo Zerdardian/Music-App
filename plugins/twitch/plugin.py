@@ -21,11 +21,11 @@ import time
 import webbrowser
 from collections import deque
 
-from .account import NEEDS, Account, LoginNeeded, Offline, TwitchError, WrongAccount
+from .account import ALERT_NEEDS, NEEDS, Account, LoginNeeded, Offline, TwitchError, WrongAccount
 from .bitsong import BitSong
 from .block import RequestsBlock
 from .blocked import Blocked, about_song
-from .chat import Chat
+from .chat import ALERTS, Chat
 from .cleanup import Cleanup
 from .extras import Extras
 from .history import History
@@ -397,13 +397,26 @@ class Twitch:
         own = self.own_account()
         points = self._points_on = self.points.wanted and self.own_ready() and own.can_points
         bits = self._bits_on = self.extras.powerups.wanted and self.own_ready() and own.can_bits
+        alerts = self._alerts_on = self.alerts_possible()
         self.chat = Chat(self.account, self.settings["channel"], self._events,
-                         points=points and own is self.account, bits=bits and own is self.account)
+                         points=points and own is self.account, bits=bits and own is self.account, alerts=alerts if own is self.account else ())
         self.chat.start()
-        if (points or bits) and own is self.second:     # Twitch wants a connection for each account
-            self.second_chat = Chat(own, "", self._events, chat=False, points=points, bits=bits)
+        if (points or bits or alerts) and own is self.second:     # Twitch wants a connection for each account
+            self.second_chat = Chat(own, "", self._events, chat=False, points=points, bits=bits, alerts=alerts)
             self.second_chat.start()
         self._show()
+
+    def alerts_possible(self):
+        """The kinds of alerts that other plugins want, and that Twitch allows."""
+        if not self.own_ready():
+            return ()
+        own = self.own_account()
+        return tuple(kind for kind in ALERTS if kind in self.extras.alerts_wanted() and all(own.can(scope) for scope in ALERT_NEEDS.get(kind, ())))
+
+    def need_alerts(self):
+        """Other alerts are wanted, or allowed now: connect again if that changes what we listen to."""
+        if self.chat is not None and self.alerts_possible() != getattr(self, "_alerts_on", ()):
+            self.connect()
 
     def need_points(self):
         """A reward or Power-up was turned on: connect again, now with channel points or Bits, if that's needed."""
@@ -526,6 +539,8 @@ class Twitch:
                 self.extras.powerups.refused(values[0])
             elif kind == "bits":
                 self.extras.powerups.used(values[0])
+            elif kind == "alert":
+                self.extras.alert(values[0])
             elif kind == "status" and source is self.second_chat:
                 if values[0] in ("waiting", "login"):
                     self.points.lost()

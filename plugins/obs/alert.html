@@ -187,6 +187,7 @@ const $ = id => document.getElementById(id);
 const SIZE = [500, 160], ROLL = 1.4, BITS = "#a970ff";
 const LABELS = { unlocked: "Sound unlocked", line: "Just in" };
 const asked = new URLSearchParams(location.search), preview = asked.has("preview");
+const PART = location.pathname.replace(/\/+$/, "").endsWith("/events") ? "/events" : "/alert";    // (the alerts of Stream helper have their own)
 if (preview) document.documentElement.classList.add("preview");
 const opened = performance.now();
 let shown = 0, style = 0, timers = [], base = "card", classes = ["card"];
@@ -284,7 +285,7 @@ function picture(state) {
   if (state.picture) {
     const image = new Image();
     image.onerror = () => { box.classList.remove("own"); box.textContent = state.icon; };
-    image.src = "/alert/picture/" + state.picture;
+    image.src = PART + "/picture/" + state.picture;
     box.replaceChildren(image);
   } else box.textContent = state.icon;
 }
@@ -349,11 +350,11 @@ function start(state) {
 async function refresh() {
   let state;
   try {
-    const answer = await fetch("/alert/state" + (preview ? "?preview" : ""), { cache: "no-store" });
+    const answer = await fetch(PART + "/state" + (preview ? "?preview" : ""), { cache: "no-store" });
     state = await answer.json();
     if (preview && !state.on) state = example(state);
     if (state.style !== style) {
-      const css = await fetch("/alert/style", { cache: "no-store" });
+      const css = await fetch(PART + "/style", { cache: "no-store" });
       $("own").textContent = await css.text();
       style = state.style;
     }

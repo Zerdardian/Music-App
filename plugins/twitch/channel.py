@@ -1,5 +1,6 @@
 """Things to do with the channel itself, for other plugins such as Stream helper: make a clip, change the title and the game, and
-look up how old an account is and since when somebody follows. extras.py shares this as `channel`.
+look up how old an account is and since when somebody follows, give a shoutout, and ask AutoMod about a text. extras.py shares this
+as `channel`.
 
 Every function asks Twitch in the background and calls done(answer, problem) on the app's thread. problem: "" (it worked), "permission"
 (Twitch has to allow it first, see needs() of a guest), "offline" (the stream isn't live), "refused" or "failed".
@@ -8,7 +9,7 @@ Every function asks Twitch in the background and calls done(answer, problem) on 
 import time
 from datetime import datetime
 
-from .account import CLIPS, FOLLOWERS, TITLE, LoginNeeded, TwitchError
+from .account import AUTOMOD, CLIPS, FOLLOWERS, SHOUTOUTS, TITLE, LoginNeeded, TwitchError
 
 LONGEST_TITLE = 140
 CLIP_WAIT, CLIP_STEP = 45, 3            # seconds: how long Twitch can take to make one, and between looking if it's there
@@ -83,6 +84,24 @@ class Channel:
             found = account.api("GET", "channels", {"broadcaster_id": channel})["data"][0]
             return {"title": found.get("title") or "", "game": found.get("game_name") or ""}
         self._ask(work, done)
+
+    def shoutout(self, user_id, done):
+        """A shoutout for another channel (Twitch allows one each 2 minutes, and the same one each hour). The answer: True."""
+        def work(account, channel):
+            account.api("POST", "chat/shoutouts", {"from_broadcaster_id": channel, "to_broadcaster_id": user_id, "moderator_id": account.user_id})
+            return True
+        self._ask(work, done, SHOUTOUTS)
+
+    def automod_allows(self, texts, done):
+        """Would AutoMod let these texts through? The answer: [True or False] for each."""
+        texts = [str(text)[:500] for text in texts]
+
+        def work(account, channel):
+            found = account.api("POST", "moderation/enforcements/status", {"broadcaster_id": channel},
+                                {"data": [{"msg_id": str(n), "msg_text": text} for n, text in enumerate(texts)]})["data"]
+            allowed = {one["msg_id"]: one["is_permitted"] for one in found}
+            return [allowed.get(str(n), True) for n in range(len(texts))]
+        self._ask(work, done, AUTOMOD)
 
     def change_title(self, title, done):
         """The answer: the new title."""

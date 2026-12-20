@@ -360,6 +360,9 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 
 ### OBS overlay
 **1.6.0** (2026-12-20)
+- A second source just for alerts of your stream, such as follows, subs and raids: http://127.0.0.1:8767/events. It has its own
+  place, size, side and CSS (Styling › Events, with body.follow, body.sub, body.raid …), apart from the alerts of Sound effects.
+  Stream helper uses it.
 - Alerts have six variations, each with its own way to come in: Card (the one from before), Unlocked, Speech bubble,
   Banner, Big letters and News line. They use the same source in OBS, and go with every style, size and side.
   Sound effects 1.1.0 lets you choose one for each kind of sound, or a different one each time.
@@ -436,6 +439,8 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 
 ### Twitch
 **1.8.0** (2026-12-20)
+- Other plugins can hear about follows, subs, gifted subs, raids, Bits and reached goals, give a shoutout, and ask whether
+  AutoMod lets a name through. Twitch asks you to allow this once, only for what's used. Stream helper uses it for its alerts.
 - Power-ups with Bits, for other plugins: Sound effects 1.1.0 uses this for viewers who play a sound with Bits. They're Twitch's
   Custom Power-ups, which not every channel has. Twitch has to allow this once, and the plugin only asks if you use them.
 - Power-ups are paused when the player closes or the plugin turns off, as Bits can't be given back.

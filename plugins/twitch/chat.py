@@ -33,6 +33,11 @@ EVENTS_URL = "wss://eventsub.wss.twitch.tv/ws"
 REWARD_USED = "channel.channel_points_custom_reward_redemption.add"
 POWER_UP_USED = "channel.custom_power_up_redemption.add"
 STREAM_ON, STREAM_OFF = "stream.online", "stream.offline"
+# Alerts that another plugin can want (see alerts() in extras.py): kind -> [(type, version)]
+ALERTS = {"follow": [("channel.follow", "2")], "sub": [("channel.subscribe", "1"), ("channel.subscription.message", "1")],
+          "gift": [("channel.subscription.gift", "1")], "raid": [("channel.raid", "1")], "bits": [("channel.cheer", "1")],
+          "goal": [("channel.goal.end", "1")]}
+ALERT_OF = {kind: alert for alert, types in ALERTS.items() for kind, _ in types}
 SHARED = ("channel.shared_chat.begin", "channel.shared_chat.update", "channel.shared_chat.end")
 CHECK_SHARED = 60         # seconds between asking Twitch if there's a shared chat (it also tells, if it may)
 KEEPALIVE = 30            # Twitch sends something at least this often (seconds)
@@ -45,11 +50,42 @@ class Problem(Exception):
     """Trying again won't help."""
 
 
+def alert_of(kind, event):
+    """What another plugin hears about one of ALERTS: {"kind" (of ALERTS), "user", "user_id", and what that kind has: "months",
+    "tier" (1, 2 or 3), "gift" (this sub was a gift), "number" (of gifted subs, or raiders), "bits", "message", "goal"}. None: nothing."""
+    name = lambda prefix="user": event.get(f"{prefix}_name") or event.get(f"{prefix}_login") or ""
+    tier = lambda: max(1, int(str(event.get("tier") or "1000")[:1] or 1))
+    if kind == "channel.follow":
+        return {"kind": "follow", "user": name(), "user_id": event.get("user_id") or ""}
+    if kind == "channel.subscribe":
+        return {"kind": "sub", "user": name(), "user_id": event.get("user_id") or "", "months": 1, "tier": tier(),
+                "gift": bool(event.get("is_gift")), "message": ""}
+    if kind == "channel.subscription.message":
+        return {"kind": "sub", "user": name(), "user_id": event.get("user_id") or "", "months": int(event.get("cumulative_months") or 1),
+                "tier": tier(), "gift": False, "message": (event.get("message") or {}).get("text") or ""}
+    if kind == "channel.subscription.gift":
+        anonymous = event.get("is_anonymous") or not name()
+        return {"kind": "gift", "user": "" if anonymous else name(), "user_id": "" if anonymous else event.get("user_id") or "",
+                "number": int(event.get("total") or 1), "tier": tier()}
+    if kind == "channel.raid":
+        return {"kind": "raid", "user": name("from_broadcaster_user"), "user_id": event.get("from_broadcaster_user_id") or "",
+                "number": int(event.get("viewers") or 0)}
+    if kind == "channel.cheer":
+        anonymous = event.get("is_anonymous") or not name()
+        return {"kind": "bits", "user": "" if anonymous else name(), "user_id": "" if anonymous else event.get("user_id") or "",
+                "bits": int(event.get("bits") or 0), "message": event.get("message") or ""}
+    if kind == "channel.goal.end" and event.get("is_achieved"):
+        return {"kind": "goal", "user": "", "user_id": "", "goal": event.get("description") or "", "type": event.get("type") or "",
+                "number": int(event.get("target_amount") or 0)}
+    return None
+
+
 class Chat:
-    def __init__(self, account, channel, events, chat=True, points=False, bits=False):
+    def __init__(self, account, channel, events, chat=True, points=False, bits=False, alerts=()):
         """channel: the chat's name; "" = the logged-in account's own chat. chat, points, bits: what to
-        listen to. (Channel points and Bits only for the account's own channel.)"""
+        listen to. (Channel points and Bits only for the account's own channel.) alerts: the kinds of ALERTS, also only there."""
         self._wants = (chat, points, bits)
+        self._alerts = tuple(alerts)
         self.account = account
         self.channel = channel
         self.events = events
@@ -201,6 +237,17 @@ class Chat:
                 self._subscribe_points(session)
             if bits:
                 self._subscribe_bits(session)
+            for alert in self._alerts:
+                for kind, version in ALERTS[alert]:
+                    try:
+                        if kind == "channel.raid":
+                            self._subscribe(session, kind, version, to_broadcaster_user_id=self._channel_id, broadcaster_user_id=None)
+                        elif kind == "channel.follow":
+                            self._subscribe(session, kind, version, moderator_user_id=self.account.user_id)
+                        else:
+                            self._subscribe(session, kind, version)
+                    except TwitchError as exc:
+                        self.events.put((self, "log", f"Twitch doesn't tell about {kind}: {exc}"))
             self._connected = True
             self._status("connected")
             silence = (session.get("keepalive_timeout_seconds") or KEEPALIVE) + 10
@@ -229,9 +276,10 @@ class Chat:
         finally:
             ws.close()
 
-    def _subscribe(self, session, kind, **condition):
+    def _subscribe(self, session, kind, version="1", **condition):
+        condition = {key: value for key, value in {"broadcaster_user_id": self._channel_id, **condition}.items() if value is not None}
         self.account.api("POST", "eventsub/subscriptions", body={
-            "type": kind, "version": "1", "condition": {"broadcaster_user_id": self._channel_id, **condition},
+            "type": kind, "version": version, "condition": condition,
             "transport": {"method": "websocket", "session_id": session["id"]}})
 
     def _subscribe_points(self, session):
@@ -289,6 +337,10 @@ class Chat:
                 self.events.put((self, "points", payload["event"]))
             elif about.get("subscription_type") == POWER_UP_USED and not self._stop.is_set():
                 self.events.put((self, "bits", payload["event"]))
+            elif about.get("subscription_type") in ALERT_OF and not self._stop.is_set():
+                alert = alert_of(about["subscription_type"], payload["event"])
+                if alert is not None:
+                    self.events.put((self, "alert", alert))
             elif about.get("subscription_type") in SHARED[:2]:
                 event = payload["event"]
                 self._set_shared([p.get("broadcaster_user_name") or p.get("broadcaster_user_login") or "?"
