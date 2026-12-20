@@ -120,6 +120,29 @@ QUEUE = """/* This comes on top of the standard look. The parts:
 """
 
 
+EVENTLIST = """/* The list of what happened on stream, of Stream helper: a source of its own in OBS (/events/list). It looks like
+   the queue, and this comes on top of that look. The parts:
+
+   #panel     everything together, with the background
+   #head      #title
+   #songs     the rows. In each .song:
+     .number  what it is, such as RAID
+     .words   .name (who it was) and .who (what happened)
+
+   .song.follow  .song.sub  .song.gift  .song.raid  .song.bits
+   .song.reward  .song.sound  .song.command   the kind
+   .song.event                       every row
+   body.shown                        it's visible (opacity of #panel)
+
+   var(--accent)  var(--text)  var(--soft)   the colours
+   1rem is 10 pixels, and grows along with the size in OBS */
+
+.song.raid .number {
+  color: #ff8a5b;
+}
+"""
+
+
 BIG = """/* This comes on top of the standard look. The parts:
 
    #back      the background (#back div: the blurred cover)

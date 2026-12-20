@@ -23,6 +23,7 @@ import time
 from .alerts import Alerts
 from .effects import Effects
 from .golive import GoLive
+from .eventlist import EventList
 from .queue import Queue
 from .scenes import Scenes
 from .server import Server
@@ -74,6 +75,7 @@ DEFAULTS = {"port": 8767,
             "big_own_style": True,
             "alert_own_style": True,    # (its choices are those of the plugin that shows it)
             "events_own_style": True,   # the same for the alerts of Stream helper (follows, subs, …)
+            "eventlist_own_style": True,    # and for its list of what happened (/events/list)
             "variations": [],       # the user's own ones of an alert, see variations.py
             "style": "standard",    # for all of them, see styles.py
             # The music follows the scenes in OBS, see scenes.py
@@ -86,9 +88,10 @@ DEFAULTS = {"port": 8767,
             "scenes": {},           # name -> what it does
             "undo": []}             # what effects.py still has to put back in OBS
 # part of a style -> page of the server, and the setting that turns the user's own CSS on
-PAGE_OF = {"song": "", "countdown": "countdown", "queue": "queue", "big": "big", "alert": "alert", "events": "events"}
+PAGE_OF = {"song": "", "countdown": "countdown", "queue": "queue", "big": "big", "alert": "alert", "events": "events", "eventlist": "eventlist"}
 OWN = {"song": "own_style", "countdown": "countdown_own_style", "queue": "queue_own_style", "big": "big_own_style",
-       "alert": "alert_own_style", "events": "events_own_style"}
+       "alert": "alert_own_style", "events": "events_own_style",
+       "eventlist": "eventlist_own_style"}
 OVER = 30                           # seconds that the text at the end shows
 LOOK = ("layout", "side", "opacity", "seconds", "paused", "progress", "picture", "example")
 DARK = {"text": "#ffffff", "soft": "#ffffffb8", "accent": "#1db954", "back": "18 20 26"}
@@ -132,7 +135,7 @@ class Overlay:
         start = int(time.time())
         self._number = start        # of the song
         self._picture = start       # of the profile picture
-        self._styles = dict.fromkeys((*PARTS, "events"), start)      # of the styling of each page
+        self._styles = dict.fromkeys((*PARTS, "events", "eventlist"), start)      # of the styling of each page
         self._started = 0.0
         self._counted = None        # the last countdown: {"left", "end", "began"}
         self._cover = 0             # 0 = no cover (yet), else it goes up when there's a new one
@@ -143,6 +146,7 @@ class Overlay:
         self.queue_styling = Styling(api, self._styled, "queue.scss")
         self.alert_styling = Styling(api, self._styled, "alert.scss")
         self.events_styling = Styling(api, self._styled, "events.scss")
+        self.eventlist_styling = Styling(api, self._styled, "eventlist.scss")
         self.queue = Queue(self)
         self.colors = DARK
         self.alerts = Alerts(self)
@@ -152,6 +156,8 @@ class Overlay:
         self._make_link()
         api.share("alerts", self.alerts)
         api.share("events", self.events)
+        self.event_list = EventList(self)
+        api.share("event_list", self.event_list)
         api.on("song_started", self._song_started)
         self.effects = Effects(self)
         api.share("effects", self.effects)
@@ -186,6 +192,7 @@ class Overlay:
         self.queue_link = self._link("queue.html", self.queue_page, "Queue")
         self.alert_link = self._link("alert.html", self.page + "alert", "Alerts")
         self.events_link = self._link("events.html", self.page + "events", "Alerts of Stream helper")
+        self.eventlist_link = self._link("eventlist.html", self.page + "events/list", "Events of Stream helper")
 
     def style_number(self, part):
         return self._styles[part]
@@ -217,7 +224,8 @@ class Overlay:
     def stylings(self):
         """The user's own CSS for each page."""
         return {"song": self.styling, "countdown": self.count_styling, "queue": self.queue_styling,
-                "big": self.big_styling, "alert": self.alert_styling, "events": self.events_styling}
+                "big": self.big_styling, "alert": self.alert_styling, "events": self.events_styling,
+                "eventlist": self.eventlist_styling}
 
     @property
     def own_variations(self):
@@ -240,7 +248,7 @@ class Overlay:
                 style.again()
         for part, page in PAGE_OF.items():
             own = self.stylings[part].css if self.settings[OWN[part]] else ""
-            css = with_own(self.styles.css(self.settings["style"], "alert" if part == "events" else part), own)
+            css = with_own(self.styles.css(self.settings["style"], {"events": "alert", "eventlist": "queue"}.get(part, part)), own)
             if css != self.server.styles[page]:
                 self.server.styles[page] = css
                 self._styles[part] += 1
@@ -342,6 +350,7 @@ class Overlay:
             "count": count if self.settings["big_count"] else None,
             "look": {"album": self.settings["big_album"], "back": self.settings["big_back"]}}
 
+        self.server.states["eventlist"] = {**self.event_list.state(), "style": self._styles["eventlist"], "colors": colors}
         self.server.states["queue"] = {
             **self.queue.state(), "style": self._styles["queue"], "colors": colors,
             "look": {key: self.settings["queue_" + key]

@@ -10,7 +10,8 @@ from urllib.parse import urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGES = {"": "overlay.html", "countdown": "countdown.html", "big": "big.html",         # address -> file
-         "queue": "queue.html", "alert": "alert.html", "events": "alert.html"}     # (events: the alerts of Stream helper)
+         "queue": "queue.html", "alert": "alert.html", "events": "alert.html",      # (events: the alerts of Stream helper)
+         "eventlist": "queue.html"}                         # (its list, at /events/list)
 LOCAL = {"127.0.0.1", "localhost"}
 
 
@@ -60,6 +61,8 @@ class Server:
                 if (self.headers.get("Host") or "").rsplit(":", 1)[0] not in LOCAL:
                     return self.answer(403)
                 path = urlparse(self.path).path
+                if path.rstrip("/") == "/events/list" or path.startswith("/events/list/"):
+                    path = "/eventlist" + path[len("/events/list"):]
                 if path == "/cover":
                     png = owner.cover[1]
                     return self.answer(200, png, "image/png") if png else self.answer(404)

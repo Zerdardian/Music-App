@@ -55,6 +55,11 @@ body.line .who.artist, body.line .who i { display: none; }      /* only the name
 body.line.right #panel, body.line.right #songs, body.line.right .words { flex-direction: row-reverse; }
 /* no background: a shadow keeps it readable */
 body.bare #panel { text-shadow: 0 .1rem .3rem #000, 0 0 .8rem #000c; }
+/* the list of events (/events/list): the kind instead of a number */
+.song.event .number { min-width: 5.4rem; font-size: 1.3rem; letter-spacing: .05rem; text-align: left; text-transform: uppercase; }
+.song.follow .number { color: #57c98a; } .song.sub .number { color: #f2b84b; } .song.gift .number { color: #b07cff; }
+.song.raid .number { color: #ff8a5b; } .song.bits .number { color: #5bc8ff; } .song.reward .number { color: #5b9bff; }
+.song.sound .number { color: #ff6ba9; } .song.command .number { color: #9aa3b2; }
 [hidden] { display: none !important; }
 
 /* end of parts */
@@ -76,6 +81,8 @@ html.preview { background: linear-gradient(120deg, #35506b, #6b4a63 55%, #97724f
 const $ = id => document.getElementById(id);
 const SLIDE = 450, LIGHT = 4000, ASK = 800;     // milliseconds
 const preview = new URLSearchParams(location.search).has("preview");
+// The same page shows what happened on stream (Stream helper), at /events/list.
+const PART = /\/events\/list\/?$/.test(location.pathname) || /\/eventlist\/?$/.test(location.pathname) ? "/eventlist" : "/queue";
 if (preview) document.documentElement.classList.add("preview");
 const rows = new Map();              // id of a song -> its element
 let now = null, style = 0, first = true;
@@ -100,6 +107,12 @@ function fit() {
 
 // Without songs, the preview has an example.
 function example(s) {
+  if (PART === "/eventlist") {
+    const made = [["raid", "Raid", "RetroRaccoon", "+42"], ["sub", "Sub", "PixelFox", "6 months"], ["gift", "Gift", "Mika", "× 5"],
+                  ["bits", "Bits", "Zed", "100 Bits"], ["follow", "Follow", "Ann", "follows"]];
+    return { ...s, on: true, songs: made.slice(0, s.look.songs).map(([kind, label, title, artist], i) =>
+      ({ id: -1 - i, title, artist, who: "", cover: 0, kind, label })) };
+  }
   const made = [["Gusty Garden Galaxy", "Mahito Yokota", "Viewer"], ["Aquatic Ambiance", "David Wise", "Somebody"],
                 ["Gourmet Race", "Jun Ishikawa", ""], ["Bubbly Clouds", "Jun Ishikawa", ""], ["Green Greens", "Hirokazu Ando", ""]];
   return { ...s, on: true, more: 0, command: s.look.how ? "!sr" : "", songs: Array.from({ length: s.look.songs }, (_, i) => {
@@ -164,7 +177,8 @@ function fill(row, song, number, look) {
   if (row.about === about) return;
   row.about = about;
   const part = name => row.querySelector("." + name), who = part("who"), cover = part("cover");
-  part("number").textContent = number;
+  part("number").textContent = song.label || number;
+  if (song.kind) row.classList.add("event", song.kind);
   part("name").textContent = song.title;
   row.classList.toggle("asked", !!song.who);
   who.classList.toggle("artist", !song.who);
@@ -231,7 +245,7 @@ function list(songs, look) {
 }
 
 async function restyle(version) {
-  const answer = await fetch("/queue/style", { cache: "no-store" });
+  const answer = await fetch(PART + "/style", { cache: "no-store" });
   $("own").textContent = await answer.text();
   style = version;
   fit();
@@ -240,7 +254,7 @@ async function restyle(version) {
 async function refresh() {
   let shown = false;
   try {
-    const answer = await fetch("/queue/state", { cache: "no-store" });
+    const answer = await fetch(PART + "/state", { cache: "no-store" });
     let s = await answer.json();
     if (preview && !s.on) s = example(s);
     now = s;
