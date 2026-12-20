@@ -29,6 +29,8 @@ turned on again) and calls join(its id, guest). The guest has:
         main_word(word)         the command that another name is for, or the same word
         rule(word, message)     None: as always, or {"may" (can they use it?), "wait" (seconds), "each" (is the wait for each
                                 viewer?)}. Other guests get this in message["rule"]
+        keyword(message)        (optional) somebody said something that's no command (message also has "text"). Returns the command that
+                                it's for, or "": then it's as if they typed that, with nothing after it
         worked(word, rest, message, values)     it did what it does, so more can happen. values: what the answer had in it, such as
                                 {"song"}. Other guests call message["worked"](values) for this
     status_changed()            the status, or whether the channel is live, can be different now
@@ -325,6 +327,12 @@ class Extras:
     def about_message(self, message, mod, answer):
         return {"user": message["user"], "user_id": message["user_id"], "roles": message["roles"], "mod": mod,
                 "blocked": self.plugin.blocked.refuses_viewer(message["user_id"]), "answer": answer}
+
+    def keyword(self, message, mod):
+        """The command that's for what they said, or ""."""
+        if not hasattr(self.guests.get(self.manager), "keyword"):
+            return ""
+        return self.manage("keyword", {**self.about_message(message, mod, lambda text, way="": None), "text": message["text"]}) or ""
 
     def did(self, key, name, rest, about, said):
         """One of our own commands answered this."""

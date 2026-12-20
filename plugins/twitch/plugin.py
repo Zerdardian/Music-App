@@ -673,6 +673,14 @@ class Twitch:
         if self.window is not None:
             self.window.refresh_recent()
 
+    def _command_named(self, word):
+        """Which of our own commands this is, or None."""
+        for key in COMMANDS:
+            on, name = self.command(key)
+            if on and word.casefold() == name.casefold():
+                return key
+        return None
+
     def _chat_message(self, message):
         self.badges.saw(message)
         typed = message["text"].split(None, 1)
@@ -684,13 +692,17 @@ class Twitch:
         if self.extras.silent:
             return
         typed[0] = self.extras.manage("main_word", typed[0].casefold(), default=typed[0])
-        for key in COMMANDS:
-            on, name = self.command(key)
-            if on and typed[0].casefold() == name.casefold():
-                break
-        else:
+        key = self._command_named(typed[0])
+        if key is None:
             if self.extras.typed(typed[0], typed[1] if len(typed) > 1 else "", message, bool(message["roles"] & MODS)):
                 return
+            word = self.extras.keyword(message, bool(message["roles"] & MODS))
+            if word:                            # (something that's said, instead of typing the command)
+                typed, key = [word], self._command_named(word)
+                if key is None:
+                    self.extras.typed(word, "", message, bool(message["roles"] & MODS))
+                    return
+        if key is None:
             # A question only gets an answer while there's music: it could be about a game, for example.
             song = self.api.current_song()
             if song is None or not song["playing"] or not self.questions()[0] or not self.is_question(message["text"]):
