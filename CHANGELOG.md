@@ -18,6 +18,7 @@ wasn't kept.
 - Four more styles for everything in OBS: Comic, Handheld, Sunset and Cozy. - 1.21.0
 - Viewers can play a sound with Bits too, next to channel points: Twitch calls these Custom Power-ups. Needs Twitch 1.8.0 (it
   comes with the player) and Sound effects 1.1.0. - 1.21.0
+- Backups have the styles for OBS that you saved yourself. - 1.21.0
 - A new plugin to download: Sound effects. Your own short sounds on tiles in the Tools panel, next to the music. Viewers can
   play them too, with channel points or a command in chat, and your stream shows an alert with who it was.
   https://github.com/Zerdardian/Music-App-SoundEffects - 1.20.0
@@ -430,8 +431,14 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 ### Twitch
 **1.8.0** (2026-12-20)
 - Power-ups with Bits, for other plugins: Sound effects 1.1.0 uses this for viewers who play a sound with Bits. They're Twitch's
-  Custom Power-ups, which not every channel has. The plugin asks you to log in once more to allow it, and only if you use them.
+  Custom Power-ups, which not every channel has. Twitch has to allow this once, and the plugin only asks if you use them.
 - Power-ups are paused when the player closes or the plugin turns off, as Bits can't be given back.
+- Request a song with Bits, on the new page Power-ups (Bits): it goes to the front of Up next. If the song can't be found or
+  isn't allowed, the viewer's next !sr goes to the front instead. It's paused while requests are closed. Off until you tick it.
+- When Twitch has to allow something new, click “Allow…” and say yes in your browser. You don't need your keys again, and your chat
+  stays connected meanwhile. The Connection page shows everything that's still needed, and asks for it all at once.
+- If Twitch's AutoMod doesn't accept the description of a reward, the reward is made without one, and the page says so. It also
+  says when it was the name.
 
 **1.7.1** (2026-12-20)
 - Messages: the {words} you can use are a list now, each with what it is, instead of all after each other. Type { in a text,

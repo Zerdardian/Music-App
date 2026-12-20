@@ -29,6 +29,7 @@ LATE = 120               # seconds: uses from longer ago than this are given bac
 LONGEST_NAME = 45
 LONGEST_PROMPT = 200
 MOST_POINTS = 1_000_000
+NO_ABOUT = "It's on your channel, but without a description: Twitch's AutoMod doesn't accept a word in it. Try other words."
 
 
 def cooldown_of(found):
@@ -53,6 +54,12 @@ def cooling(seconds):
         {"is_global_cooldown_enabled": False}
 
 
+def refused_words(text):
+    """What to say if Twitch's AutoMod refused something."""
+    what = "description" if "PROMPT" in text.upper() else "name" if "TITLE" in text.upper() else "name or the description"
+    return f"Twitch's AutoMod doesn't accept a word in the {what}. Twitch doesn't say which one: try other words."
+
+
 class Points:
     def __init__(self, plugin):
         self.plugin = plugin
@@ -66,6 +73,7 @@ class Points:
         self._push = set()       # changed here while there was no connection
         self._missed = True      # rewards can have been used while we weren't connected
         self._seen = deque(maxlen=500)      # ids of uses that were handled
+        self._bare = {}          # rewards without a description, as AutoMod refused it: key -> that description
 
     # ------------------------------------------------------------ settings
     def keys(self):
@@ -110,7 +118,7 @@ class Points:
             return "own", (f"You're logged in as {plugin.account.name}. For channel points, Twitch also needs "
                            f"the permission of {plugin.settings['channel']} itself.")
         if not account.can_points:
-            return "permission", "Twitch needs one more permission for channel points. Log in once more to give it."
+            return "permission", plugin.asking_text() or "Twitch has to allow channel points once. You don't need your keys for it."
         if not (self._core_wanted if core else self.wanted):
             return "", "Off. Tick a reward to put it on your channel."
         if self.problem:
@@ -153,6 +161,7 @@ class Points:
         self._busy, self._again = True, None
         account, push, missed = self.plugin.own_account(), set(push) | self._push, self._missed
         self._push = set()
+        bare = self._bare = dict(self._bare)
         rewards = {key: {"most": 0, **self.reward(key), "closed": self._closed(key)} for key in REWARDS}
         rewards.update(self.plugin.extras.rewards())
         for key, reward in rewards.items():
@@ -164,6 +173,20 @@ class Points:
             channel = {"broadcaster_id": account.user_id}
             there = account.api("GET", PATH, {**channel, "only_manageable_rewards": "true"})["data"]
             result, uses, wrong, taken = {}, [], {}, {r["id"] for r in rewards.values() if r["id"]}
+
+            def send(method, key, query, values):
+                """If AutoMod refuses the description, it's better to have the reward without one."""
+                try:
+                    found = account.api(method, PATH, query, values)["data"][0]
+                except TwitchError as exc:
+                    if "PROMPT_AUTOMOD" not in str(exc).upper() or not values.get("prompt"):
+                        raise
+                    found = account.api(method, PATH, query, {**values, "prompt": ""})["data"][0]
+                    bare[key] = values["prompt"]
+                else:
+                    if "prompt" in values:
+                        bare.pop(key, None)
+                return found
 
             def make(key, reward):
                 """Make one reward like the settings. Returns what Twitch has now, or None."""
@@ -181,10 +204,10 @@ class Points:
                     if not reward["visible"] or own and reward["closed"]:
                         return None
                     # (A new one can't be paused right away. So one of another plugin is hidden until it is.)
-                    found = account.api("POST", PATH, channel, {
+                    found = send("POST", key, channel, {
                         "title": reward["title"], "cost": reward["cost"], "prompt": reward["prompt"],
                         "is_enabled": not reward["closed"], "is_user_input_required": own and REWARDS[key][3],
-                        **cooling(reward["cooldown"]), **more})["data"][0]
+                        **cooling(reward["cooldown"]), **more})
                     taken.add(found["id"])
                     if reward["closed"]:
                         found = account.api("PATCH", PATH, {**channel, "id": found["id"]},
@@ -192,7 +215,8 @@ class Points:
                 else:
                     change = {}
                     if key in push:
-                        change = {k: reward[k] for k in ("title", "cost", "prompt") if found.get(k) != reward[k]}
+                        change = {k: reward[k] for k in ("title", "cost", "prompt") if found.get(k) != reward[k]
+                                  and not (k == "prompt" and bare.get(key) == reward[k])}
                         if cooldown_of(found) != reward["cooldown"]:
                             change.update(cooling(reward["cooldown"]))
                         if not own and most_of(found) != reward["most"]:
@@ -207,7 +231,7 @@ class Points:
                     if paused != reward["closed"] and not theirs:
                         change["is_paused"] = reward["closed"]
                     if change:
-                        found = account.api("PATCH", PATH, {**channel, "id": found["id"]}, change)["data"][0]
+                        found = send("PATCH", key, {**channel, "id": found["id"]}, change)
                 return found
 
             for key, reward in rewards.items():
@@ -223,7 +247,7 @@ class Points:
                         result[key] = None
                     continue
                 result[key] = {"id": found["id"], "title": found["title"], "cost": found["cost"],
-                               "prompt": found.get("prompt") or "", "cooldown": cooldown_of(found), "most": most_of(found),
+                               "prompt": found.get("prompt") or bare.get(key, ""), "cooldown": cooldown_of(found), "most": most_of(found),
                                "paused": reward["closed"], "theirs": found.get("is_paused", False) and not reward["closed"]}
                 if key not in REWARDS and not missed:
                     continue
@@ -248,7 +272,11 @@ class Points:
                     values["paused"] = values["paused"] or self._stopped      # (stopped in the meantime)
                     if key not in REWARDS:
                         self.plugin.extras.synced(key, rewards[key], values, again)
+                        if key in bare:
+                            self.plugin.extras.failed(key, NO_ABOUT)
                         continue
+                    if key in bare:
+                        self.problem = NO_ABOUT
                     values.pop("most")
                     if not again:                # (changed again in the meantime)
                         self._store(key, **values)
@@ -277,6 +305,8 @@ class Points:
         text = str(error)
         if "DUPLICATE" in text.upper():
             return "Your channel already has another reward with that name. Choose a different one."
+        if "AUTOMOD" in text.upper():
+            return refused_words(text)
         if "TOO_MANY" in text.upper() or "MAXIMUM" in text.upper():
             return "Your channel has 50 rewards: that's the most Twitch allows."
         return f"Twitch says: {text}"

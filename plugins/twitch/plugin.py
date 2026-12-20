@@ -5,6 +5,7 @@
     requests.py song requests: the rules, and who asked for what
     points.py   channel points: the rewards, and giving points back
     powerups.py Power-ups for Bits, for other plugins
+    bitsong.py  a song request with Bits
     extras.py   rewards and commands of other plugins, such as Sound effects
     pictures.py the profile pictures of viewers who request songs
     logo.py     the Twitch logo, for requested songs in Up next
@@ -16,9 +17,11 @@
 
 import queue
 import time
+import webbrowser
 from collections import deque
 
 from .account import Account, LoginNeeded, Offline, TwitchError, WrongAccount
+from .bitsong import BitSong
 from .block import RequestsBlock
 from .blocked import Blocked, about_song
 from .chat import Chat
@@ -80,6 +83,9 @@ DEFAULTS = {"client_id": "", "channel": "", "connect": True, "cooldown": 5, "com
             "rewards": {},          # channel points, see points.py
             "extra_rewards": {},    # those of other plugins, see extras.py
             "extra_powerups": {},   # and their Power-ups, see powerups.py
+            "bits_song": {},        # a song request with Bits, see bitsong.py
+            "bits_owed": {},        # viewers who paid for one that didn't work out: their id -> how many
+            "told_missing": [],     # which permissions the user heard about, see missing()
             "points_name": "",      # what they're called on this channel ("": channel points), for {points} in the texts
             "first": False}         # requests go before the user's own songs in Up next
 
@@ -106,6 +112,7 @@ class Twitch:
         self.state, self.detail = "off", ""     # see chat.py; also "off" (not connected) and "asking" (a login)
         self.code = None                        # (code, link) while waiting for the approval
         self.login_error = ""
+        self.allowing = False                   # waiting for more permissions, for the login we have
         self.shared = None                      # the other channels of a shared chat we're in; None: not in one
         self.shared_problem = ""                # why an answer wasn't sent during the shared chat
         self.secret_error = ""                  # Twitch doesn't accept the Client secret
@@ -134,6 +141,7 @@ class Twitch:
         self.cleanup = Cleanup(self)
         self.points = Points(self)
         self._points_on = self._bits_on = False # does the connection we have tell about channel points, and Bits?
+        self.bit_song = BitSong(self)
         self.extras = Extras(self)
         api.share("extras", self.extras)
         self._poll()
@@ -155,6 +163,8 @@ class Twitch:
     def change_command(self, key, **values):
         self.change(commands={**self.settings["commands"],
                               key: {**(self.settings["commands"].get(key) or {}), **values}})
+        if key == "sr":
+            self.bit_song.look_again()
 
     def questions(self):
         """(on, the user's own sentences, the standard ones that are used)."""
@@ -232,13 +242,50 @@ class Twitch:
         self.api.log("Client secret forgotten")
         self._show()
 
-    def log_in(self, client_id, second=False):
+    def missing(self):
+        """What Twitch still has to allow for what the user turned on: [(what, is it for the second login?)]."""
+        own, found = self.own_account(), []
+        second = own is self.second
+        if self.own_ready():
+            if self.points.wanted and not own.can_points:
+                found.append(("channel points", second))
+            if self.extras.powerups.wanted and not own.can_bits:
+                found.append(("Power-ups with Bits", second))
+        if self.account.ready and self.announces and not self.account.can_announce:
+            found.append(("announcements", False))
+        if self.account.ready and self.account.secret and not self.account.can_bot:
+            found.append(("answering in your own chat only", False))
+        return found
+
+    def allow(self, second=None):
+        """Ask for what's missing, for a login we have: all of it at once, in the browser. The chat goes on meanwhile."""
+        if second is None:
+            second = any(is_second for _what, is_second in self.missing())
+        self.log_in(self.settings["client_id"], second, more=(self.second if second else self.account).ready)
+
+    def asking_text(self):
+        if not self.allowing:
+            return ""
+        code = f" It has to show this code: {self.code[0]}." if self.code else ""
+        return f"Twitch is open in your browser: say yes there.{code}"
+
+    def _tell_missing(self):
+        """(Such as after an update. Once for each permission.)"""
+        missing = [what for what, _second in self.missing()]
+        new = [what for what in missing if what not in self.settings["told_missing"]]
+        if missing != self.settings["told_missing"]:
+            self.change(told_missing=missing)
+        if new:
+            self.api.notify("Twitch needs your permission", f"For {' and '.join(new)}. Open Twitch › Connection and click Allow: "
+                                                            "you don't need your keys for it.")
+
+    def log_in(self, client_id, second=False, more=False):
         """Get a code from Twitch and wait (in the background) until the user approved it.
-        second: for the channel's own account, next to a bot that does the chat."""
+        second: for the channel's own account, next to a bot that does the chat. more: see allow()."""
         self._login += 1
         attempt, account = self._login, self.second if second else self.account
-        self.login_error, self.code = "", None
-        if not second:
+        self.login_error, self.code, self.allowing = "", None, more
+        if not second and not more:
             self.disconnect(show=False)
             self.change(client_id=client_id, connect=True)
             self.state = "asking"
@@ -246,15 +293,15 @@ class Twitch:
         def work():
             return account.log_in(
                 client_id, lambda code, link: self._events.put((attempt, "code", code, link)),
-                lambda: attempt != self._login, self.settings["channel"] if second else "",
-                announce=not second and self.announces,
+                lambda: attempt != self._login, self.settings["channel"] if second else account.name if more else "",
+                announce=not second and (self.announces or more and account.can_announce),
                 bits=account is self.own_account() and (account.can_bits or self.extras.powerups.wanted))
 
         def done(approved, error):
             if attempt != self._login:
                 return
-            self.code = None
-            if not second:
+            self.code, self.allowing = None, False
+            if not second and not more:
                 self.state = "off"
             if isinstance(error, WrongAccount):
                 self.login_error = str(error)
@@ -272,7 +319,8 @@ class Twitch:
                 self.api.log("logged in")
                 self.connect()
             self._show()
-            if second and self.window is not None and not self.extras.powerups.asked:
+            self.extras.changed()
+            if second and not more and self.window is not None and not self.extras.powerups.asked:
                 self.window.show_points()
         self.api.run_in_background(work, done)
         self._show()
@@ -325,7 +373,7 @@ class Twitch:
 
     def cancel_login(self):
         self._login += 1
-        self.code = None
+        self.code, self.allowing = None, False
         if self.state == "asking":
             self.state = "off"
         self._show()
@@ -361,6 +409,11 @@ class Twitch:
 
     def open_page(self, points=False):
         self.api.open_settings(PAGES.index("Channel points") if points else TwitchWindow.first_page(self))
+
+    def open_code(self):
+        """Twitch's page for the code. (The code is in the link already.)"""
+        if self.code and self.code[1].startswith("https://"):
+            webbrowser.open(self.code[1])
 
     def open_connection(self):
         self.api.open_settings(PAGES.index("Connection"))
@@ -418,7 +471,10 @@ class Twitch:
                 if source == self._login:
                     self.code = tuple(values)
                     self._show()
-                    if self.window is not None:
+                    if self.allowing:
+                        self.extras.changed()
+                        self.open_code()
+                    elif self.window is not None:
                         self.window.open_login_page()
             elif source is None or source not in (self.chat, self.second_chat):
                 continue                 # from a connection we've left
@@ -546,6 +602,7 @@ class Twitch:
         self.state, self.detail = state, text
         if state == "connected":
             self.check_role()
+            self._tell_missing()
             self._check_live()
             self.extras.ask_live()
         self.extras.changed()
@@ -692,11 +749,12 @@ class Twitch:
     def take_requests(self, on):
         self.change(requests=on)
         self.points.sync()                      # its reward is paused while requests are closed
+        self.bit_song.look_again()
         if self.window is not None:
             self.window.refresh_open()
 
     def do_sr(self, message, rest, answer):
-        self.requests.ask(rest, message, answer)
+        self.requests.ask(rest, *self.bit_song.use_owed(message, answer))
 
     def do_queue(self, message, rest, answer):
         waiting = self.api.up_next()

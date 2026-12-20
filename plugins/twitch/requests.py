@@ -72,7 +72,7 @@ class Requests:
 
     def _mark(self):
         """Show in Up next who requested which song."""
-        self.api.mark_requested({r["path"]: r["user"] + (" with channel points" if r.get("paid") else "")
+        self.api.mark_requested({r["path"]: r["user"] + (" with Bits" if r.get("bits") else " with channel points" if r.get("paid") else "")
                                  for r in self.open}, self._logo)
 
     def _changed(self):
@@ -198,7 +198,7 @@ class Requests:
         """Look for a song and put it in Up next; then answer(what to say, did it work?)."""
         choice, number = self._choice(text, message["user_id"])
         paid = message.get("paid")
-        who = self.plugin.settings["points_who" if paid else "sr_who"]
+        who = "all" if message.get("bits") else self.plugin.settings["points_who" if paid else "sr_who"]
         if not self.plugin.settings["requests"]:
             answer(self.say("closed"), False)
         elif self.plugin.blocked.refuses_viewer(message["user_id"]):
@@ -490,9 +490,9 @@ class Requests:
             return self.say("gone"), False
         if listed is not None:                     # it waited already, and moves up
             self.open.remove(listed)
-        self.open.append({**listed, "paid": True} if listed is not None else {"path": song["path"], "title": song["title"], "artist": song["artist"],
+        self.open.append({**listed, "paid": True, "bits": bool(message.get("bits"))} if listed is not None else {"path": song["path"], "title": song["title"], "artist": song["artist"],
                           "user": message["user"], "user_id": message["user_id"], "time": time.strftime("%H:%M"),
-                          "asked": time.time(), "paid": paid, "downloaded": downloaded})
+                          "asked": time.time(), "paid": paid, "bits": bool(message.get("bits")), "downloaded": downloaded})
         self.plugin.history.asked(self.open[-1])
         self.tidy()
         self._changed()

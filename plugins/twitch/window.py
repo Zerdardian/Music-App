@@ -10,13 +10,15 @@ from .blocked import KINDS, named
 from .cleanup import ACTIONS, WITHIN
 from .history import day_name, result
 from .played import AFTER
+from .bitsong import HIGHEST, LOWEST
 from .points import LONGEST_NAME, LONGEST_PROMPT, MOST_POINTS, REWARDS
 from .texts import POINTS as POINTS_NAME
 from .viewers import SAME, WHO
 
 REWARD_WAITS = (0, 10, 30, 60, 120, 180, 300, 600, 900, 1200, 1800, 3600, 7200)     # seconds
-PAGES = ("Requests", "Request history", "Connection", "Commands", "Request rules", "Who can request", "Blocked", "Questions", "Messages", "Channel points")
-REQUESTS, HISTORY, CONNECTION, COMMANDS, RULES, VIEWERS, BLOCKED, QUESTIONS, MESSAGES, POINTS = range(10)
+PAGES = ("Requests", "Request history", "Connection", "Commands", "Request rules", "Who can request", "Blocked", "Questions", "Messages", "Channel points",
+         "Power-ups (Bits)")
+REQUESTS, HISTORY, CONNECTION, COMMANDS, RULES, VIEWERS, BLOCKED, QUESTIONS, MESSAGES, POINTS, BITS = range(11)
 CONSOLE_URL = "https://dev.twitch.tv/console/apps/create"
 APPS_URL = "https://dev.twitch.tv/console/apps"
 RED, YELLOW = "#ff6b6b", "#f2c14e"
@@ -76,6 +78,7 @@ class TwitchWindow:
         self._build_questions(self.pages[QUESTIONS])
         self._build_messages(self.pages[MESSAGES])
         self._build_points(self.pages[POINTS])
+        self._build_bits(self.pages[BITS])
         self.refresh()
         self.refresh_recent()
         self.refresh_requests()
@@ -412,6 +415,12 @@ class TwitchWindow:
         self.account_label = ttk.Label(self.connected, style="Muted.TLabel")
         self.account_label.pack(anchor="w", pady=(4, 0))
 
+        self.missing_row = ttk.Frame(self.connected)
+        self.allow_button = ttk.Button(self.missing_row, text="Allow…", style="Accent.TButton", takefocus=0, command=self.plugin.allow)
+        self.allow_button.pack(side="right", padx=(12, 0))
+        self.missing_label = ttk.Label(self.missing_row, wraplength=WIDTH - 120, justify="left")
+        self.missing_label.pack(side="left")
+
         self._heading(self.connected, "CHAT")
         row = ttk.Frame(self.connected)
         row.pack(fill="x")
@@ -508,8 +517,7 @@ class TwitchWindow:
             self.secret_button.configure(text="Log in again", style="Accent.TButton", command=self._use_secret)
             self.apps_button.pack(side="left")
         if has and not plugin.account.can_bot:
-            note, color = "Log in again so Twitch can ask for the bot permission: until then, the player stays quiet " \
-                          "during a shared chat.", YELLOW
+            note, color = "Twitch has to allow this once: until then, the player stays quiet during a shared chat.", YELLOW
         elif has:
             note, color = "✓ Set up: during a shared chat, the player answers in your own chat only. Outside of one, " \
                           "nothing changes.", self.colors["MUTED"]
@@ -518,8 +526,7 @@ class TwitchWindow:
                 self.colors["MUTED"]
         self.shared_note.configure(text=note, foreground=color)
         if has and not plugin.account.can_bot:
-            self.secret_button.configure(text="Log in again", style="Accent.TButton",
-                                         command=lambda: self.plugin.log_in(self.plugin.settings["client_id"]))
+            self.secret_button.configure(text="Allow…", style="Accent.TButton", command=lambda: self.plugin.allow(False))
 
         if plugin.secret_error:
             error = plugin.secret_error
@@ -552,7 +559,7 @@ class TwitchWindow:
         """Show how things are now."""
         plugin = self.plugin
         asking = plugin.state == "asking"
-        if plugin.code:
+        if plugin.code and not plugin.allowing:
             shown = self.waiting
             self.waiting_label.configure(text=(
                 "For another account, such as a bot: copy the link, and open it in a private browser window where "
@@ -578,6 +585,17 @@ class TwitchWindow:
         self._requests_text()
         self.refresh_shared()
         self.refresh_points()
+        self.refresh_bits()
+        missing = [what for what, _second in plugin.missing()]
+        if missing or plugin.allowing:
+            text = plugin.asking_text() or f"Twitch still has to allow {' and '.join(missing)}. You only say yes in your browser: " \
+                                           "you don't need your keys for it."
+            self.missing_label.configure(text=text + (f"\n{plugin.login_error}" if plugin.login_error else ""))
+            self.allow_button.configure(text="Open it again" if plugin.allowing else "Allow…",
+                                        command=plugin.open_code if plugin.allowing else plugin.allow)
+            self.missing_row.pack(fill="x", pady=(14, 0), after=self.account_label)
+        else:
+            self.missing_row.pack_forget()
         self.refresh_messages()
         channel = plugin.settings["channel"] or plugin.account.name
         self.status_label.configure(text={
@@ -995,8 +1013,7 @@ class TwitchWindow:
         allowed, name = plugin.account.can_announce, plugin.account.name
         color = "FG"
         if not allowed:
-            text = "Twitch has to allow announcements: log in again, with the account that answers in chat. " \
-                   "Until then, they're sent as normal messages."
+            text = plugin.asking_text() or "Twitch has to allow announcements once. Until then, they're sent as normal messages."
         elif plugin.announce_problem and plugin.role != "":
             text = f"The last one was sent as a normal message. {plugin.announce_problem}"
         elif plugin.role:
@@ -1019,7 +1036,7 @@ class TwitchWindow:
             self.announce_button.pack(side="right")
 
     def _messages_login(self):
-        self.plugin.log_in(self.plugin.settings["client_id"])
+        self.plugin.allow(False)
 
     def _new_way(self):
         self._show_texts()
@@ -1252,7 +1269,7 @@ class TwitchWindow:
         need, text = points.status()
         self.points_label.configure(text=text, foreground=self.colors["ACCENT" if text.startswith("●") else "FG"])
         if need in ("own", "permission"):
-            self.points_button.configure(text="Log in again" if need == "permission" else
+            self.points_button.configure(text="Allow…" if need == "permission" else
                                          f"Log in as {self.plugin.settings['channel']}")
             self.points_button.pack(anchor="w", pady=(10, 0), before=self.rewards_heading)
             if self.plugin.login_error:
@@ -1276,7 +1293,10 @@ class TwitchWindow:
 
     def _points_login(self):
         second = self.plugin.own_account() is self.plugin.second
-        self.plugin.log_in(self.plugin.settings["client_id"], second)
+        if self.plugin.own_ready():
+            self.plugin.allow(second)
+        else:
+            self.plugin.log_in(self.plugin.settings["client_id"], second)
 
     def _edit_points_name(self):
         name = " ".join(self.points_name.get().split())[:LONGEST_NAME]
@@ -1320,6 +1340,91 @@ class TwitchWindow:
         if seconds != self.plugin.points.reward(key)["cooldown"]:
             self.plugin.points.change(key, cooldown=seconds)
 
+    # ------------------------------------------------------------ Power-ups (Bits)
+    def _build_bits(self, page):
+        self._heading(page, "STATUS", first=True)
+        self.bits_label = ttk.Label(page, wraplength=WIDTH, justify="left")
+        self.bits_label.pack(anchor="w")
+        self.bits_button = ttk.Button(page, takefocus=0, command=self.plugin.extras.powerups.log_in)
+        self.bits_heading = ttk.Label(page, text="REQUEST A SONG", style="Section.TLabel")
+        self.bits_heading.pack(anchor="w", pady=(18, 6))
+        row = ttk.Frame(page)
+        row.pack(fill="x")
+        self.bits_on = tk.BooleanVar(self.win)
+        ttk.Checkbutton(row, variable=self.bits_on, takefocus=0, command=self._on_bits).pack(side="left")
+        box, self.bits_name = self._entry(row, 34)
+        box.pack(side="left", padx=(4, 14))
+        box, self.bits_cost = self._entry(row, 9)
+        box.pack(side="left", padx=(0, 8))
+        ttk.Label(row, text="Bits").pack(side="left")
+        self.bits_wait = ttk.Combobox(row, state="readonly", width=19)
+        self.bits_wait.pack(side="right")
+        self.bits_wait.bind("<<ComboboxSelected>>", lambda e: self._bits_cooldown())
+        box, self.bits_prompt = self._entry(page, 20)
+        box.pack(fill="x", padx=(28, 0), pady=(6, 0))
+        for entry in (self.bits_name, self.bits_cost, self.bits_prompt):
+            for event in ("<Return>", "<FocusOut>"):
+                entry.bind(event, lambda e: self._edit_bits())
+        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH - 28, justify="left",
+                  text="The song goes to the front of Up next, after others that were paid for. The limit per viewer doesn't count, but "
+                       "the longest song does. The line is what viewers read when they click it.").pack(
+            anchor="w", padx=(28, 0), pady=(4, 12))
+        self._heading(page, "BITS ARE REAL MONEY")
+        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
+                  text=f"Twitch can't give Bits back. So if a song can't be found or isn't allowed, the viewer's next "
+                       f"{self.plugin.command('sr')[1]} goes to the front instead, also in a later stream.\n\n"
+                       "It's paused while requests are closed, and while the player is closed or not connected. It needs Twitch's Custom "
+                       "Power-ups, which not every channel has. Other plugins, such as Sound effects, have a page of their own for "
+                       "theirs.").pack(anchor="w")
+
+    def refresh_bits(self):
+        song, colors = self.plugin.bit_song, self.colors
+        need, text = song.status()
+        error = f"\n\n{self.plugin.login_error}" if need and self.plugin.login_error else ""
+        self.bits_label.configure(text=text + error, foreground=colors["ACCENT" if text.startswith("●") else "FG"])
+        if need:
+            self.bits_button.configure(text={"permission": "Allow…", "connect": "Connect to Twitch"}.get(
+                need, f"Log in as {self.plugin.settings['channel']}"))
+            self.bits_button.pack(anchor="w", pady=(10, 0), before=self.bits_heading)
+        else:
+            self.bits_button.pack_forget()
+        now, focus = song.now, self.win.focus_get()
+        self.bits_on.set(now["on"])
+        for entry, value in ((self.bits_name, now["title"]), (self.bits_cost, str(now["bits"])), (self.bits_prompt, now["prompt"])):
+            if entry is not focus:
+                self._put_in(entry, value)
+        self.bits_wait.seconds = sorted({*REWARD_WAITS, now["cooldown"]})
+        self.bits_wait.configure(values=[cooldown_text(s) for s in self.bits_wait.seconds])
+        self.bits_wait.current(self.bits_wait.seconds.index(now["cooldown"]))
+
+    @staticmethod
+    def _put_in(entry, value):
+        if entry.get() != value:
+            entry.delete(0, "end")
+            entry.insert(0, value)
+
+    def _on_bits(self):
+        on = self.bits_on.get()
+        self._edit_bits()
+        self.plugin.bit_song.change(on=on)
+        self.refresh_bits()
+
+    def _edit_bits(self):
+        now = self.plugin.bit_song.now
+        title = " ".join(self.bits_name.get().split())[:LONGEST_NAME] or now["title"]
+        digits = "".join(c for c in self.bits_cost.get() if c in "0123456789")
+        bits = max(LOWEST, min(int(digits[:9]), HIGHEST)) if digits.strip("0") else now["bits"]
+        prompt = " ".join(self.bits_prompt.get().split())[:LONGEST_PROMPT] or now["prompt"]
+        for entry, value in ((self.bits_name, title), (self.bits_cost, str(bits)), (self.bits_prompt, prompt)):
+            self._put_in(entry, value)
+        if (title, bits, prompt) != (now["title"], now["bits"], now["prompt"]):
+            self.plugin.bit_song.change(title=title, bits=bits, prompt=prompt)
+
+    def _bits_cooldown(self):
+        self._edit_bits()
+        self.bits_wait.selection_clear()
+        self.plugin.bit_song.change(cooldown=self.bits_wait.seconds[self.bits_wait.current()])
+
     # ------------------------------------------------------------ Settings is closed
     def closed(self):
         """(What's still being typed is kept.)"""
@@ -1328,5 +1433,6 @@ class TwitchWindow:
         for key in self.reward_rows:
             self._edit_reward(key)
         self._edit_points_name()
+        self._edit_bits()
         self._keep_text()
         self.plugin.window = None

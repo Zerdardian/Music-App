@@ -15,9 +15,10 @@ turned on again) and calls join(its id, guest). The guest has:
     commands()                  the words it listens to, such as "!coin"
     command_typed(word, rest, message)  message: {"user", "user_id", "roles", "mod", "blocked", "answer"}; answer(text) is
                                 optional
-    powerups()                  (optional) the same as rewards(), for Power-ups: with "bits" instead of "cost", without "prompt"
-    powerup_synced(key, values) and powerup_used(key, use)     use: {"user", "user_id", "bits", "title", "answer"}; answer(text)
-                                says something in chat. Twitch can't give Bits back: always do something with it
+    powerups()                  (optional) the same as rewards(), for Power-ups: with "bits" instead of "cost", and "asks" instead
+                                of "prompt": what viewers have to type with it, "" for nothing
+    powerup_synced(key, values) and powerup_used(key, use)     use: {"user", "user_id", "bits", "title", "typed", "answer"};
+                                answer(text) says something in chat. Twitch can't give Bits back: always do something with it
     powerups_linked()           (optional) the ids of Power-ups that the streamer made on Twitch (see others_bits()) that it
                                 wants to hear about, with linked_used(id, use)
     status_changed()            the status, or whether the channel is live, can be different now
@@ -28,6 +29,7 @@ powerups() and powerups_linked().
 import time
 import traceback
 
+from .bitsong import OWNER
 from .powerups import PowerUps
 from .texts import Said
 
@@ -39,7 +41,7 @@ JUST_LIVE = 300                         # seconds after the start that Twitch ca
 class Extras:
     def __init__(self, plugin):
         self.plugin, self.api = plugin, plugin.api
-        self.guests = {}               # plugin id -> guest
+        self.guests = {OWNER: plugin.bit_song}      # plugin id -> guest
         self.problems = {}              # "plugin:key" -> why that reward isn't on Twitch
         self.live = None                # is the channel live? None: not known
         self._went_live = -1e9
@@ -82,8 +84,12 @@ class Extras:
         return self.powerups.others
 
     def log_in_bits(self):
-        """Open the Connection page, and ask Twitch for the permission for Power-ups."""
+        """Ask Twitch for the permission for Power-ups, in the browser."""
         self.powerups.log_in()
+
+    def allow(self):
+        """The same for channel points."""
+        self.plugin.allow(self.plugin.own_account() is self.plugin.second)
 
     def say(self, text, user):
         """Returns what was said."""
@@ -243,6 +249,6 @@ class Extras:
         self.api.run_in_background(chat.is_live, done)
 
     def _look(self):
-        if self.guests:
+        if len(self.guests) > 1:                # (our own doesn't need it)
             self.ask_live()
         self.api.after(CHECK_LIVE * 1000 if self.live is not None else 20000, self._look)

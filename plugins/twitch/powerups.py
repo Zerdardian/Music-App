@@ -12,9 +12,10 @@ import threading
 from collections import deque
 
 from .account import LoginNeeded, Offline, TwitchError
-from .points import at_most, cooldown_of, cooling, most_of
+from .points import at_most, cooldown_of, cooling, most_of, refused_words
 
 PATH = "bits/custom_power_ups"
+TOLD = ("title", "bits", "cooldown", "most", "asks")
 KEPT = ("on", "title", "bits")          # what we keep of one, for while its plugin isn't there
 NOT_HERE = "Twitch doesn't let the player make Power-ups on your channel (yet). You can make one on Twitch yourself, and choose its sound here."
 
@@ -50,7 +51,8 @@ class PowerUps:
     def all(self):
         """{"plugin:key": one}. "gone": it has to be taken off the channel."""
         found, kept = {}, self._kept()
-        base = {"cooldown": 0, "most": 0, "color": "", "closed": False, "changed": False, "on": False, "title": "", "bits": 10}
+        base = {"cooldown": 0, "most": 0, "color": "", "closed": False, "changed": False, "on": False, "title": "", "bits": 10,
+                "asks": ""}
         for owner, theirs in self._asked_of("powerups").items():
             if theirs is None:                  # (it went wrong: leave them as they are)
                 continue
@@ -83,7 +85,7 @@ class PowerUps:
             return "own", f"You're logged in as {plugin.account.name}. For Power-ups, Twitch also needs the permission of " \
                           f"{plugin.settings['channel']} itself."
         if not account.can_bits:
-            return "permission", "Twitch needs one more permission for Power-ups. Log in once more to give it."
+            return "permission", plugin.asking_text() or "Twitch has to allow Power-ups once. You don't need your keys for it."
         if not self.wanted:
             return "", "Off. Tick a Power-up to put it on your channel."
         if self.problem:
@@ -95,6 +97,9 @@ class PowerUps:
         """Ask for the permission."""
         self.asked = True
         plugin = self.plugin
+        if plugin.own_ready():
+            plugin.allow(plugin.own_account() is plugin.second)
+            return
         plugin.open_connection()
         if plugin.account.ready:
             plugin.log_in(plugin.settings["client_id"], plugin.own_account() is plugin.second)
@@ -153,7 +158,8 @@ class PowerUps:
                     # (A new one can't be paused right away, so it's hidden until it is.)
                     found = account.api("POST", PATH, channel, {
                         "title": one["title"], "bits": one["bits"], "is_enabled": not one["closed"], **cooling(one["cooldown"]),
-                        **at_most(one["most"]), **({"background_color": one["color"].upper()} if one["color"] else {})})["data"][0]
+                        **at_most(one["most"]), **({"background_color": one["color"].upper()} if one["color"] else {}),
+                        **({"prompt": one["asks"], "is_user_input_required": True} if one["asks"] else {})})["data"][0]
                     taken.add(found["id"])
                     if one["closed"]:
                         found = account.api("PATCH", PATH, {**channel, "id": found["id"]},
@@ -166,6 +172,8 @@ class PowerUps:
                         change.update(cooling(one["cooldown"]))
                     if most_of(found) != one["most"]:
                         change.update(at_most(one["most"]))
+                    if one["asks"] and (found.get("prompt") or "") != one["asks"]:
+                        change.update(prompt=one["asks"], is_user_input_required=True)
                     if one["color"] and (found.get("background_color") or "").upper() != one["color"].upper():
                         change["background_color"] = one["color"].upper()
                 if found["is_enabled"] != one["on"]:
@@ -189,7 +197,7 @@ class PowerUps:
                     continue
                 result[key] = found and {
                     "id": found["id"], "title": found["title"], "bits": found["bits"], "cooldown": cooldown_of(found),
-                    "most": most_of(found), "paused": one["closed"], "theirs": found.get("is_paused", False) and not one["closed"]}
+                    "most": most_of(found), "asks": one["asks"] and (found.get("prompt") or one["asks"]), "paused": one["closed"], "theirs": found.get("is_paused", False) and not one["closed"]}
             mine = {t["id"] for t in ours}
             return result, wrong, [{"id": t["id"], "title": t["title"], "bits": t["bits"], "on": t.get("is_enabled", True)}
                                    for t in there if t["id"] not in mine]
@@ -222,7 +230,7 @@ class PowerUps:
         self._keep({**self._kept(), full: {"id": there["id"], "paused": there["paused"] or self._stopped,
                                            **{k: one[k] if k == "on" or again else there[k] for k in KEPT}}})
         if not one.get("away") and not again:
-            self.extras.call(owner, "powerup_synced", key, {k: there[k] for k in ("title", "bits", "cooldown", "most")
+            self.extras.call(owner, "powerup_synced", key, {k: there[k] for k in TOLD
                                                             if there[k] != one[k]})
 
     @staticmethod
@@ -232,6 +240,8 @@ class PowerUps:
             return NOT_HERE
         if "DUPLICATE" in text.upper() or "UNIQUE" in text.upper():
             return "Your channel already has another Power-up with that name. Choose a different one."
+        if "AUTOMOD" in text.upper():
+            return refused_words(text)
         if "TOO_MANY" in text.upper() or "EXCEEDS" in text.upper():
             return "Your channel has 50 Power-ups: that's the most Twitch allows."
         return f"Twitch says: {text}"
@@ -279,6 +289,7 @@ class PowerUps:
         self._seen.append(use["id"])
         user = use.get("user_name") or use.get("user_login") or ""
         told = {"user": user, "user_id": use["user_id"], "bits": int(about.get("bits") or 0), "title": about.get("title") or "",
+                "typed": (use.get("user_input") or "").replace("\U000e0000", "").strip(),
                 "answer": lambda text: self._say(text, user, told)}
         full = next((key for key, one in self.all().items() if one["id"] == about["id"]), None)
         if full is not None:

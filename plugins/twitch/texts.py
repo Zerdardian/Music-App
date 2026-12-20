@@ -120,6 +120,7 @@ GROUPS = (
         ("points_back", "Points given back (added)", "You got your {points} back.", (), PART),
         ("points_stuck", "Giving back didn't work (added)",
          "Giving your {points} back didn't work, please ask the streamer.", (), PART),
+        ("bits_kept", "Paid with Bits, but it didn't work (added)", "Your Bits still count: your next {command} goes to the front.", ("command",), PART),
         ("reward_off", "The reward is off", "That reward is turned off.", ()),
         ("reward_late", "The player was closed", "The music player wasn't running when you used that.", ()))),
 )

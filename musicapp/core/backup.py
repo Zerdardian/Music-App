@@ -46,6 +46,8 @@ def covered(name):
             or name in ("settings/settings.json", "session/session.json")
     if len(parts) == 3 and parts[:2] == ["library", "artist_pictures"]:
         return parts[2].endswith(".jpg")          # pictures given to artists (core/artistinfo.py)
+    if len(parts) == 4 and parts[:3] == ["plugins", "obs", "styles"]:
+        return parts[3].endswith(".json")         # the user's own styles for OBS (plugins/obs/styles.py)
     return len(parts) == 3 and parts[0] == "plugins" and not parts[2].endswith((".dat", ".tmp", ".damaged"))
 
 
