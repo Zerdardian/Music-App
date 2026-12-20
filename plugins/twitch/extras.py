@@ -39,6 +39,7 @@ turned on again) and calls join(its id, guest). The guest has:
                                 All rewards are in its list too, so our pages about those are hidden as well:
         reward_worked(owner, key, use, values)  a reward of ours, or of another guest, did what it does. key is the one of
                                 standard_rewards(). Other guests call reward_worked() of this object for this
+    needs()                     (optional) which permissions it needs: some of NEEDS in account.py, for `channel` (see channel.py)
     status_changed()            the status, or whether the channel is live, can be different now
 Everything happens on the app's thread. Call sync(id, changed) when rewards() gives something else, and sync_bits(id, changed) for
 powerups() and powerups_linked(). stream is what's known about the stream, and about(name, done) tells about another channel.
@@ -50,7 +51,9 @@ import re
 import time
 import traceback
 
+from .account import NEEDS
 from .bitsong import OWNER, STANDARD
+from .channel import Channel
 from .points import REWARDS as OURS
 from .powerups import PowerUps
 from .standard import DOES, REWARDS, RULES, SAME_AS, TEXTS_OF, WORKED
@@ -72,6 +75,7 @@ class Extras:
         self.stream = {"game": "", "began": 0.0}        # what it's about, and since when it's live (time.time(), 0: it isn't)
         self._went_live = -1e9
         self.powerups = PowerUps(plugin, self)
+        self.channel = Channel(plugin)  # clips, the title, the game and about viewers
         self._look()
 
     # ------------------------------------------------------------ for the other plugins
@@ -82,6 +86,8 @@ class Extras:
         self.powerups.sync()
         self._tell(owner)
         self.plugin.managed_changed()
+        if hasattr(guest, "needs"):
+            self.plugin.needs_changed()
 
     def leave(self, owner):
         """It's turned off: its rewards are paused, until it's back."""
@@ -119,6 +125,35 @@ class Extras:
     def allow(self):
         """The same for channel points."""
         self.plugin.allow(self.plugin.own_account() is self.plugin.second)
+
+    def needs(self):
+        """The permissions that the guests need."""
+        wanted = {scope for owner in list(self.guests) if hasattr(self.guests[owner], "needs") for scope in self.call(owner, "needs", default=())}
+        return [scope for scope in NEEDS if scope in wanted]
+
+    def needs_changed(self):
+        self.plugin.needs_changed()
+
+    def can(self, scope):
+        return self.plugin.own_ready() and self.plugin.own_account().can(scope)
+
+    def missing(self):
+        """What Twitch still has to allow for needs(): [text]. allowing: the text while it waits for that, or ""."""
+        return [NEEDS[scope] for scope in self.needs() if not self.can(scope)] if self.plugin.account.ready else []
+
+    @property
+    def allowing(self):
+        return self.plugin.asking_text()
+
+    def ask_permission(self):
+        """Ask for what's missing, in the browser."""
+        plugin = self.plugin
+        if plugin.allowing:
+            plugin.open_code()
+        elif plugin.own_ready():
+            plugin.allow(plugin.own_account() is plugin.second)
+        else:
+            plugin.open_connection()
 
     def say(self, text, user, way="message"):
         """way: "message", or "announce" (an ordinary message if that isn't allowed). Returns what was said."""

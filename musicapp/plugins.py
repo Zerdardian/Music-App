@@ -333,6 +333,14 @@ class PluginAPI:
         breaks = self._app.breaks
         return breaks.on and {**breaks.on, "left": breaks.left, "music": breaks.view is not None}
 
+    def start_break(self, minutes=None):
+        """Start a break, as the user does with "Break…", with the text and music chosen there. minutes: up to 180, or None for what was
+        chosen there. Returns False if it can't now: one is on already, or "Starting soon…" is."""
+        return bool(self._app.breaks.start(minutes and min(minutes, 180)))
+
+    def end_break(self):
+        self._app.breaks.stop()
+
     def song_note(self, path, text="", short=""):
         """A few words about a song, shown in the player while it plays, such as "♥ 3 likes from chat". short: for a
         small player. One for each plugin; "" takes it away."""

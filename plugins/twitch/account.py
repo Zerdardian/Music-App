@@ -24,6 +24,9 @@ ANNOUNCE = ("moderator:manage:announcements", "user:read:moderated_channels")
 SCOPES = f"user:read:chat user:write:chat {POINTS}"      # read chat, and send messages
 # Only asked for if the user wants Power-ups, for Bits.
 BITS = "channel:manage:power_ups"
+# Only asked for if another plugin needs them (see needs() in extras.py), and what the user reads about them.
+CLIPS, FOLLOWERS, TITLE = "clips:edit", "moderator:read:followers", "channel:manage:broadcast"
+NEEDS = {CLIPS: "clips", FOLLOWERS: "seeing since when somebody follows you", TITLE: "changing your title and game"}
 # Only asked for with a Client secret: answering in the own chat only, during a shared chat (with the app's own login).
 BOT = ("user:bot", "channel:bot")
 
@@ -151,6 +154,9 @@ class Account:
     def can_bits(self):
         return BITS in self._login.get("scopes", ())
 
+    def can(self, scope):
+        return scope in self._login.get("scopes", ())
+
     @property
     def can_announce(self):
         return set(ANNOUNCE) <= set(self._login.get("scopes", ()))
@@ -223,11 +229,11 @@ class Account:
         except OSError:
             pass
 
-    def log_in(self, client_id, show_code, cancelled, must_be="", announce=False, bits=False):
+    def log_in(self, client_id, show_code, cancelled, must_be="", announce=False, bits=False, more=()):
         """Ask for a code, show_code(code, link), and wait until it's approved. True if it
         was; False when cancelled() or when the code ran out. must_be: the only account that's fine.
-        announce: also ask if it may send announcements; bits: and if it may make Power-ups."""
-        scopes = " ".join((SCOPES, *(ANNOUNCE if announce else ()), *((BITS,) if bits else ()), *(BOT if self.secret else ())))
+        announce: also ask if it may send announcements; bits: and if it may make Power-ups; more: of NEEDS."""
+        scopes = " ".join((SCOPES, *(ANNOUNCE if announce else ()), *((BITS,) if bits else ()), *more, *(BOT if self.secret else ())))
         secret = {"client_secret": self.secret} if self.secret else {}
         code = request("POST", LOGIN_URL + "/device", {"client_id": client_id, "scopes": scopes})
         show_code(code["user_code"], code["verification_uri"])

@@ -1,0 +1,132 @@
+"""Things to do with the channel itself, for other plugins such as Stream helper: make a clip, change the title and the game, and
+look up how old an account is and since when somebody follows. extras.py shares this as `channel`.
+
+Every function asks Twitch in the background and calls done(answer, problem) on the app's thread. problem: "" (it worked), "permission"
+(Twitch has to allow it first, see needs() of a guest), "offline" (the stream isn't live), "refused" or "failed".
+"""
+
+import time
+from datetime import datetime
+
+from .account import CLIPS, FOLLOWERS, TITLE, LoginNeeded, TwitchError
+
+LONGEST_TITLE = 140
+CLIP_WAIT, CLIP_STEP = 45, 3            # seconds: how long Twitch can take to make one, and between looking if it's there
+
+
+class Problem(Exception):
+    """One of the problems above."""
+
+
+def moment(text):
+    return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+
+
+class Channel:
+    def __init__(self, plugin):
+        self.plugin, self.api = plugin, plugin.api
+
+    def _ask(self, work, done, need=""):
+        """work(account, id of the channel), in the background. need: a permission, so it has to be the login of the channel itself."""
+        plugin, own = self.plugin, self.plugin.own_account()
+        mine = plugin.own_ready()
+        if need and not (mine and own.can(need)):
+            self.api.after(0, lambda: done(None, "permission"))
+            return
+        account = own if mine else plugin.account
+        channel = own.user_id if mine else getattr(plugin.chat, "_channel_id", None)
+        if not account.ready or not channel:
+            self.api.after(0, lambda: done(None, "failed"))
+            return
+
+        def over(answer, error):
+            if error is None:
+                done(answer, "")
+                return
+            if isinstance(error, Problem):
+                problem = str(error)
+            elif isinstance(error, LoginNeeded) or isinstance(error, TwitchError) and error.status == 401:
+                problem = "permission"
+            else:
+                problem = "refused" if isinstance(error, TwitchError) and error.status in (400, 403) else "failed"
+            self.api.log(f"asking Twitch didn't work: {error or type(error).__name__}")
+            done(None, problem)
+        self.api.run_in_background(lambda: work(account, channel), over)
+
+    def clip(self, title, done):
+        """A clip of the last 30 seconds. The answer, once Twitch has made it: {"link", "title"}. title: "" for that of the stream."""
+        def work(account, channel):
+            asked = {"broadcaster_id": channel}
+            try:
+                try:
+                    made = account.api("POST", "clips", {**asked, **({"title": title[:LONGEST_TITLE]} if title else {})})
+                except TwitchError as exc:
+                    if exc.status != 400 or not title:
+                        raise
+                    made = account.api("POST", "clips", asked)      # (AutoMod can refuse a title)
+            except TwitchError as exc:
+                if exc.status == 404:
+                    raise Problem("offline") from None
+                raise
+            clip, end = made["data"][0]["id"], time.monotonic() + CLIP_WAIT
+            while time.monotonic() < end:
+                time.sleep(CLIP_STEP)
+                found = account.api("GET", "clips", {"id": clip})["data"]
+                if found:
+                    return {"link": found[0]["url"], "title": found[0].get("title") or ""}
+            raise Problem("failed")
+        self._ask(work, done, CLIPS)
+
+    def about(self, done):
+        """{"title", "game"} as they are now."""
+        def work(account, channel):
+            found = account.api("GET", "channels", {"broadcaster_id": channel})["data"][0]
+            return {"title": found.get("title") or "", "game": found.get("game_name") or ""}
+        self._ask(work, done)
+
+    def change_title(self, title, done):
+        """The answer: the new title."""
+        title = title[:LONGEST_TITLE]
+
+        def work(account, channel):
+            account.api("PATCH", "channels", {"broadcaster_id": channel}, {"title": title})
+            return title
+        self._ask(work, done, TITLE)
+
+    def change_game(self, name, done):
+        """The answer: the name of the game (or category) that it's now, or "" if there's none like it."""
+        def work(account, channel):
+            found = account.api("GET", "games", {"name": name})["data"]
+            if not found:
+                found = account.api("GET", "search/categories", {"query": name, "first": 20})["data"]
+                typed = name.casefold()
+                found.sort(key=lambda g: (g["name"].casefold() != typed, not g["name"].casefold().startswith(typed)))
+            if not found:
+                return ""
+            account.api("PATCH", "channels", {"broadcaster_id": channel}, {"game_id": found[0]["id"]})
+            return found[0]["name"]
+
+        def changed(game, problem):
+            if game:
+                self.plugin.extras.stream["game"] = game
+            done(game, problem)
+        self._ask(work, changed, TITLE)
+
+    def viewer(self, name, done, follows=False, user_id=""):
+        """About an account: {"name", "made", "followed" (time.time(), or None)}, or None if there's no such one. follows: is followed
+        needed? Twitch has to allow that. user_id: instead of the name, if that's known."""
+        login = name.strip().lstrip("@").lower()
+
+        def work(account, channel):
+            try:
+                found = account.api("GET", "users", {"id": user_id} if user_id else {"login": login})["data"]
+            except TwitchError as exc:
+                if exc.status == 400:               # (it can't be a name)
+                    return None
+                raise
+            if not found:
+                return None
+            followed = account.api("GET", "channels/followers", {"broadcaster_id": channel, "user_id": found[0]["id"]})["data"] if follows else ()
+            return {"name": found[0].get("display_name") or found[0]["login"], "made": moment(found[0]["created_at"]),
+                    "followed": moment(followed[0]["followed_at"]) if followed else None, "own": found[0]["id"] == channel}
+        self._ask(work, done, FOLLOWERS if follows else "")

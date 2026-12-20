@@ -21,7 +21,7 @@ import time
 import webbrowser
 from collections import deque
 
-from .account import Account, LoginNeeded, Offline, TwitchError, WrongAccount
+from .account import NEEDS, Account, LoginNeeded, Offline, TwitchError, WrongAccount
 from .bitsong import BitSong
 from .block import RequestsBlock
 from .blocked import Blocked, about_song
@@ -253,6 +253,7 @@ class Twitch:
                 found.append(("channel points", second))
             if self.extras.powerups.wanted and not own.can_bits:
                 found.append(("Power-ups with Bits", second))
+            found += [(NEEDS[scope], second) for scope in self.extras.needs() if not own.can(scope)]
         if self.account.ready and self.announces and not self.account.can_announce:
             found.append(("announcements", False))
         if self.account.ready and self.account.secret and not self.account.can_bot:
@@ -264,6 +265,12 @@ class Twitch:
         if second is None:
             second = any(is_second for _what, is_second in self.missing())
         self.log_in(self.settings["client_id"], second, more=(self.second if second else self.account).ready)
+
+    def needs_changed(self):
+        """Another plugin needs more permissions, or fewer."""
+        if self.state == "connected":
+            self._tell_missing()
+        self._show()
 
     def asking_text(self):
         if not self.allowing:
@@ -297,7 +304,8 @@ class Twitch:
                 client_id, lambda code, link: self._events.put((attempt, "code", code, link)),
                 lambda: attempt != self._login, self.settings["channel"] if second else account.name if more else "",
                 announce=not second and (self.announces or more and account.can_announce),
-                bits=account is self.own_account() and (account.can_bits or self.extras.powerups.wanted))
+                bits=account is self.own_account() and (account.can_bits or self.extras.powerups.wanted),
+                more=[scope for scope in NEEDS if account is self.own_account() and (account.can(scope) or scope in self.extras.needs())])
 
         def done(approved, error):
             if attempt != self._login:

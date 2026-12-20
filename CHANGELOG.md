@@ -443,6 +443,8 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
   says when it was the name.
 - Other plugins can hear what's said in chat, know which game you stream and since when, and look up another channel. The new
   plugin Stream helper uses this for its commands and timers.
+- Other plugins can make clips, change the title and game, and see since when somebody follows. Twitch asks you to allow this once, only
+  if a plugin needs it.
 - With Stream helper, all commands and rewards, and their texts, are in its lists, so the pages Commands, Channel points and
   Power-ups (Bits) are hidden here. Messages then only has the texts for “Tell chat when a new song starts”. Turn Stream helper off,
   and everything is back here.
