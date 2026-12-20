@@ -363,6 +363,7 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - A second source just for alerts of your stream, such as follows, subs and raids: http://127.0.0.1:8767/events. It has its own
   place, size, side and CSS (Styling › Events, with body.follow, body.sub, body.raid …), apart from the alerts of Sound effects.
   Stream helper uses it.
+- Another plugin can toggle a source in OBS: shown becomes hidden, and hidden becomes shown.
 - And a list of what happened on stream, at http://127.0.0.1:8767/events/list: the last 3, 5 or 10 follows, subs, raids and
   so on. It looks like the queue, so every style fits it, and it has its own CSS too (Styling › Events list).
 - Alerts have six variations, each with its own way to come in: Card (the one from before), Unlocked, Speech bubble,

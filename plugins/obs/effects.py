@@ -112,7 +112,7 @@ class Effects:
         """action: {"do": one of KINDS, and what that needs (see below)}, with the {words} filled in already. done(problem) once it
         started, "" if it did.
             effect  look (of READY), scene, source, seconds
-            source  scene, source, show (True: show it, False: hide it), seconds (0: it stays like that)
+            source  scene, source, show (True: show it, False: hide it, "toggle": the other way round), seconds (0: it stays like that)
             filter  source, filter, on, seconds
             scene   scene, seconds (0: it stays)
             media   scene, source: play the video from the start, and hide it once it's over
@@ -255,7 +255,7 @@ class Effects:
                         done(str(answer))
                         return
                     data = {"sceneName": scene, "sceneItemId": item}
-                    self._ask("SetSceneItemEnabled", self._told(done), **data, sceneItemEnabled=bool(action["show"]))
+                    self._ask("SetSceneItemEnabled", self._told(done), **data, sceneItemEnabled=not answer["sceneItemEnabled"] if action["show"] == "toggle" else bool(action["show"]))
                     if action["seconds"]:
                         self._back_later(action["seconds"], "SetSceneItemEnabled", {**data, "sceneItemEnabled": answer["sceneItemEnabled"]}, over)
                     else:
