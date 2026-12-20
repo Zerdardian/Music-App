@@ -363,6 +363,7 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - A second source just for alerts of your stream, such as follows, subs and raids: http://127.0.0.1:8767/events. It has its own
   place, size, side and CSS (Styling › Events, with body.follow, body.sub, body.raid …), apart from the alerts of Sound effects.
   Stream helper uses it.
+- Alerts are always in the middle of their source; the side you choose is where they come in from.
 - Five more variations for alerts: Neon (glowing letters that flicker on), Pop-up window (an old computer window with OK), Stamp
   (slams down like a rubber stamp), Trading card (turns around, with the picture big) and Spire card (a card in the spirit of a
   deck-building game: drawn from a deck, it turns over and lands with a glow, with the viewer's picture, a number in its orb and its

@@ -49,10 +49,12 @@ body.rare { --own: #e0b040; --shine: 0 0 2rem #e0b040b0; --title: color-mix(in s
 @keyframes spark { 0% { opacity: 0; transform: scale(.4); } 20% { opacity: 1; }
                    100% { opacity: 0; transform: translate(var(--x), var(--y)) scale(.2); } }
 /* where it comes from */
+/* (always in the middle of the source; the side is only where it comes in from) */
+body { justify-content: center; }
 body.left { --away: translateX(-6rem); }
-body.right { --away: translateX(6rem); justify-content: flex-end; }
-body.top { --away: translateY(-4rem); justify-content: center; }
-body.bottom { --away: translateY(4rem); justify-content: center; }
+body.right { --away: translateX(6rem); }
+body.top { --away: translateY(-4rem); }
+body.bottom { --away: translateY(4rem); }
 
 /* variation: unlocked. The circle drops in, then it opens to the side. */
 body.unlocked #panel { gap: 0; padding: 0; border-radius: 6rem; transform: translateY(-9rem); }
