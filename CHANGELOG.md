@@ -9,18 +9,18 @@ wasn't kept.
 
 ## Music Player
 
-### 1.21.0 (2026-12-20)
+### 1.21.1 (2026-12-20)
 - Texts with words in {braces}: type { and a list opens with everything you can use there, and what it is. Keep typing to make
   it shorter, choose with ↑ and ↓, and press Enter. Works for Twitch messages, the texts of Sound effects 1.1.0 and the new
-  names when you rename files. - 1.21.0
+  names when you rename files. - 1.21.1
 - Alerts on your stream come in six variations: a card, an unlocked achievement, a speech bubble, a banner, big letters
-  or a news line. You can make your own with CSS too. See OBS overlay 1.6.0; Sound effects 1.1.0 lets you choose one. - 1.21.0
-- Four more styles for everything in OBS: Comic, Handheld, Sunset and Cozy. - 1.21.0
+  or a news line. You can make your own with CSS too. See OBS overlay 1.6.0; Sound effects 1.1.0 lets you choose one. - 1.21.1
+- Four more styles for everything in OBS: Comic, Handheld, Sunset and Cozy. - 1.21.1
 - Viewers can play a sound with Bits too, next to channel points: Twitch calls these Custom Power-ups. Needs Twitch 1.8.0 (it
-  comes with the player) and Sound effects 1.1.0. - 1.21.0
-- Backups have the styles for OBS that you saved yourself. - 1.21.0
+  comes with the player) and Sound effects 1.1.0. - 1.21.1
+- Backups have the styles for OBS that you saved yourself. - 1.21.1
 - A new plugin to download: Stream helper. Your own commands in chat, timers and rewards for channel points or Bits, in the same
-  lists as every command and reward of Twitch and Sound effects. They can do things in OBS too, such as shaking your camera. https://github.com/Zerdardian/Music-App-StreamHelper - 1.21.0
+  lists as every command and reward of Twitch and Sound effects. They can do things in OBS too, such as shaking your camera. https://github.com/Zerdardian/Music-App-StreamHelper - 1.21.1
 - A new plugin to download: Sound effects. Your own short sounds on tiles in the Tools panel, next to the music. Viewers can
   play them too, with channel points or a command in chat, and your stream shows an alert with who it was.
   https://github.com/Zerdardian/Music-App-SoundEffects - 1.20.0
