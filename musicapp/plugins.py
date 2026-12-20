@@ -123,6 +123,7 @@ class PluginAPI:
         self._song_items = []     # song menu items: (label, callback, when, for albums: False, True or "only")
         self._listening = False   # a preview of this plugin plays (see listen)
         self._song_menus = []     # the same with a menu of their own: (label, build)
+        self._hidden = set()      # the numbers of those that aren't shown now, see hide_pages()
         self._settings = None     # its pages in Settings: {"pages", "build", "sidebar"}, see add_settings()
         self._tool = None         # its tab in the Tools panel: (name, build), see add_tool()
         self._soon_choice = None  # see add_soon_choice()
@@ -161,6 +162,14 @@ class PluginAPI:
         self._settings = {"pages": [" ".join(str(p).split()) for p in pages] or [self.name], "build": build,
                           "sidebar": bool(sidebar)}
         self._manager.changed()
+
+    def hide_pages(self, pages=()):
+        """Don't show these pages in Settings (their numbers, from 0), as another plugin has what's on them. (): show them
+        all again. At least one stays."""
+        pages = set(pages)
+        if pages != self._hidden:
+            self._hidden = pages
+            self._manager.changed()
 
     def open_settings(self, index=0):
         """Open Settings on one of this plugin's pages (see add_settings)."""
@@ -1127,6 +1136,11 @@ class PluginManager:
         """[(plugin info, the titles of its pages)] of the running plugins that have pages in Settings."""
         return [(info, list(info.api._settings["pages"])) for info in self.plugins.values()
                 if info.running and info.api._settings is not None]
+
+    def page_hidden(self, pid, index):
+        """Is this page of a plugin hidden now? (see hide_pages)"""
+        info = self.plugins.get(pid)
+        return info is not None and info.api is not None and index in info.api._hidden
 
     def rule_fields(self):
         """{label: test(path)} of the running plugins (see add_rule_field)."""

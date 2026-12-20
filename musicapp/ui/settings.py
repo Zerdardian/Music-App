@@ -184,7 +184,10 @@ class SettingsWindow:
     # ------------------------------------------------------------ pages
     def show_page(self, page_id):
         if isinstance(page_id, str) and page_id.startswith(PLUGIN):
-            page_id = "{}{}/{}".format(PLUGIN, *self._plugin_page(page_id))
+            pid, index = self._plugin_page(page_id)
+            if self.app.plugins.page_hidden(pid, index) and pid in self._plugin_titles:
+                index = next((n for n in range(len(self._plugin_titles[pid][1])) if not self.app.plugins.page_hidden(pid, n)), index)
+            page_id = f"{PLUGIN}{pid}/{index}"
         frame = self._page_frame(page_id)
         if frame is None:
             page_id = "plugins" if isinstance(page_id, str) and page_id.startswith(PLUGIN) else PAGES[0][0]
@@ -307,8 +310,11 @@ class SettingsWindow:
                        open=bool(self.page and self.page.startswith(f"{PLUGIN}{pid}/")))
             if len(titles) > 1:
                 for index, title in enumerate(titles):
-                    nav.insert(f"{PLUGIN}{pid}", "end", iid=f"{PLUGIN}{pid}/{index}", text=title)
+                    if not self.app.plugins.page_hidden(pid, index):
+                        nav.insert(f"{PLUGIN}{pid}", "end", iid=f"{PLUGIN}{pid}/{index}", text=title)
         self._nav_arrows()
+        if self.page and self.page.startswith(PLUGIN) and not nav.exists(self.page) and self._plugin_page(self.page)[0] in wanted:
+            self.show_page(self.page)           # (it was hidden: the first one)
         if self.page and nav.exists(self.page) and selected != (self.page,):
             nav.selection_set(self.page)
 

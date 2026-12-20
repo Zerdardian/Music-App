@@ -141,6 +141,7 @@ class Said(str):
     """A text for in chat that remembers which one it is. With more lines, each one is a message."""
     key = ""
     way = ""            # one of WAYS, if it isn't sent as the user chose for its key
+    values = {}         # what was filled in
 
     @classmethod
     def made(cls, text, key):
@@ -150,7 +151,9 @@ class Said(str):
 
     def then(self, text):
         """With another text after it."""
-        return Said.made(f"{self} {text}", self.key)
+        said = Said.made(f"{self} {text}", self.key)
+        said.values = self.values
+        return said
 
 
 def unknown(key, text):
@@ -248,7 +251,9 @@ class Texts:
             values = {**song_values(song), **values}
         values = {**self._names(key), **values}
         lines = self.lines(key)[:MOST_AT_ONCE] if self.sends_all(key) else [self._pick(key)]
-        return Said.made("\n".join(fill(line, values) for line in lines), key)
+        said = Said.made("\n".join(fill(line, values) for line in lines), key)
+        said.values = values
+        return said
 
     def example(self, key, text, user="Ann"):
         """What one text looks like in chat. (With the first text of the parts in it, so it doesn't keep changing.)"""

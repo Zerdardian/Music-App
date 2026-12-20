@@ -6,6 +6,7 @@
     points.py   channel points: the rewards, and giving points back
     powerups.py Power-ups for Bits, for other plugins
     bitsong.py  a song request with Bits
+    standard.py our own commands, for a plugin that has all commands in one list
     extras.py   rewards and commands of other plugins, such as Sound effects
     pictures.py the profile pictures of viewers who request songs
     logo.py     the Twitch logo, for requested songs in Up next
@@ -142,6 +143,7 @@ class Twitch:
         self.points = Points(self)
         self._points_on = self._bits_on = False # does the connection we have tell about channel points, and Bits?
         self.bit_song = BitSong(self)
+        self._managed = False
         self.extras = Extras(self)
         api.share("extras", self.extras)
         self._poll()
@@ -404,6 +406,32 @@ class Twitch:
                 not self._bits_on and self.extras.powerups.wanted and own.can_bits:
             self.connect()
 
+    @staticmethod
+    def first_name(key):
+        return COMMANDS[key][0]
+
+    @staticmethod
+    def per_viewer(key):
+        """Is the wait of this command for each viewer separately?"""
+        return key in PER_VIEWER
+
+    def managed_changed(self):
+        """Another plugin has all commands in its own list now, or not any more."""
+        if self.extras.managed == self._managed:
+            return
+        self._managed = self.extras.managed
+        self.api.hide_pages([PAGES.index("Commands")] if self._managed else [])
+        self.extras.changed()
+        if self.window is not None:
+            self.window.refresh_managed()
+
+    def texts_changed(self):
+        if self.window is not None:
+            self.window.refresh_texts()
+
+    def open_rules(self):
+        self.api.open_settings(PAGES.index("Request rules"))
+
     def own_commands(self):
         return [self.command(key) for key in COMMANDS]
 
@@ -653,6 +681,9 @@ class Twitch:
         if message["user_id"] == self.account.user_id and any(message["text"].endswith(said) for said in self._said):
             return                              # (a text can start with a command, or look like a question)
         self.extras.heard(message, bool(message["roles"] & MODS))
+        if self.extras.silent:
+            return
+        typed[0] = self.extras.manage("main_word", typed[0].casefold(), default=typed[0])
         for key in COMMANDS:
             on, name = self.command(key)
             if on and typed[0].casefold() == name.casefold():
@@ -665,14 +696,24 @@ class Twitch:
             if song is None or not song["playing"] or not self.questions()[0] or not self.is_question(message["text"]):
                 return
             key = "song"
-        mod = bool(message["roles"] & MODS)
-        if not mod and (key == "requests" or key == "skip" and not self.settings["skip_viewers"]):
+        mod, rest = bool(message["roles"] & MODS), typed[1] if len(typed) > 1 else ""
+
+        def say(text, way=""):
+            said = Said.made(text, "")
+            said.way = way
+            self.send(said, message["user"], message["id"])
+        about, name = self.extras.about_message(message, mod, say), self.command(key)[1]
+        rule = self.extras.manage("rule", name.casefold(), about)
+        if not mod and (key == "requests" and rule is None or key == "skip" and not self.settings["skip_viewers"]):
+            return
+        if rule is not None and not rule["may"]:
             return
         # Mods and the streamer always get an answer; others not too soon after the last one.
         now = time.monotonic()
-        counts_for = (key, message["user_id"] if key in PER_VIEWER else "")
+        wait, each = (rule["wait"], rule["each"]) if rule is not None else (self.settings["cooldown"], self.per_viewer(key))
+        counts_for = (key, message["user_id"] if each else "")
         chooses = key == "sr" and len(typed) > 1 and self.requests.is_choice(typed[1], message["user_id"])
-        if not mod and not chooses and now - self._answered.get(counts_for, -1e9) < self.settings["cooldown"]:
+        if not mod and not chooses and now - self._answered.get(counts_for, -1e9) < wait:
             return
         if len(self._answered) > 500:
             self._answered.clear()
@@ -681,7 +722,8 @@ class Twitch:
         def answer(text, ok=True):
             said = self.send(text, message["user"], message["id"])
             self.note(message["user"], message["text"], said or "(nothing was said)")
-        getattr(self, "do_" + key)(message, typed[1] if len(typed) > 1 else "", answer)
+            self.extras.did(key, name, rest, about, text)
+        getattr(self, "do_" + key)(message, rest, answer)
 
     # ------------------------------------------------------------ commands
     def do_song(self, message, rest, answer):

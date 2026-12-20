@@ -12,6 +12,7 @@ from .history import day_name, result
 from .played import AFTER
 from .bitsong import HIGHEST, LOWEST
 from .points import LONGEST_NAME, LONGEST_PROMPT, MOST_POINTS, REWARDS
+from .standard import OF_COMMANDS
 from .texts import POINTS as POINTS_NAME
 from .viewers import SAME, WHO
 
@@ -97,6 +98,7 @@ class TwitchWindow:
         TwitchWindow.last_page = index
         if index == MESSAGES:
             self.plugin.check_role()
+            self.news_box.set(ANNOUNCE[self.plugin.settings["announce"]])
 
     def _entry(self, parent, width):
         colors = self.colors
@@ -922,7 +924,14 @@ class TwitchWindow:
 
     # ------------------------------------------------------------ Messages
     def _build_messages(self, page):
-        self._choice(page, "send_as", "Send messages as", list(texts.WAYS), list(texts.WAYS.values()), self._new_way)
+        # (Only here while another plugin has the page Commands.)
+        before = self.choices["announce"]
+        self.news_row = ttk.Frame(page)
+        self._choice(self.news_row, "announce", "Tell chat when a new song starts", list(ANNOUNCE), list(ANNOUNCE.values()))
+        self.news_box, self.choices["announce"] = self.choices["announce"], before
+        self._first_row = ttk.Frame(page)
+        self._first_row.pack(fill="x")
+        self._choice(self._first_row, "send_as", "Send messages as", list(texts.WAYS), list(texts.WAYS.values()), self._new_way)
         self.color_row = ttk.Frame(page)
         self.color_row.pack(fill="x")
         self._choice(self.color_row, "announce_color", "Colour of announcements", list(texts.COLORS),
@@ -984,9 +993,54 @@ class TwitchWindow:
         self._keep_soon = None
         self._show_texts()
         table.bind("<<TreeviewSelect>>", lambda e: self._edit_text())
+        self._hidden = set()                # texts that are with their command, in another plugin
         table.selection_set("added")
         table.see("added")
         self._edit_text()
+        self.refresh_managed()
+
+    def refresh_managed(self):
+        """Another plugin has all commands, with their texts: or not any more."""
+        managed, table = self.plugin.extras.managed, self.texts
+        hidden = OF_COMMANDS if managed else set()
+        if managed:
+            self.news_row.pack(fill="x", before=self._first_row)
+        else:
+            self.news_row.pack_forget()
+            for key, (var, entry) in self.command_rows.items():
+                on, name = self.plugin.command(key)
+                var.set(on)
+                entry.delete(0, "end")
+                entry.insert(0, name)
+            self.choices["announce"].set(ANNOUNCE[self.plugin.settings["announce"]])
+        if hidden == self._hidden:
+            return
+        self._keep_text()
+        self._hidden = hidden
+        for n, (group, entries) in enumerate(texts.GROUPS):
+            shown = [key for key, *_ in entries if key not in hidden]
+            for key, *_ in entries:
+                table.detach(key)
+            for key in shown:
+                table.move(key, "." + group, "end")
+            table.detach("." + group)
+            if shown:
+                table.move("." + group, "", "end")
+        first = "new_song" if managed else "added"
+        table.selection_set(first)
+        table.see(first)
+        self._edit_text()
+
+    def refresh_texts(self):
+        """Some were changed somewhere else."""
+        self._show_texts()
+        if self.editing in texts.TEXTS and self._keep_soon is None and self._typed_text() != self.plugin.texts.text(self.editing):
+            self.text_box.delete("1.0", "end")
+            self.text_box.insert("1.0", self.plugin.texts.text(self.editing))
+        self._show_example()
+
+    def _group_keys(self, group):
+        return [key for key, text in texts.TEXTS.items() if "." + text.group == group and key not in self._hidden]
 
     def _text(self, parent, height, background, color):
         colors = self.colors
@@ -1118,7 +1172,7 @@ class TwitchWindow:
     def _show_example(self):
         key, own = self.editing, self.plugin.texts
         text = texts.TEXTS.get(key)
-        keys = [k for k in texts.TEXTS if "." + texts.TEXTS[k].group == key] if text is None else [key]
+        keys = self._group_keys(key) if text is None else [key]
         self.standard_text_button.configure(text="Standard texts back" if text is None else "Standard text back")
         typed = self._typed_text()
         changed = any(own.changed(k) for k in keys) or text is not None and typed != own.text(key)
@@ -1203,7 +1257,7 @@ class TwitchWindow:
 
     def _standard_text(self):
         key = self.editing
-        keys = [key] if key in texts.TEXTS else [k for k, t in texts.TEXTS.items() if "." + t.group == key]
+        keys = [key] if key in texts.TEXTS else self._group_keys(key)
         self.editing = None                 # (what's in the box isn't kept)
         self.plugin.texts.reset(keys)
         self._edit_text()

@@ -23,9 +23,19 @@ turned on again) and calls join(its id, guest). The guest has:
                                 wants to hear about, with linked_used(id, use)
     heard(message)              (optional) somebody said something in chat, also if it's a command: {"user", "user_id", "roles",
                                 "mod", "blocked", "text"}. Not what this plugin said itself
+    manages                     (optional) True: it has all commands in its own list, ours too, so our page Commands is hidden. Then it also
+                                has these. A word is the name of a command, such as "!sr"; message as for command_typed:
+        paused                  no command does anything now
+        main_word(word)         the command that another name is for, or the same word
+        rule(word, message)     None: as always, or {"may" (can they use it?), "wait" (seconds), "each" (is the wait for each
+                                viewer?)}. Other guests get this in message["rule"]
+        worked(word, rest, message, values)     it did what it does, so more can happen. values: what the answer had in it, such as
+                                {"song"}. Other guests call message["worked"](values) for this
     status_changed()            the status, or whether the channel is live, can be different now
 Everything happens on the app's thread. Call sync(id, changed) when rewards() gives something else, and sync_bits(id, changed) for
 powerups() and powerups_linked(). stream is what's known about the stream, and about(name, done) tells about another channel.
+standard(), change_standard() and what comes after them are for the plugin that manages the commands. Another plugin with commands can
+share an object with the same standard() and change_standard(), as Sound effects does.
 """
 
 import re
@@ -34,7 +44,9 @@ import traceback
 
 from .bitsong import OWNER
 from .powerups import PowerUps
-from .texts import Said
+from .standard import DOES, RULES, TEXTS_OF, WORKED
+from .texts import FIELDS, TEXTS, WAYS, Said
+from .viewers import WHO
 
 KEPT = ("on", "title", "cost")          # what we keep of a reward of a plugin that isn't there
 CHECK_LIVE = 120                        # seconds between asking Twitch if the channel is live, while a guest wants to know
@@ -59,12 +71,14 @@ class Extras:
         self.plugin.points.sync()
         self.powerups.sync()
         self._tell(owner)
+        self.plugin.managed_changed()
 
     def leave(self, owner):
         """It's turned off: its rewards are paused, until it's back."""
         if self.guests.pop(owner, None) is not None:
             self.plugin.points.sync()
             self.powerups.sync()
+            self.plugin.managed_changed()
 
     def sync(self, owner, changed=()):
         """rewards() gives something else. changed: the keys of those that the user changed."""
@@ -141,6 +155,79 @@ class Extras:
             return "twitch"
         return next((other for other in list(self.guests) if other != owner and word.casefold() in
                      (str(c).casefold() for c in self.call(other, "commands", default=()))), "")
+
+    # ------------------------------------------------------------ for the plugin that manages the commands
+    @property
+    def manager(self):
+        """The id of the plugin with all commands, or ""."""
+        return next((owner for owner, guest in self.guests.items() if getattr(guest, "manages", False)), "")
+
+    @property
+    def managed(self):
+        return bool(self.manager)
+
+    def manage(self, name, *args, default=None):
+        return self.call(self.manager, name, *args, default=default) if self.manager else default
+
+    @property
+    def silent(self):
+        """Does no command do anything now?"""
+        return bool(self.manager and getattr(self.guests[self.manager], "paused", False))
+
+    def standard(self):
+        """Our own commands: [{"key", "name", "first" (its standard name), "on", "about", "title", "who" (of WHO of that plugin: all or
+        mods), "wait", "each"}]. whos: {value: text}, if change_standard() takes who. more: (a title, a text, a button, what that does)."""
+        found = []
+        for key, (about, title) in DOES.items():
+            on, name = self.plugin.command(key)
+            one = {"key": key, "name": name, "first": self.plugin.first_name(key), "on": on, "about": about, "title": title,
+                   "who": "mods" if key == "requests" else "all", "wait": self.plugin.settings["cooldown"], "each": self.plugin.per_viewer(key)}
+            if key == "sr":
+                one.update(who=self.plugin.settings["sr_who"], whos=WHO)
+            if key in RULES:
+                one["more"] = ("RULES", RULES[key], "Request rules…", self.plugin.open_rules)
+            found.append(one)
+        return found
+
+    def change_standard(self, key, **values):
+        """on, name and (for !sr) who."""
+        if "who" in values:
+            self.plugin.change(sr_who=values.pop("who"))
+        if values:
+            self.plugin.change_command(key, **values)
+
+    def text_groups(self, key):
+        """The texts of a command: [(the name of the group, [(id, when it's said)])]."""
+        return [(name, [(text, TEXTS[text].when) for text in them]) for name, them in TEXTS_OF[key]]
+
+    def text(self, tid):
+        """{"text" (more of them: each on a line of its own), "standard", "way" ("": as the rest), "all" (send all lines?), "part" (it's a
+        part of others, so it isn't sent by itself)}"""
+        texts = self.plugin.texts
+        return {"text": texts.text(tid), "standard": TEXTS[tid].standard, "way": texts.way(tid), "all": texts.sends_all(tid),
+                "part": TEXTS[tid].part}
+
+    def change_text(self, tid, text, way, sends_all):
+        self.plugin.texts.change(tid, text, way, sends_all)
+        self.plugin.texts_changed()
+
+    def text_words(self, tid):
+        return [(name, FIELDS[name]) for name in TEXTS[tid].fields]
+
+    @property
+    def ways(self):
+        return WAYS
+
+    def example(self, tid, line, way="", user="Ann"):
+        """What that text looks like in chat."""
+        way = way or self.plugin.texts.sent_as(tid)
+        return ("@Ann " if way == "mention" and not TEXTS[tid].part else "") + self.plugin.texts.example(tid, line, user)
+
+    def test_text(self, tid, line, way=""):
+        """Say an example in the real chat. Returns what was said, or ""."""
+        said = Said.made(self.plugin.texts.example(tid, line, self.streamer), tid)
+        said.way = way
+        return self.plugin.send(said, self.streamer)
 
     def reward_names(self, owner, key=""):
         """The names of the other rewards that the player makes: Twitch wants them all to be different."""
@@ -235,6 +322,15 @@ class Extras:
                 self.call(owner, "heard", {**{k: message[k] for k in ("user", "user_id", "roles", "text")}, "mod": mod,
                                            "blocked": self.plugin.blocked.refuses_viewer(message["user_id"])})
 
+    def about_message(self, message, mod, answer):
+        return {"user": message["user"], "user_id": message["user_id"], "roles": message["roles"], "mod": mod,
+                "blocked": self.plugin.blocked.refuses_viewer(message["user_id"]), "answer": answer}
+
+    def did(self, key, name, rest, about, said):
+        """One of our own commands answered this."""
+        if getattr(said, "key", "") in WORKED[key]:
+            self.manage("worked", name.casefold(), rest, about, {k: v for k, v in said.values.items() if k == "song"})
+
     def typed(self, word, rest, message, mod):
         """Is it a command of another plugin? Returns True if it is."""
         for owner in list(self.guests):
@@ -244,9 +340,11 @@ class Extras:
                     said.way = way
                     said = self.plugin.send(said, message["user"], message["id"])
                     self.plugin.note(message["user"], message["text"], said or "(nothing was said)")
-                self.call(owner, "command_typed", word, rest, {
-                    "user": message["user"], "user_id": message["user_id"], "roles": message["roles"], "mod": mod,
-                    "blocked": self.plugin.blocked.refuses_viewer(message["user_id"]), "answer": answer})
+                about = self.about_message(message, mod, answer)
+                if owner != self.manager:
+                    about["rule"] = self.manage("rule", word.casefold(), about)
+                    about["worked"] = lambda values: self.manage("worked", word.casefold(), rest, about, values)
+                self.call(owner, "command_typed", word, rest, about)
                 return True
         return False
 
