@@ -4,6 +4,10 @@ A plugin adds a feature to Music Player without changing the app itself. Each pl
 folder in this `plugins` folder. Turn plugins on and off in **Settings › Plugins**. Your own and
 downloaded plugins are in the **Downloaded** tab there. New plugins start switched off.
 
+Did you download a plugin as a zip file? Press **Add a plugin…** in that tab, or drop the file on it. A newer
+version of a plugin you have goes the same way: its settings stay, and the old version goes to the Recycle Bin.
+(You can also put a plugin's folder in this folder yourself. The player sees it when you open that tab.)
+
 **A plugin can do anything you can do on your PC.** So the player asks you first when you turn on
 one that doesn't come with it, and asks again when one of its files has changed. The player can't
 check if a plugin is safe: only turn it on if you trust where you got it.
@@ -41,6 +45,9 @@ plugins/
   can't be turned on until it's installed.
 - Don't save anything in the plugin's own folder: the player then sees it as changed, and asks the
   user again at the next start. Use `api.load_settings` and `api.save_settings`.
+
+To share your plugin, make a zip file of its folder: that's what **Add a plugin…** takes (a zip file that GitHub
+makes of your project works too). Use one plugin per zip file, and a higher `version` each time.
 
 `plugin.py`:
 

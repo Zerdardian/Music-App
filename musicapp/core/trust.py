@@ -71,7 +71,9 @@ def write_list(plugins_dir):
                                    capture_output=True).stdout.decode("utf-8").split("\0")
             with open(os.path.join(folder, "plugin.json"), encoding="utf-8") as f:
                 plugin = json.load(f)["id"]
-            found[plugin] = fingerprint(folder, {n for n in names if n and os.path.isfile(os.path.join(folder, n))})
+            names = {n for n in names if n and os.path.isfile(os.path.join(folder, n))}
+            if names:           # (else it's a downloaded one: .gitignore leaves those out)
+                found[plugin] = fingerprint(folder, names)
     with open(LIST, "w", encoding="utf-8", newline="\n") as f:
         json.dump(found, f, indent=1)
         f.write("\n")

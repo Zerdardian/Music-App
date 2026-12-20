@@ -1,6 +1,16 @@
 # Your own data: library, playlists, listening history, settings, logs, and the Twitch login
 /data/
 
+# Plugins you downloaded. A new plugin that comes with the player has to be named here.
+/plugins/*/
+!/plugins/artistinfo/
+!/plugins/covers/
+!/plugins/discord/
+!/plugins/example/
+!/plugins/obs/
+!/plugins/twitch/
+!/plugins/youtube/
+
 # Made by Python
 __pycache__/
 *.pyc

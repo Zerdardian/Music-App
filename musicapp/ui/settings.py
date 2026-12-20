@@ -6,7 +6,9 @@ settings on the right.
 
 import os
 import platform
+import queue
 import sys
+import threading
 import tkinter as tk
 from importlib import metadata
 from tkinter import filedialog, messagebox, ttk
@@ -18,7 +20,9 @@ from ..core import layouts
 from ..core.themes import ACCENTS, THEMES, palette
 
 from ..control import autostart, streamdeck
+from ..control.filedrop import FileDrop
 from ..control.remote import DEFAULT_PORT
+from ..core.addplugin import AddError
 from ..core.logs import errors_today
 from . import fonts
 from .closing import CHOICES, CLOSE, MINIMISE
@@ -54,8 +58,35 @@ SHORTCUTS = (
 )
 TEXT_WIDTH = 500   # where long explanations wrap
 WARNING = "#e5484d"
+NOTICE = "#e0a030"
 CARD_WIDTH, CARD_HEIGHT, CARD_GAP = 132, 96, 12         # a theme in the Appearance page
 PLUGIN = "plugin/"       # a plugin's page: "plugin/<id>/<number>"
+
+
+class DropArea:
+    """The dashed area that shows that a zip file can be dropped."""
+
+    def __init__(self, page, app):
+        self.shown, self._app, self._text = False, app, ""
+        self.canvas = tk.Canvas(page, height=130, highlightthickness=0)
+        self.canvas.bind("<Configure>", lambda e: self._draw())
+
+    def show(self, text, before):
+        self.shown, self._text = True, text
+        self.canvas.pack(side="bottom", fill="x", before=before, pady=(10, 0))
+        self._draw()
+
+    def hide(self):
+        self.shown = False
+        self.canvas.pack_forget()
+
+    def _draw(self):
+        canvas, pal = self.canvas, self._app._palette
+        width, height = canvas.winfo_width(), canvas.winfo_height()
+        canvas.configure(bg=pal["PANEL"])
+        canvas.delete("all")
+        canvas.create_rectangle(2, 2, width - 3, height - 3, outline=pal["ACCENT"], width=2, dash=(6, 4))
+        canvas.create_text(width // 2, height // 2, text=self._text, fill=pal["FG"], font=("Segoe UI Semibold", 11))
 
 
 class SettingsHost:
@@ -165,6 +196,8 @@ class SettingsWindow:
             if old is not None:
                 old.pack_forget()
         self.page = SettingsWindow.last_page = page_id
+        if page_id == "plugins":
+            self._look_for_plugins()
         plugin = page_id.startswith(PLUGIN)
         if plugin:
             pid, index = self._plugin_page(page_id)
@@ -904,11 +937,23 @@ class SettingsWindow:
         self._hint(top, "Made by others and not checked. Only turn on plugins you trust: they can do anything "
                         "you can do on this PC.", indent=False)
         buttons = ttk.Frame(top)
-        buttons.pack(anchor="w", pady=(10, 16))
-        ttk.Button(buttons, text="Look for new plugins", command=self._rescan_plugins).pack(side="left")
+        buttons.pack(anchor="w", pady=(10, 6))
+        self.add_btn = ttk.Button(buttons, text="Add a plugin…", style="Accent.TButton", command=self._choose_plugin)
+        self.add_btn.pack(side="left")
         ttk.Button(buttons, text="Open plugins folder", command=self.app.open_plugins_folder).pack(side="left", padx=8)
         self.found_label = ttk.Label(buttons, style="Muted.TLabel")
         self.found_label.pack(side="left")
+        self._hint(top, "Choose the zip file you downloaded, or drop it on this page.", indent=False)
+        self.add_problem = tk.Frame(top, bg=panel)      # why the last one couldn't be added
+        tk.Frame(self.add_problem, bg=NOTICE, width=3).pack(side="left", fill="y")
+        self.problem_title = tk.Label(self.add_problem, bg=panel, fg=fg, font=("Segoe UI Semibold", 10), anchor="w")
+        self.problem_title.pack(fill="x", padx=12, pady=(7, 0))
+        self.problem_text = tk.Label(self.add_problem, bg=panel, fg=self.app._palette["MUTED"], font=("Segoe UI", 9),
+                                     justify="left", anchor="w", wraplength=TEXT_WIDTH + 60)
+        self.problem_text.pack(fill="x", padx=12, pady=(0, 8))
+        ttk.Frame(top, height=14).pack(side="bottom")
+        self.drop_area = DropArea(page, self.app)       # (only while a zip file is held over the page)
+        self._adding = None                 # the answer of the thread that unpacks one
 
         self.plugin_list = ScrollingSide(page, self.app._palette["BG"], "TFrame")
         self.plugin_list.pack(fill="both", expand=True)
@@ -917,6 +962,7 @@ class SettingsWindow:
         self._hidden_shown = False          # are the hidden plugins in the list too?
         # The first tab, unless only the other one has something to tell.
         self._show_plugins(self._needs_look(True) or not self._needs_look(False))
+        self._listen_for_zips()
 
     @staticmethod
     def _dot_image():
@@ -938,17 +984,142 @@ class SettingsWindow:
         if standard:
             self.downloaded_top.pack_forget()
         else:
-            self.found_label.configure(text="")
+            if not self._adding:
+                self._tell_added("")
             self.downloaded_top.pack(fill="x", before=self.plugin_list)
         self._fill_plugins()
+        self._look_for_plugins()
         self.plugin_list.canvas.yview_moveto(0)
 
-    def _rescan_plugins(self):
-        before = set(self.app.plugins.plugins)
-        new = [short(info.name, 24) for info in self.app.plugins.discover() if info.id not in before]
-        self.found_label.configure(text="Nothing new found" if not new else
-                                   f"New: {new[0]}" + (f" and {len(new) - 1} more" if len(new) > 1 else ""))
+    def _look_for_plugins(self):
+        """A plugin's folder can be put there by hand, too: look when this page opens or the user comes back to it."""
+        plugins = self.app.plugins
+        if self._adding or plugins.in_folder() == plugins.seen:
+            return
+        before = set(plugins.plugins)
+        new = [short(info.name, 24) for info in plugins.discover() if info.id not in before]
+        if new:
+            self._tell_added(f"New: {new[0]}" + (f" and {len(new) - 1} more" if len(new) > 1 else ""))
         self._fill_plugins()
+
+    # ------------------------------------------------------------ adding a plugin
+    def _listen_for_zips(self):
+        self.zip_drop = None
+        self.win.bind("<FocusIn>", self._came_back, add="+")
+        try:
+            self.win.update_idletasks()
+            # (Called in the middle of Tk's work: this may only look at Python's own things.)
+            self.zip_drop = FileDrop(self.win.winfo_id(), lambda path: self.page == "plugins" and not self._adding
+                                     and path.lower().endswith(".zip"))
+            self.app.root.after(100, self._look_at_drops)
+        except OSError as exc:
+            print(f"A plugin can't be dropped in Settings: {exc}", file=sys.stderr)
+
+    def _came_back(self, event):
+        if event.widget is self.win and self.page == "plugins":
+            self._look_for_plugins()
+
+    def _look_at_drops(self):
+        if self.zip_drop is None:       # (closed)
+            return
+        events = self.zip_drop.events
+        while not events.empty():
+            what, *rest = events.get()
+            if self.win.grab_current():         # (a question is open)
+                self.drop_area.hide()
+            elif what == "enter":
+                if self._standard_shown:
+                    self._show_plugins(False)
+                names = [os.path.basename(path) for path in rest[0]]
+                self.drop_area.show(f"Drop to add “{short(names[0], 45)}”" if len(names) == 1 else
+                                    "Drop one zip file at a time", self.plugin_list)
+            elif what in ("leave", "drop"):
+                self.drop_area.hide()
+                if what == "drop" and len(rest[0]) == 1:
+                    self.win.after(10, self._add_plugin, rest[0][0])    # (once the drop is done with)
+        self.app.root.after(30 if self.drop_area.shown else 100, self._look_at_drops)
+
+    def _tell_added(self, text, problem=None):
+        self.found_label.configure(text=text)
+        self.add_problem.pack_forget()
+        if problem is not None:
+            self.problem_title.configure(text=problem.title)
+            self.problem_text.configure(text=problem.text)
+            self.add_problem.pack(fill="x", pady=(10, 0), padx=(0, 8))
+
+    def _choose_plugin(self):
+        downloads = os.path.join(os.path.expanduser("~"), "Downloads")
+        path = filedialog.askopenfilename(parent=self.win, title="Add a plugin", filetypes=[("Zip files", "*.zip")],
+                                          initialdir=downloads if os.path.isdir(downloads) else None)
+        if path:
+            self._add_plugin(path)
+
+    def _add_plugin(self, path):
+        """Unpack it in the background, and go on with it in _plugin_ready()."""
+        if self._adding:
+            return
+        answer = self._adding = queue.Queue()
+        self.add_btn.state(["disabled"])
+        self._tell_added("One moment…")
+        plugins = self.app.plugins
+
+        def work():
+            try:
+                answer.put(plugins.unpack(path))
+            except AddError as exc:
+                answer.put(exc)
+            except Exception as exc:
+                plugins.log(f"adding {path}: {exc!r}")
+                answer.put(AddError("It can't be added", f"Something went wrong: {exc}"))
+        threading.Thread(target=work, daemon=True, name="add-plugin").start()
+        self.app.root.after(50, self._plugin_ready)      # (not of this window: it can be closed)
+
+    def _plugin_ready(self):
+        if self._adding.empty():
+            self.app.root.after(50, self._plugin_ready)      # (not of this window: it can be closed)
+            return
+        new, plugins = self._adding.get(), self.app.plugins
+        if self.app.settings_window is not self:        # Settings was closed in the meantime
+            if not isinstance(new, AddError):
+                plugins.forget(new)
+            return
+        if isinstance(new, AddError):
+            self._added(problem=new)
+            return
+        old = plugins.plugins.get(new.info.id)
+        if old is None:
+            self._put_plugin(new)
+        elif plugins.same_files(old, new):
+            plugins.forget(new)
+            self._added(f"You already have this version of {short(old.name, 24)}")
+        else:
+            def no():
+                plugins.forget(new)
+                self._added()
+            self.plugin_question = PluginQuestion(self.app, self.win, new.info, lambda: self._put_plugin(new, old),
+                                                  new, old, no)
+
+    def _put_plugin(self, new, old=None):
+        app = self.app
+        try:
+            info = app.plugins.add(new)
+        except AddError as exc:
+            self._added(problem=exc)
+            return
+        finally:
+            app._save_state()
+        done, problem = "Added" if old is None else "Updated", info.problem()
+        self._added(f"{done}: {short(info.name, 30)}", AddError(
+            "It needs something extra", f"It's {done.lower()}, but can't be turned on yet. {problem}") if problem else None)
+        if old is None and not problem:
+            self.plugin_question = PluginQuestion(app, self.win, info, self._yes_to(info), new)
+
+    def _added(self, text="", problem=None):
+        """Done, whether it worked or not."""
+        self._adding = None
+        self.add_btn.state(["!disabled"])
+        self._show_plugins(False)
+        self._tell_added(text, problem)
 
     def _draw_plugin_tabs(self):
         pal = self.app._palette
@@ -967,7 +1138,7 @@ class SettingsWindow:
         plugins = self._plugins_in(self._standard_shown)
         if not plugins:
             text = "The plugins of the player aren't in the plugins folder." if self._standard_shown else \
-                "No downloaded plugins yet.\nPut a plugin's folder in the plugins folder, then press “Look for new plugins”."
+                "No downloaded plugins yet.\nDo you have a zip file with a plugin? Press “Add a plugin…”."
             empty = tk.Frame(box, bg=self.app._palette["PANEL"])
             empty.pack(fill="x", padx=(0, 8))
             tk.Label(empty, text=text, bg=self.app._palette["PANEL"], fg=self.app._palette["MUTED"], font=("Segoe UI", 10),
@@ -1046,15 +1217,19 @@ class SettingsWindow:
         app, on = self.app, var.get()
         if on and not info.problem() and not app.plugins.may_run(info) and info.fingerprint is not None:
             var.set(False)
-            files = info.fingerprint
-
-            def yes():
-                info.fingerprint = files        # what the question was about; start() looks again
-                app.plugins.trust(info)
-                self._switch_plugin(info, True)
-            self.plugin_question = PluginQuestion(app, self.win, info, yes)
+            self.plugin_question = PluginQuestion(app, self.win, info, self._yes_to(info))
             return
         self._switch_plugin(info, on)
+
+    def _yes_to(self, info):
+        """What a yes to turning it on does."""
+        files = info.fingerprint
+
+        def yes():
+            info.fingerprint = files        # what the question was about; start() looks again
+            self.app.plugins.trust(info)
+            self._switch_plugin(info, True)
+        return yes
 
     def _switch_plugin(self, info, on):
         app = self.app
@@ -1560,6 +1735,9 @@ class SettingsWindow:
             self.app.theme_editor.cancel()
         for host in list(self._plugin_hosts.values()):
             host.call("closed")
+        if self.zip_drop is not None:
+            self.zip_drop.close()
+            self.zip_drop = None
         self.win.destroy()
         self.app.settings_window = None
 

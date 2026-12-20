@@ -1,6 +1,7 @@
 """The question before a plugin from someone else runs for the first time, or after its files changed."""
 
 import os
+import re
 import tkinter as tk
 from tkinter import ttk
 
@@ -13,14 +14,21 @@ def short(text, length=50):
     return text if len(text) <= length else text[:length - 1].rstrip() + "…"
 
 
-class PluginQuestion:
-    """done() is called when the user says yes."""
+def _numbers(version):
+    return tuple(int(n) for n in re.findall(r"\d+", version)[:4])
 
-    def __init__(self, app, parent, info, done):
-        self._done = done
+
+class PluginQuestion:
+    """done() is called when the user says yes, and cancelled() when not.
+
+    new: a plugin from a zip file (see PluginManager.unpack) that was just added. With `old`, the
+    version the user has now, it's the question before that one is replaced."""
+
+    def __init__(self, app, parent, info, done, new=None, old=None, cancelled=None):
+        self._done, self._cancelled = done, cancelled
         win = self.win = tk.Toplevel(parent, bg=app._palette["BG"])
         win.withdraw()
-        win.title("Turn on a plugin")
+        win.title("Turn on a plugin" if old is None else "Update a plugin")
         win.resizable(False, False)
         win.transient(parent)
         page = ttk.Frame(win, padding=(22, 18, 22, 18))
@@ -29,8 +37,16 @@ class PluginQuestion:
         def line(text, style="TLabel", space=0, **options):
             ttk.Label(page, text=text, style=style, wraplength=WIDTH, justify="left", **options).pack(
                 anchor="w", pady=(space, 0))
-        line(f"Turn on “{short(info.name)}”?", font=("Segoe UI Semibold", 13))
-        if info.changed:
+        older = old is not None and _numbers(info.version) < _numbers(old.version)
+        line(f"{'Turn on' if old is None else 'Go back to an older' if older else 'Update'} “{short(info.name)}”?",
+             font=("Segoe UI Semibold", 13))
+        if old is not None:
+            mine, its = (short(v, 20) or "without a number" for v in (old.version, info.version))
+            first = f"You have version {mine}. This file has the same version, but other files." if mine == its else \
+                f"You have version {mine}. This file has version {its}" + (", which is older." if older else ".")
+        elif new is not None:
+            first = "It's added. This plugin doesn't come with the player."
+        elif info.changed:
             first = "The files of this plugin have changed since you turned it on."
         elif info.lookalike:
             first = "This isn't the plugin that comes with the player: its files are different."
@@ -39,16 +55,24 @@ class PluginQuestion:
         line(first, space=12)
         line(f"It says it's made by: {short(info.author)} (not checked)" if info.author.strip() else
              "It doesn't say who made it.", "Muted.TLabel", 2)
+        if old is not None:
+            line("Your settings for it stay. The old version goes to the Recycle Bin.", space=14)
+        elif new is not None:
+            line((f"Version {short(info.version, 20)} · " if info.version else "") + new.facts(), "Muted.TLabel", 2)
         line("A plugin can do anything you can do on this PC: read and delete your files, go online, and get to "
              "private data such as saved passwords and accounts you're logged in to.", space=14)
-        line("Only turn it on if you trust where you got it.", space=8, font=("Segoe UI Semibold", 10))
+        line("Only turn it on if you trust where you got it." if old is None else
+             "Only update it if you trust where you got this file.", space=8, font=("Segoe UI Semibold", 10))
 
         buttons = ttk.Frame(page)
         buttons.pack(fill="x", pady=(20, 0))
-        ttk.Button(buttons, text="Open its folder", command=lambda: os.startfile(info.folder)).pack(side="left")
-        self.yes_btn = ttk.Button(buttons, text="Turn on", command=self._yes)
+        if old is None:
+            ttk.Button(buttons, text="Open its folder", command=lambda: os.startfile(info.folder)).pack(side="left")
+        self.yes_btn = ttk.Button(buttons, text="Turn on" if old is None else "Go back" if older else "Update",
+                                  command=self._yes)
         self.yes_btn.pack(side="right")
-        self.no_btn = ttk.Button(buttons, text="Cancel", style="Accent.TButton", command=self.close)
+        self.no_btn = ttk.Button(buttons, text="Leave it off" if new is not None and old is None else "Cancel",
+                                 style="Accent.TButton", command=self.close)
         self.no_btn.pack(side="right", padx=8)
         for button in (self.yes_btn, self.no_btn):
             button.bind("<Return>", lambda e: e.widget.invoke())
@@ -63,8 +87,10 @@ class PluginQuestion:
         self.no_btn.focus_set()     # Enter by accident does nothing
 
     def _yes(self):
-        self.close()
+        self.win.destroy()
         self._done()
 
     def close(self):
         self.win.destroy()
+        if self._cancelled is not None:
+            self._cancelled()

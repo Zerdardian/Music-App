@@ -32,7 +32,8 @@ import types
 from collections import Counter
 
 from . import __version__
-from .core import trust
+from .core import addplugin, trust
+from .core.addplugin import AddError
 from .core.artists import split_names
 from .core.jsonfile import replace
 from .core.layouts import BLOCK_PLACES, BLOCK_SIZE
@@ -60,7 +61,8 @@ class PluginInfo:
         self.description = str(manifest.get("description") or "")
         self.author = str(manifest.get("author") or "")
         self.min_app_version = str(manifest.get("min_app_version") or "")
-        self.requires = [str(r) for r in manifest.get("requires") or []]
+        requires = manifest.get("requires")
+        self.requires = [str(r) for r in requires] if isinstance(requires, list) else []
         self.module = None
         self.api = None
         self.error = None         # why it isn't running (text), or None
@@ -75,7 +77,12 @@ class PluginInfo:
 
     def missing(self):
         """Python modules it needs that aren't installed."""
-        return [r for r in self.requires if importlib.util.find_spec(r) is None]
+        def there(name):
+            try:
+                return importlib.util.find_spec(name) is not None
+            except (ImportError, ValueError):       # (a name like "a.b" without an "a")
+                return False
+        return [r for r in self.requires if not there(r)]
 
     def problem(self):
         """Why it can't be turned on, or None."""
@@ -86,6 +93,17 @@ class PluginInfo:
             return "Needs " + ", ".join(missing) + ": install with  pip install " + " ".join(
                 m.replace("_", "-") for m in missing)
         return None
+
+
+class NewPlugin:
+    """A plugin from a zip file that's ready to be added."""
+
+    def __init__(self, info, files, size):
+        self.info, self.files, self.size = info, files, size
+
+    def facts(self):
+        size = f"{self.size / 1e6:,.1f} MB" if self.size >= 1e6 else f"{max(1, round(self.size / 1e3))} KB"
+        return f"{self.files:,} file{'s' * (self.files != 1)} · {size}"
 
 
 class PluginAPI:
@@ -671,6 +689,7 @@ class PluginManager:
         self.plugins = {}          # id -> PluginInfo, in name order
         self.enabled = set()       # ids the user turned on (saved in the settings)
         self.trusted = {}          # id -> fingerprint of the files the user said yes to (saved too)
+        self.seen = []             # what was in the plugins folder the last time (see in_folder)
         self.hidden = set()        # ids that aren't in the list in Settings (saved too); always off
         self.in_sidebar = {}       # id -> is the item that opens its pages in Settings in the sidebar? (saved too)
         self.paused = False        # started without plugins: none runs until the next start
@@ -683,8 +702,23 @@ class PluginManager:
         self.on_change = None      # called when sidebar items change
 
     # ---------------------------------------------------------------- finding
+    def in_folder(self):
+        """What tells if a plugin was put in the plugins folder, or taken out."""
+        found = []
+        try:
+            names = sorted(os.listdir(self.plugins_dir))
+        except OSError:
+            names = []
+        for name in names:
+            try:
+                found.append((name, os.stat(os.path.join(self.plugins_dir, name, "plugin.json")).st_mtime_ns))
+            except OSError:
+                pass            # not a plugin
+        return found
+
     def discover(self):
         """Look for plugins in the plugins folder (running ones stay as they are)."""
+        self.seen = self.in_folder()
         found = {}
         try:
             names = sorted(os.listdir(self.plugins_dir))
@@ -721,6 +755,90 @@ class PluginManager:
         for info in self.plugins.values():
             self.may_run(info)
         return list(self.plugins.values())
+
+    # ---------------------------------------------------------------- adding one from a zip file
+    def unpack(self, archive):
+        """Get the plugin in that zip file ready. Nothing in it runs. Returns a NewPlugin; raises
+        AddError if it can't be added. (Can be used in a thread.)"""
+        folder = os.path.join(os.path.dirname(self.data_dir), "adding")
+        manifest, files, size = addplugin.unpack(archive, folder)
+        try:
+            if not isinstance(manifest, dict) or not _ID.match(str(manifest.get("id", ""))):
+                raise AddError("There's a mistake in this plugin", "Its plugin.json has no good “id”. Ask who made it.")
+            new = NewPlugin(PluginInfo(folder, manifest), files, size)
+            info = new.info
+            standard = trust.standard()
+            same = next((other.name for other in list(self.plugins.values()) if other.id in standard and (
+                other.id == info.id or other.name.casefold().strip() == info.name.casefold().strip())), None)
+            if same or info.id in standard:
+                raise AddError("It has the same name as a plugin of the player",
+                               f"“{same or info.id}” comes with the player, and only an update can change it.")
+            if info.min_app_version and version_tuple(__version__) < version_tuple(info.min_app_version):
+                raise AddError("It needs a newer player", f"It needs version {info.min_app_version[:20]}, and you have "
+                               f"{__version__}. Look at Settings › Updates.")
+            info.fingerprint = trust.fingerprint(folder)
+            if info.fingerprint is None:
+                raise AddError("It can't be unpacked", "Its files can't be read. Maybe your virus scanner stopped it.")
+            return new
+        except AddError:
+            addplugin.clean(folder)
+            raise
+
+    def add(self, new):
+        """Put it in the plugins folder. An older version goes to the Recycle Bin. A new one is off,
+        and an updated one that was on runs again. Raises AddError."""
+        pid, old = new.info.id, self.plugins.get(new.info.id)
+        was_on = old is not None and (old.running or pid in self.enabled)
+        try:
+            if trust.fingerprint(new.info.folder) != new.info.fingerprint:
+                raise AddError("Its files have changed", "Something changed them in the meantime. Nothing was added.")
+            os.makedirs(self.plugins_dir, exist_ok=True)
+            if old is None:
+                target, number = os.path.join(self.plugins_dir, pid), 2
+                while os.path.lexists(target):      # (something that isn't a plugin: leave that alone)
+                    target, number = os.path.join(self.plugins_dir, f"{pid}-{number}"), number + 1
+            else:
+                target = old.folder
+                if os.path.islink(target) or os.path.isjunction(target):
+                    raise AddError("It can't be updated here", "Its folder in the plugins folder is a link to another "
+                                   "folder. Change the files there.")
+                self.stop(pid)
+                # If something uses its files, this already fails, before anything is gone.
+                addplugin.move(target, target + "~")
+                addplugin.move(target + "~", target)
+                to_recycle_bin([target])
+                if os.path.lexists(target):
+                    raise OSError("the old version couldn't be moved to the Recycle Bin")
+            addplugin.move(new.info.folder, target)
+        except (OSError, AddError) as exc:
+            self.log(f"[{pid}] couldn't be added: {exc}")
+            addplugin.clean(new.info.folder)
+            self.discover()
+            if was_on and pid in self.plugins and not self.plugins[pid].running:
+                self.set_enabled(pid, True)
+            if isinstance(exc, AddError):
+                raise
+            raise AddError(f"It couldn't be {'updated' if old else 'added'}", "Maybe one of its files is still in use. "
+                           "Restart the player, and try again.") from None
+        self.hidden.discard(pid)
+        self.enabled.discard(pid)
+        self.trusted.pop(pid, None)
+        self.discover()
+        info = self.plugins[pid]
+        self.log(f"[{pid}] " + (f"updated from {old.version} to {info.version}" if old else f"added (version {info.version})"))
+        if was_on and info.fingerprint == new.info.fingerprint:
+            self.trust(info)                        # (the question about the update was about these files)
+            self.set_enabled(pid, True)
+        return self.plugins[pid]
+
+    @staticmethod
+    def forget(new):
+        """The user doesn't want it after all."""
+        addplugin.clean(new.info.folder)
+
+    @staticmethod
+    def same_files(info, new):
+        return trust.fingerprint(info.folder) == new.info.fingerprint
 
     # ---------------------------------------------------------------- trust
     def may_run(self, info):

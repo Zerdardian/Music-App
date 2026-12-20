@@ -9,7 +9,15 @@ wasn't kept.
 
 ## Music Player
 
-### 1.19.17 (2026-12-20)
+### 1.20.0 (2026-12-20)
+- Add a plugin: Settings › Plugins › Downloaded › “Add a plugin…”, for a plugin you downloaded as a zip file. You can
+  also drop the file on that page. It's off until you say yes, and if it can't be added, the player tells you why:
+  it isn't a plugin, it isn't safe, it needs a newer player, … - 1.20.0
+- Add a newer version of a plugin you have the same way. The player shows which version you have and which one is in the
+  file. Your settings stay, and the old version goes to the Recycle Bin. - 1.20.0
+- A plugin's folder that you put in the plugins folder yourself is found when you open that page, so “Look for new
+  plugins” is gone. - 1.20.0
+- Fixed: a plugin with a mistake in its list of modules could stop the player from starting. - 1.20.0
 - Plugins can see what plays next: the songs in Up next, and then those of the list that's playing. The OBS overlay
   uses this to show your queue. - 1.19.17
 - Plugins can add a choice to “Starting soon…”. The OBS overlay uses this to start your stream. - 1.19.17
