@@ -9,7 +9,10 @@ wasn't kept.
 
 ## Music Player
 
-### 1.20.0 (2026-12-20)
+### 1.21.0 (2026-12-20)
+- Alerts on your stream come in six variations: a card, an unlocked achievement, a speech bubble, a banner, big letters
+  or a news line. You can make your own with CSS too. See OBS overlay 1.6.0; Sound effects 1.1.0 lets you choose one. - 1.21.0
+- Four more styles for everything in OBS: Comic, Handheld, Sunset and Cozy. - 1.21.0
 - A new plugin to download: Sound effects. Your own short sounds on tiles in the Tools panel, next to the music. Viewers can
   play them too, with channel points or a command in chat, and your stream shows an alert with who it was.
   https://github.com/Zerdardian/Music-App-SoundEffects - 1.20.0
@@ -348,6 +351,16 @@ wasn't kept.
 A plugin to download, with a changelog of its own: https://github.com/Zerdardian/Music-App-SoundEffects
 
 ### OBS overlay
+**1.6.0** (2026-12-20)
+- Alerts have six variations, each with its own way to come in: Card (the one from before), Unlocked, Speech bubble,
+  Banner, Big letters and News line. They use the same source in OBS, and go with every style, size and side.
+  Sound effects 1.1.0 lets you choose one for each kind of sound, or a different one each time.
+- Your own variations: Styling › The alerts › Own variation. Give it a name and choose which one it starts from; its CSS is
+  put in the editor for you to change. They go along when you save your CSS as a style, or share it.
+- The CSS of an alert can be for one sound (body.sound-sad-trombone), a group (body.group-jokes) or a variation
+  (body.banner). The page has an example, and buttons to show it in OBS or in your browser.
+- Four more styles: Comic, Handheld, Sunset and Cozy, for the song, the countdown, the queue, the big screen and the alerts.
+
 **1.5.0** (2026-12-20)
 - Alerts: a source of its own in OBS, for other plugins. Sound effects uses it to show which sound plays and who it was
   for. It has the style and colours of your overlay, and you can change it with your own CSS: Styling › The alerts.

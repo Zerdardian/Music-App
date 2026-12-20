@@ -477,6 +477,7 @@ class StylesPage:
     def _use(self, sid):
         self.plugin.change(style=sid)
         self.refresh()
+        self.plugin.window.variations.fill()
 
     def _failed(self, what, exc):
         self.plugin.api.log(f"{what}: {exc!r}")
@@ -501,7 +502,7 @@ class StylesPage:
         css = {part: with_own(plugin.styles.css(plugin.settings["style"], part), style.css)
                for part, style in plugin.stylings.items()}
         try:
-            sid = self.styles.keep(name, css, source)
+            sid = self.styles.keep(name, css, source, plugin.own_variations)
         except OSError as exc:
             self._failed("It can't be saved", exc)
             return
@@ -539,10 +540,14 @@ class StylesPage:
                 not messagebox.askyesno("My style", "Replace what's on the Styling page now? You can undo it there with "
                                         "Ctrl+Z.", parent=self.win):
             return
+        mine = plugin.settings["variations"]
+        known = {one["id"] for one in mine}
+        variations = mine + [one for one in self.styles.variations(sid) if one["id"] not in known]
         for part in PARTS:
             plugin.window.editors[part].put(css.get(part, ""))
-        plugin.change(style="standard", **dict.fromkeys(OWN, True))
+        plugin.change(style="standard", variations=variations, **dict.fromkeys(OWN, True))
         plugin.window.show_ticks()
+        plugin.window.variations.fill()
         self.refresh()
         self.show_styling()
 
@@ -574,4 +579,5 @@ class StylesPage:
             return
         if self.plugin.settings["style"] == sid:
             self.plugin.change(style="standard")
+            self.plugin.window.variations.fill()
         self._build()

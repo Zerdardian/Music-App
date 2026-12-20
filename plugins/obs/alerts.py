@@ -2,6 +2,10 @@
 api.shared("obs", "alerts") (None while this plugin is off), and decide what's shown and when."""
 
 import time
+from urllib.parse import quote
+
+from .alertdraw import draw
+from .variations import READY, group_class, sound_class
 
 SIZE = (500, 160)               # same as in alert.html
 ROLL = 1.4                      # seconds that names roll by before the alert shows the right one; same as in alert.html
@@ -18,6 +22,7 @@ class Alerts:
         self._alert = None
         self._until = self._began = 0.0
         self.look = {"size": "large", "from": "left"}
+        self.examples = None    # a function of that plugin: [{"name", "group", "color"}], sounds that the Styling page can show
 
     @property
     def link(self):
@@ -39,10 +44,43 @@ class Alerts:
         self.look = {"size": size, "from": side}
         self.refresh()
 
-    def show(self, title, text="", user="", icon="♪", picture=None, color="", seconds=3.0, roll=(), rare=False):
+    # ------------------------------------------------------------ variations
+    @property
+    def variations(self):
+        """{id: name} of those to choose from: the ready-made ones, and the user's own."""
+        return {**READY, **{one["id"]: one["name"] for one in self.plugin.own_variations}}
+
+    def base(self, variation):
+        """The ready-made one that a variation is, or is made from. (One that's gone is a card.)"""
+        return variation if variation in READY else next(
+            (one["base"] for one in self.plugin.own_variations if one["id"] == variation), "card")
+
+    @staticmethod
+    def class_of(name, group=False):
+        """What a sound (or its group) is called in the CSS."""
+        return group_class(name) if group else sound_class(name)
+
+    def edit_css(self, name=""):
+        """Open the Styling page on the alerts, with CSS for this sound."""
+        self.plugin.edit_alert(name)
+
+    def picture(self, size, variation="card", **about):
+        """About how one looks, as a PIL image of this size: see alertdraw.py."""
+        return draw(size, self.base(variation), **about)
+
+    def preview(self, looks=(), title="", group="", color=""):
+        """The address with examples: looks: for a sound, a random one and a rare one, a list of variations each."""
+        values = {"look": ",".join("+".join(look) for look in looks)} if looks else {}
+        if title:
+            values.update(title=title, color=color or "", classes=",".join(filter(None, (sound_class(title), group_class(group)))))
+        return self.page + "?preview" + "".join(f"&{key}={quote(value, safe=',+')}" for key, value in values.items() if value)
+
+    # ------------------------------------------------------------ showing one
+    def show(self, title, text="", user="", icon="♪", picture=None, color="", seconds=3.0, roll=(), rare=False, variation="card",
+             group=""):
         """Show one, instead of the one that's there. text: the line under it, with {user} where their name goes;
         picture: (bytes, its kind, such as "image/png") instead of the icon; roll: names that roll by first; rare: gold, with
-        sparks. Returns its number, for end()."""
+        sparks; variation: one of self.variations; group: of the sound, for the CSS. Returns its number, for end()."""
         self._number += 1
         now = time.monotonic()
         self._began, self._until = now, now + seconds + (ROLL if roll else 0)
@@ -51,6 +89,8 @@ class Alerts:
         self.plugin.server.alert_picture = (self._number, picture)
         self._alert = {"id": self._number, "title": str(title), "text": str(text), "user": str(user), "icon": str(icon),
                        "picture": self._number if picture is not None else 0, "color": color, "rare": bool(rare),
+                       "variation": variation if variation in self.variations else self.base(variation), "base": self.base(variation),
+                       "classes": list(filter(None, (sound_class(title), group_class(group)))),
                        "roll": [str(name) for name in roll][:40]}
         self.refresh()
         return self._number
@@ -67,4 +107,5 @@ class Alerts:
             self._alert = None
         about = {} if self._alert is None else {**self._alert, "age": round(now - self._began, 2)}
         self.plugin.server.states["alert"] = {"on": self._alert is not None, "look": self.look, "colors": self.plugin.colors,
-                                              "style": self.plugin.style_number("alert"), **about}
+                                              "style": self.plugin.style_number("alert"),
+                                              "variations": {one: self.base(one) for one in self.variations}, **about}

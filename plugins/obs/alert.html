@@ -8,30 +8,38 @@
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; overflow: hidden; background: transparent; }
 body { font-family: "Segoe UI", "Yu Gothic UI", "Malgun Gothic", sans-serif; color: var(--text); display: flex;
-       align-items: center; --text: #fff; --soft: #ffffffb8; --accent: #1db954; --back: 18 20 26; --own: var(--accent); }
+       align-items: center; --text: #fff; --soft: #ffffffb8; --accent: #1db954; --back: 18 20 26; --own: var(--accent);
+       /* what a style changes, for every variation */
+       --fill: rgb(var(--back) / .93); --edge: .25rem solid var(--own); --round: 1.6rem; --sign-round: 1.1rem; --sign: var(--own);
+       --glow: 0 0 #0000; --shine: 0 0 #0000; --shade: none; --ink: var(--text); --ink-soft: var(--soft); --title: var(--ink);
+       --name: var(--own); --outline: #14121c; }
+/* what a variation has of its own, if the style doesn't say something else */
+body:where(.unlocked, .line) { --edge: none; }
+body:where(.bubble) { --edge: none; --fill: #fff; --ink: #1b1b22; --ink-soft: #1b1b22c8; --name: color-mix(in srgb, var(--own) 72%, #000); }
+body:where(.banner) { --edge: .4rem solid #fff; --fill: var(--own); --ink: #fff; --ink-soft: #ffffffe6; --name: #fff; --sign: none; }
 /* parts */
 #panel { position: relative; display: flex; align-items: center; gap: 1.6rem; margin: 2rem; padding: 1.2rem 2.4rem 1.2rem 1.2rem;
-         max-width: calc(100vw - 4rem); border-radius: 1.6rem; background: rgb(var(--back) / .93);
-         border: .25rem solid var(--own); opacity: 0; transform: var(--away);
+         max-width: calc(100vw - 4rem); border-radius: var(--round); background: var(--fill); color: var(--ink);
+         border: var(--edge); box-shadow: var(--glow), var(--shine); text-shadow: var(--shade); opacity: 0; transform: var(--away);
          transition: opacity .35s ease, transform .45s cubic-bezier(.2, 1.3, .4, 1); }
 body.shown #panel { opacity: 1; transform: none; }
 #picture { flex: none; display: flex; align-items: center; justify-content: center; width: 7.6rem; height: 7.6rem; overflow: hidden;
-           border-radius: 1.1rem; background: var(--own); color: #fff; font-size: 4rem; line-height: 1; }
+           border-radius: var(--sign-round); background: var(--sign); color: #fff; font-size: 4rem; line-height: 1; }
 #picture img { width: 100%; height: 100%; object-fit: contain; }
 #picture.own { background: none; }
 #words { min-width: 0; }
+#run, .one { display: contents; }
 #title, #text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#title { font-size: 2.6rem; font-weight: 700; line-height: 1.3; }
-#text { font-size: 1.8rem; line-height: 1.35; color: var(--soft); }
-#text b { font-weight: 600; color: var(--own); }
+#title { font-size: 2.6rem; font-weight: 700; line-height: 1.3; color: var(--title); }
+#text { font-size: 1.8rem; line-height: 1.35; color: var(--ink-soft); }
+#text b { font-weight: 600; color: var(--name); }
+#label { display: none; }
 /* names roll by, for a random one */
 body.rolling #picture { animation: shake .25s linear infinite; }
-body.rolling #title { color: var(--soft); }
+body.rolling #title { color: var(--ink-soft); }
 @keyframes shake { 25% { transform: rotate(-9deg); } 75% { transform: rotate(9deg); } }
 /* a rare one */
-body.rare { --own: #e0b040; }
-body.rare #panel { box-shadow: 0 0 2rem #e0b040b0; }
-body.rare #title { color: #ffe08a; }
+body.rare { --own: #e0b040; --shine: 0 0 2rem #e0b040b0; --title: color-mix(in srgb, #ffd35a 60%, var(--ink)); }
 .spark { position: absolute; width: .7rem; height: .7rem; border-radius: 50%; background: #ffe08a; pointer-events: none;
          animation: spark 1.5s ease-out forwards; }
 @keyframes spark { 0% { opacity: 0; transform: scale(.4); } 20% { opacity: 1; }
@@ -41,13 +49,109 @@ body.left { --away: translateX(-6rem); }
 body.right { --away: translateX(6rem); justify-content: flex-end; }
 body.top { --away: translateY(-4rem); justify-content: center; }
 body.bottom { --away: translateY(4rem); justify-content: center; }
+
+/* variation: unlocked. The circle drops in, then it opens to the side. */
+body.unlocked #panel { gap: 0; padding: 0; border-radius: 6rem; transform: translateY(-9rem); }
+body.unlocked.bottom #panel { transform: translateY(9rem); }
+body.unlocked.shown #panel { transform: none; }
+body.unlocked #picture { width: 10rem; height: 10rem; border-radius: 50%; font-size: 5rem; box-shadow: 0 0 0 .5rem rgb(255 255 255 / .22); }
+body.unlocked #words { max-width: 0; padding: 0; overflow: hidden; transition: max-width .55s ease, padding .55s ease; }
+body.unlocked.shown #words { max-width: 36rem; padding: 0 3.4rem 0 2.2rem; transition-delay: .4s; }
+body.unlocked #label { display: block; font-size: 1.5rem; line-height: 1.3; letter-spacing: .08em; text-transform: uppercase;
+                       white-space: nowrap; opacity: .7; }
+body.unlocked #text { font-size: 1.7rem; }
+body.unlocked.right #panel { flex-direction: row-reverse; }
+body.unlocked.right.shown #words { padding: 0 2.2rem 0 3.4rem; }
+
+/* variation: bubble. The picture says it. */
+body.bubble #panel { align-items: flex-end; gap: 2.4rem; padding: 0; border: none; background: none; box-shadow: none;
+                     transform: scale(.2); transform-origin: 4rem 100%; }
+body.bubble.shown #panel { transform: none; }
+body.bubble #picture { width: 8.8rem; height: 8.8rem; border-radius: 50%; font-size: 4.4rem; }
+body.bubble.shown:not(.rolling) #picture { animation: wobble .7s ease-in-out infinite alternate; }
+body.bubble #words { position: relative; margin-bottom: 2rem; padding: 1.4rem 2.4rem; border-radius: calc(var(--round) * 1.5);
+                     background: var(--fill); border: var(--edge); box-shadow: var(--glow), var(--shine); }
+body.bubble #words::before { content: ""; position: absolute; left: -1rem; bottom: 1.4rem; width: 3rem; height: 3rem;
+                             background: var(--tail, var(--fill)); border: var(--edge); transform: rotate(45deg) skew(10deg, 10deg);
+                             clip-path: polygon(-30% -30%, 130% 130%, -30% 130%); }
+body.bubble #title { font-size: 2.8rem; }
+@keyframes wobble { from { transform: rotate(-7deg); } to { transform: rotate(7deg) scale(1.05); } }
+body.bubble.right #panel { flex-direction: row-reverse; transform-origin: calc(100% - 4rem) 100%; }
+body.bubble.right #words::before { left: auto; right: -1rem; clip-path: polygon(-30% -30%, 130% -30%, 130% 130%); }
+
+/* variation: banner. Over the full width; it opens from the middle. */
+body.banner #panel { justify-content: center; width: 100vw; max-width: none; height: 11.4rem; margin: 0; padding: 0 2rem; gap: 2.4rem;
+                     border-radius: 0; border-left: none; border-right: none; opacity: 1; transform: none;
+                     clip-path: inset(-3rem 50%); transition: clip-path .5s cubic-bezier(.6, 0, .2, 1); }
+body.banner.shown #panel { clip-path: inset(-3rem 0); }
+body.banner #picture { font-size: 5rem; }
+body.banner #title { font-size: 3.3rem; line-height: 1.25; }
+body.banner #text { font-size: 2rem; }
+body.banner.rare { --title: var(--ink); }
+
+/* variation: letters. Only the words; they bounce in one by one. */
+body.letters #panel { gap: 1.4rem; padding: 0 1rem; border: none; background: none; box-shadow: none; text-shadow: none;
+                      transform: rotate(-4deg); }
+body.letters #picture:not(.own) { display: none; }
+body.letters #words { text-align: center; }
+body.letters #title, body.letters #text { overflow: visible; --o: .06em;
+  text-shadow: calc(-1 * var(--o)) calc(-1 * var(--o)) 0 var(--outline), 0 calc(-1 * var(--o)) 0 var(--outline),
+               var(--o) calc(-1 * var(--o)) 0 var(--outline), var(--o) 0 0 var(--outline), var(--o) var(--o) 0 var(--outline),
+               0 var(--o) 0 var(--outline), calc(-1 * var(--o)) var(--o) 0 var(--outline), calc(-1 * var(--o)) 0 0 var(--outline); }
+body.letters #title { font-size: calc(6rem * var(--fit, 1)); font-weight: 900; line-height: 1.1; color: var(--own); }
+body.letters #text { margin-top: .7rem; font-size: calc(2.3rem * var(--fit, 1)); font-weight: 700; color: #fff; --o: .11em; }
+body.letters #text b { font-weight: 800; color: #fff; }
+#title span { display: inline-block; white-space: pre; }
+body.letters.shown:not(.rolling) #title span { animation: bounce .55s calc(var(--i) * 1ms) cubic-bezier(.3, 1.6, .5, 1) backwards; }
+@keyframes bounce { from { opacity: 0; transform: translateY(-5rem) scale(1.5) rotate(20deg); } }
+
+/* variation: line. The text runs by in a thin line. */
+body.line #panel { width: 100vw; max-width: none; height: 5.6rem; margin: 0; padding: 0 0 0 1.8rem; gap: 1.8rem; border-radius: 0;
+                   border-left: 1.2rem solid var(--own); border-right: none; transform: translateX(-100%);
+                   transition: opacity .35s ease, transform .5s ease-out; }
+body.line.right #panel { transform: translateX(100%); }
+body.line.top #panel { transform: translateY(-6rem); }
+body.line.bottom #panel { transform: translateY(6rem); }
+body.line.shown #panel { transform: none; }
+body.line #picture { width: 4.2rem; height: 4.2rem; }
+body.line #picture:not(.own) { display: none; }
+body.line #words { flex: 1; display: flex; align-items: center; gap: 2.4rem; font-size: 2.3rem; }
+body.line #label { display: block; flex: none; font-weight: 800; text-transform: uppercase; white-space: nowrap; }
+body.line #run { flex: 1; min-width: 0; display: flex; overflow: hidden; }
+body.line .one { flex: none; display: flex; align-items: baseline; gap: .9rem; padding-right: 6rem; }
+body.line.shown:not(.rolling) .one { animation: run var(--time, 6s) 1s linear infinite; }
+body.line #title, body.line #text { flex: none; font-size: 2.3rem; overflow: visible; }
+@keyframes run { to { transform: translateX(-100%); } }
+
 /* small: without much movement, for a busy game */
-body.small #panel { padding: .5rem 1.4rem .5rem .5rem; gap: 1rem; border-width: .2rem; transform: none; transition: opacity .4s ease; }
-body.small #picture { width: 3.8rem; height: 3.8rem; font-size: 2.1rem; border-radius: .9rem; animation: none; }
-body.small #words { display: flex; align-items: baseline; gap: .9rem; }
-body.small #title { font-size: 1.8rem; }
-body.small #text { font-size: 1.5rem; }
-body.small .spark { display: none; }
+html body.small #panel { padding: .5rem 1.4rem .5rem .5rem; gap: 1rem; border-width: .2rem; transform: none; transition: opacity .4s ease; }
+html body.small #picture { width: 3.8rem; height: 3.8rem; font-size: 2.1rem; border-radius: .9rem; animation: none; }
+html body.small #words { display: flex; align-items: baseline; gap: .9rem; }
+html body.small #title { font-size: 1.8rem; }
+html body.small #text { font-size: 1.5rem; }
+html body.small .spark { display: none; }
+html body.small.unlocked #panel { padding: 0; gap: 0; }
+html body.small.unlocked #picture { width: 4.6rem; height: 4.6rem; border-radius: 50%; box-shadow: none; }
+html body.small.unlocked #words, html body.small.unlocked.shown #words { max-width: 36rem; padding: 0 1.8rem 0 1.1rem; transition: none; }
+html body.small.unlocked #label { display: none; }
+html body.small.bubble #panel { padding: 0; gap: 1.7rem; }
+html body.small.bubble #picture { width: 4.6rem; height: 4.6rem; border-radius: 50%; animation: none; }
+html body.small.bubble #words { margin-bottom: 1rem; padding: .6rem 1.4rem; border-width: .2rem; }
+html body.small.bubble #words::before { border-width: .2rem; width: 1.4rem; height: 1.4rem; left: -.7rem; bottom: .9rem; }
+html body.small.bubble.right #words::before { left: auto; right: -.7rem; }
+html body.small.banner #panel { height: 4.6rem; padding: 0 2rem; opacity: 0; clip-path: none; }
+html body.small.banner.shown #panel { opacity: 1; }
+html body.small.banner #picture { font-size: 2.4rem; }
+html body.small.letters #panel { padding: 0 1rem; transform: rotate(-2deg); }
+html body.small.letters #title { font-size: calc(3rem * var(--fit, 1)); --o: .11em; }
+html body.small.letters.shown #title span { animation: none; }
+html body.small.letters #text { margin: 0; font-size: calc(1.7rem * var(--fit, 1)); --o: .12em; }
+html body.small.line #panel { height: 3.8rem; padding: 0 0 0 1.4rem; border-left-width: .8rem; }
+html body.small.line #picture { width: 3rem; height: 3rem; }
+html body.small.line #words { align-items: center; gap: 1.6rem; font-size: 1.7rem; }
+html body.small.line #title, html body.small.line #text { font-size: 1.7rem; }
+/* (while another variation is put in place) */
+body.still, body.still * { transition: none !important; animation: none !important; }
 [hidden] { display: none !important; }
 
 /* end of parts */
@@ -58,19 +162,23 @@ html.preview { background: linear-gradient(120deg, #35506b, #6b4a63 55%, #97724f
 <style id="colors"></style>
 <style id="own"></style>
 </head>
-<body class="left">
+<body class="left card">
 <div id="panel">
   <div id="picture"></div>
-  <div id="words"><div id="title"></div><div id="text"></div></div>
+  <div id="words">
+    <div id="label"></div>
+    <div id="run"><div class="one"><div id="title"></div><div id="text"></div></div></div>
+  </div>
 </div>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
 const SIZE = [500, 160], ROLL = 1.4;
-const preview = new URLSearchParams(location.search).has("preview");
+const LABELS = { unlocked: "Sound unlocked", line: "Just in" };
+const asked = new URLSearchParams(location.search), preview = asked.has("preview");
 if (preview) document.documentElement.classList.add("preview");
 const opened = performance.now();
-let shown = 0, style = 0, timers = [];
+let shown = 0, style = 0, timers = [], base = "card", classes = ["card"];
 
 function scale() {
   let size = Math.min(innerWidth / SIZE[0], innerHeight / SIZE[1]) * 10;
@@ -78,15 +186,73 @@ function scale() {
   document.documentElement.style.fontSize = size + "px";
 }
 
-// Without an alert, the preview has examples: a sound, a random one and a rare one.
+// Without an alert, the preview has examples: a sound, a random one and a rare one. The address can say how they look:
+// look=bubble,card,banner (for each of those; more with a + between them), and title, group, color and classes of the sound.
 const EXAMPLES = [
   { title: "Sad trombone", text: "for {user}", user: "PixelFox", icon: "♪", color: "#e0508a", roll: [], rare: false },
   { title: "Applause", text: "{user} rolled the dice", user: "Zed", icon: "⚄", color: "#5b8dd6", rare: false,
     roll: ["Coin", "Level up", "Crickets", "Booo", "Cheering", "Ba dum tss", "Game over"] },
   { title: "Golden fanfare", text: "{user} got a rare one!", user: "Mika", icon: "★", color: "", rare: true, roll: [] }];
+const LOOKS = (asked.get("look") || "card").split(",").map(look => look.split(/[+ ]/));
 function example(state) {
   const at = (performance.now() - opened) / 1000, n = Math.floor(at / 5.5), age = at % 5.5;
-  return { ...state, ...EXAMPLES[n % 3], id: n + 1, picture: 0, age, on: age < 4.6 };
+  const looks = LOOKS[n % 3] || LOOKS[0], look = looks[Math.floor(n / 3) % looks.length];
+  const one = { ...state, ...EXAMPLES[n % 3], id: n + 1, picture: 0, age, on: age < 4.6, variation: look,
+                base: state.variations?.[look] || "card", classes: asked.has("classes") ? asked.get("classes").split(",") : [] };
+  if (asked.has("title")) one.title = asked.get("title").slice(0, 60);
+  if (asked.has("color") && !one.rare) one.color = asked.get("color");
+  return one;
+}
+
+// The classes of body: the variation (one of the user's has those of the one it's made from too), the sound and its group.
+function dress(state) {
+  const body = document.body, now = [...new Set([state.base || "card", state.variation || "card", ...(state.classes || [])])]
+    .filter(name => name && !/\s/.test(name));
+  if (now.join() === classes.join()) return;
+  body.classList.add("still");            // (no movement from the old one to the new one)
+  body.classList.remove("shown", ...classes);
+  body.classList.add(...now);
+  classes = now;
+  base = state.base || "card";
+  $("label").textContent = LABELS[base] || "";
+  $("panel").getBoundingClientRect();
+  body.classList.remove("still");
+  $("panel").getBoundingClientRect();
+}
+
+function title(text) {
+  const element = $("title");
+  element.textContent = text;
+  if (base !== "letters") return;
+  element.setAttribute("aria-label", text);
+  const step = Math.min(45, 900 / Math.max(1, text.length));       // ms between two letters
+  element.replaceChildren(...Array.from(text, (letter, i) => {
+    const span = document.createElement("span");
+    span.textContent = letter;
+    span.style.setProperty("--i", Math.round(i * step));
+    return span;
+  }));
+}
+
+// Big letters: smaller if they don't fit.
+function fit() {
+  if (base !== "letters") return;
+  const rem = parseFloat(document.documentElement.style.fontSize), parts = [$("title"), $("text")];
+  parts.forEach(part => part.style.setProperty("--fit", 1));
+  const sign = $("picture").classList.contains("own") ? $("picture").offsetWidth + 1.4 * rem : 0;
+  const room = innerWidth - 7 * rem - sign, wide = parts.map(part => part.hidden ? 0 : part.scrollWidth);
+  if (document.body.classList.contains("small")) wide.fill(wide[0] + wide[1] + rem);
+  parts.forEach((part, i) => part.style.setProperty("--fit", Math.max(.25, Math.min(1, room / Math.max(1, wide[i])))));
+}
+
+// The line: the same text again and again, so there's no gap.
+function run() {
+  document.querySelectorAll(".one ~ .one").forEach(copy => copy.remove());
+  if (base !== "line" || document.body.classList.contains("rolling")) return;
+  const one = document.querySelector(".one"), rem = parseFloat(document.documentElement.style.fontSize);
+  const wide = Math.max(1, one.getBoundingClientRect().width);
+  for (let i = Math.min(12, Math.ceil(innerWidth / wide)); i > 0; i--) one.after(one.cloneNode(true));
+  $("run").style.setProperty("--time", wide / rem / 11 + "s");
 }
 
 function say(element, text, user) {
@@ -127,13 +293,16 @@ function result(state) {
   body.classList.remove("rolling");
   body.classList.toggle("rare", state.rare);
   picture(state);
-  $("title").textContent = state.title;
+  title(state.title);
   say($("text"), state.text, state.user);
+  fit();
+  run();
   if (state.rare) sparks();
 }
 
 function start(state) {
   const body = document.body;
+  dress(state);
   timers.forEach(clearTimeout);
   timers = [];
   document.querySelectorAll(".spark").forEach(spark => spark.remove());
@@ -151,9 +320,11 @@ function start(state) {
   const steps = 13;
   for (let i = 0; i < steps; i++) {
     const at = left * Math.pow(i / steps, 1.7);
-    timers.push(setTimeout(() => { $("title").textContent = state.roll[i % state.roll.length]; }, at * 1000));
+    timers.push(setTimeout(() => { title(state.roll[i % state.roll.length]); fit(); }, at * 1000));
   }
-  $("title").textContent = state.roll[0];
+  title(state.roll[0]);
+  fit();
+  run();
   timers.push(setTimeout(() => {
     if (!state.rare && state.color) body.style.setProperty("--own", state.color);
     result(state);

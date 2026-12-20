@@ -154,8 +154,13 @@ ALERT = """/* This comes on top of the standard look. The parts:
    #picture   the picture, or the sign (#picture.own: your picture)
    #title     the name of the sound
    #text      the line under it (#text b: the viewer's name)
+   #label     "Sound unlocked" and "Just in"
    .spark     the sparks around a rare one
 
+   body.card  body.unlocked  body.bubble  body.banner
+   body.letters  body.line           the variation, or yours
+   body.sound-sad-trombone           only this sound
+   body.group-jokes                  every sound in this group
    body.left  body.right  body.top  body.bottom
                                      where it comes from
    body.small                        the small one
@@ -165,10 +170,20 @@ ALERT = """/* This comes on top of the standard look. The parts:
 
    var(--own)                        the colour of this alert
    var(--accent)  var(--text)  var(--soft)   the colours
-   1rem is 10 pixels, and grows along with the size in OBS */
+   1rem is 10 pixels, and grows along with the size in OBS
 
-#panel {
-  border-radius: 3rem;
+   These change every variation at once: */
+
+body {
+  --fill: #1b1030e0;                 /* the background */
+  --edge: .3rem solid var(--own);    /* the line around it */
+  --round: 2.4rem;                   /* its corners */
+  --ink: #fff;                       /* the letters */
+}
+
+/* Only one sound */
+body.sound-sad-trombone #picture {
+  animation: shake .5s infinite;
 }
 """
 

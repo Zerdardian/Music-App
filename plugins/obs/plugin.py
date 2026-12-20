@@ -5,7 +5,8 @@
     countdown.html  the same for the countdown to the start of the stream, or a break: a source of its own
     big.html      the same for the big screen: the song and the countdown on a whole screen
     queue.html    the same for the songs that come next; queue.py has what's in it
-    alert.html    the same for alerts of other plugins, such as a sound; see alerts.py
+    alert.html    the same for alerts of other plugins, such as a sound; see alerts.py. variations.py has the ways it can look, and
+                  alertdraw.py draws them for Settings
     styles.py     the styles to choose from
     styling.py    the user's own CSS or SCSS, on top of that
     scenes.py     the music follows the scenes in OBS; connection.py talks to OBS
@@ -27,7 +28,8 @@ from .server import Server
 from .styles import PARTS, Styles, with_own
 from .styling import Styling, installed
 from .switching import Switches
-from .window import PAGES, OverlayWindow
+from .variations import clean
+from .window import PAGES, STYLING, OverlayWindow
 
 DEFAULTS = {"port": 8767,
             "layout": "bar",        # bar, card or words
@@ -70,6 +72,7 @@ DEFAULTS = {"port": 8767,
             "big_back": "cover",    # cover (blurred), color (of the cover), dark or none
             "big_own_style": True,
             "alert_own_style": True,    # (its choices are those of the plugin that shows it)
+            "variations": [],       # the user's own ones of an alert, see variations.py
             "style": "standard",    # for all of them, see styles.py
             # The music follows the scenes in OBS, see scenes.py
             "soon_stream": "no",    # “Starting soon” also starts the stream: no, now or end, see golive.py
@@ -117,6 +120,7 @@ class Overlay:
     def __init__(self, api):
         self.api = api
         self.settings = {**DEFAULTS, **api.load_settings({})}
+        self.settings["variations"] = clean(self.settings["variations"])
         self.window = None
         self.server = Server()
         self._song = None           # path of the song the state is about
@@ -205,6 +209,19 @@ class Overlay:
         """The user's own CSS for each page."""
         return {"song": self.styling, "countdown": self.count_styling, "queue": self.queue_styling,
                 "big": self.big_styling, "alert": self.alert_styling}
+
+    @property
+    def own_variations(self):
+        """The variations of an alert that the user made, and those of the style in use."""
+        mine = self.settings["variations"]
+        known = {one["id"] for one in mine}
+        return mine + [one for one in self.styles.variations(self.settings["style"]) if one["id"] not in known]
+
+    def edit_alert(self, name=""):
+        """Open the CSS of the alerts, with something to start from for a sound with this name."""
+        self.api.open_settings(STYLING)
+        if self.window is not None:
+            self.window.edit_alert(name)
 
     def _styled(self):
         if not hasattr(self, "styles"):         # (still starting)

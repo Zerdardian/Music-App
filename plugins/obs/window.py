@@ -8,6 +8,8 @@ from tkinter import messagebox, ttk
 
 from . import styling
 from .pages import ScenesPage, StylesPage, SwitchesPage
+from .variationpanel import VariationPanel
+from .variations import has_css, sound_class
 
 PAGES = ("Overlay", "Countdown", "Queue", "Big screen", "Scenes", "Scene switches", "Styles", "Styling")
 OVERLAY, COUNTDOWN, QUEUE, BIG, SCENES, SWITCHES, STYLES, STYLING = range(8)
@@ -197,6 +199,30 @@ class StyleEditor:
         self.editor.edit_separator()
         self.editor.replace("1.0", "end-1c", text)
         self.editor.edit_separator()
+
+    def add(self, text):
+        """Put this at the end, and go there. It can be undone with Ctrl+Z."""
+        now = self.editor.get("1.0", "end-1c")
+        before = "" if not now.strip() else "\n\n" if not now.endswith("\n") else "\n"
+        self.editor.edit_separator()
+        line = int(self.editor.index("end-1c").split(".")[0]) + before.count("\n")
+        self.editor.insert("end-1c", before + text)
+        self.editor.edit_separator()
+        self._go_to(line)
+
+    def _go_to(self, line):
+        self.editor.mark_set("insert", f"{line}.0")
+        self.editor.see("end")
+        self.editor.see(f"{line}.0")
+        self.editor.focus_set()
+
+    def go_to_class(self, name):
+        """Go to the CSS for this class. Returns False if there isn't any."""
+        text = self.editor.get("1.0", "end-1c")
+        at = has_css(text, name)
+        if at >= 0:
+            self._go_to(text.count("\n", 0, at) + 1)
+        return at >= 0
 
     def refresh(self):
         """Tell how the styling is doing."""
@@ -478,6 +504,7 @@ class OverlayWindow:
                             command=self._show_style).pack(side="left", padx=(0, 14))
             self.style_frames[key] = ttk.Frame(page)
         plugin, frames = self.plugin, self.style_frames
+        left = ttk.Frame(frames["alert"])
         self.editors = {
             "song": StyleEditor(plugin, frames["song"], self.win, plugin.styling, "own_style",
                                 (styling.OVERVIEW, "overlay.html"), self._preview, example=True),
@@ -487,14 +514,24 @@ class OverlayWindow:
                                  (styling.QUEUE, "queue.html"), lambda: self._preview(plugin.queue_page)),
             "big": StyleEditor(plugin, frames["big"], self.win, plugin.big_styling, "big_own_style",
                                (styling.BIG, "big.html"), lambda: self._preview(plugin.big_page)),
-            "alert": StyleEditor(plugin, frames["alert"], self.win, plugin.alert_styling, "alert_own_style",
+            "alert": StyleEditor(plugin, left, self.win, plugin.alert_styling, "alert_own_style",
                                  (styling.ALERT, "alert.html"), lambda: self._preview(plugin.alerts.page))}
+        self.variations = VariationPanel(plugin, frames["alert"], self.win, self.editors["alert"])
+        left.pack(side="left", fill="both", expand=True)
         self._show_style()
 
     def _show_style(self):
         OverlayWindow.last_style = self.which.get()
         for key, frame in self.style_frames.items():
             frame.pack(fill="both", expand=True) if key == self.which.get() else frame.pack_forget()
+
+    def edit_alert(self, name=""):
+        """The CSS of the alerts, for a sound with this name. (Also from the Sound effects plugin.)"""
+        self.which.set("alert")
+        self._show_style()
+        editor, found = self.editors["alert"], sound_class(name)
+        if name and not editor.go_to_class(found):
+            editor.add(f"/* Only “{name.replace('*/', '')}” */\nbody.{found} #title {{\n  color: #ffd84a;\n}}\n")
 
     def refresh_styling(self):
         for editor in self.editors.values():
