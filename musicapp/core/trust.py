@@ -14,6 +14,17 @@ import os
 from .jsonfile import load_json
 
 LIST = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins.json")
+# Plugins that came with the player before: id -> fingerprints of all their versions from then. An update of the player
+# leaves them where they are, and if the user had one on, it stays on.
+MOVED_OUT = {"youtube": {
+    "21f8de10fabbc4289034d4203c835734705dafcdc01d76cd6106ae04d260662a",
+    "81886d917790ba8699d3b00d599cc9b33679babc8e0bdada8b9fe5d3971f3cfc",
+    "6dcf78f31187e92973480e7953d5a71c5cd554d82ff8b676f1458e5423cd4e3e",
+    "a43bd780aa04d5168abd68b9101b987614abebf8e1d745e8c142056c78a8cfc0",
+    "bab4cc3cf9223ffba1df1d324d6261f80e3ac0f05a5e4eb9d6fab4a2a7895c22",
+    "c085a88bc603a77ea3da3153e83856c5a860b2a48b8e8260f7d8951055400b9f",
+    "0e27d11f5254585a7d2a7142f0199aeae03fb491a79dff10d6730853f804659c",
+}}
 _WINDOWS = ("desktop.ini", "thumbs.db")     # made by Explorer
 
 

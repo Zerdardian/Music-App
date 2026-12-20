@@ -10,7 +10,6 @@
 !/plugins/obs/
 !/plugins/soundeffects/
 !/plugins/twitch/
-!/plugins/youtube/
 
 # Made by Python
 __pycache__/

@@ -876,7 +876,12 @@ class PluginManager:
         if self.paused:
             self.log("the player was started without plugins")
             return
+        standard = trust.standard()
         for pid in list(self.enabled):
+            if pid in self.plugins and pid not in standard and pid not in self.trusted and \
+                    self.plugins[pid].fingerprint in trust.MOVED_OUT.get(pid, ()):
+                self.trust(self.plugins[pid])       # (it came with the player when the user turned it on)
+                self.log(f"[{pid}] doesn't come with the player any more; it stays on")
             if pid in self.plugins and not self.start(pid):
                 info = self.plugins[pid]
                 if not (info.standard or info.fingerprint == self.trusted.get(pid)):

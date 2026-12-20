@@ -23,7 +23,6 @@ Your library, playlists and settings are kept in the `data` folder. Updates don'
 ## Plugins
 
 Some ready made plugins are already here. You can turn them on in **Settings › Plugins**. What are they?
-- **YouTube downloader:** also needs `yt-dlp` and ffmpeg.
 
 For streamers:
 - **Twitch:** song requests from your chat. Also needs `websockets`.

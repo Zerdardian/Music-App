@@ -25,6 +25,8 @@ wasn't kept.
 - Music files and folders from Explorer can be dropped on a tool that uses them, such as Sound effects. - 1.20.0
 - When two plugins make the music softer at the same time (a scene in OBS and a sound), they no longer undo each
   other. - 1.20.0
+- The YouTube plugin doesn't come with the player any more: it's a plugin to download now. If you have it, it stays, and it
+  stays on, with your settings. New versions of it come as a zip file, for “Add a plugin…”. - 1.20.0
 - Plugins can be used from a Stream Deck: the new keys for sound effects work this way. - 1.20.0
 - Fixed: a plugin with a mistake in its list of modules could stop the player from starting. - 1.20.0
 - Plugins can see what plays next: the songs in Up next, and then those of the list that's playing. The OBS overlay
@@ -531,6 +533,8 @@ wasn't kept.
 - A chat message for each new song - 1.0.0
 
 ### YouTube downloader
+Since 1.3.1 (2026-12-20) it doesn't come with the player any more, and has a changelog of its own.
+
 **1.3.0** (2026-12-15)
 - Follow a playlist: tick “Follow this playlist” under a YouTube playlist on the Find page. Songs that are
   added to it later download by themselves, also into the player's playlist. Followed playlists are
