@@ -291,11 +291,19 @@ class SongDrag:
             self.app.new_playlist(songs)
 
     # ------------------------------------------------------------ files from outside the player
-    def files_over(self, what, x_root, y_root):
-        """Files are dragged over the window: show where they'd go. `what` describes them."""
+    def files_over(self, what, x_root, y_root, tool=None):
+        """Files are dragged over the window: show where they'd go. `what` describes them. tool: the host of the
+        tool they're over, if that takes files."""
         if self._ghost is None:
             self._make_ghost(what)
         self._pointer = (x_root, y_root)
+        if tool is not None:
+            self.app.drop_sign.hide()
+            self._set_target(None)
+            self._action.configure(fg=self.accent, text=f"Add to {tool.name}")
+            self._ghost.geometry(f"+{x_root + 16}+{y_root + 14}")
+            self._ghost.lift()
+            return
         self._scroll_side()
         target = self._target_at(x_root, y_root)
         if self.lists:
@@ -384,7 +392,11 @@ class FilesFromOutside:
             elif event[0] == "over":
                 over = event[1:]       # (only the last one matters)
             else:
-                if event[0] == "drop" and self._what and not app.root.grab_current():
+                tool = app.tools.takes_files(*event[2:]) if event[0] == "drop" else None
+                if tool is not None and self._what and not app.root.grab_current():
+                    app.drag.files_gone()
+                    tool.call("drop_files", event[1])
+                elif event[0] == "drop" and self._what and not app.root.grab_current():
                     app.drag.files_over(self._what, *event[2:])
                     target = app.drag._target
                     on_side = bool(target and target[2] is app.nav_pl)     # on a playlist in the sidebar
@@ -393,7 +405,7 @@ class FilesFromOutside:
                     app.drag.files_gone()
                 self._what = over = None
         if over and self._what and not app.root.grab_current():    # (not while a dialog is open)
-            app.drag.files_over(self._what, *over)
+            app.drag.files_over(self._what, *over, app.tools.takes_files(*over))
         while not self._found.empty():
             app.take_files(*self._found.get())
 

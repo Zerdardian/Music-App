@@ -213,6 +213,7 @@ class Player:
         self._next = None        # for "load": [path, start, gain] of the song skipped to
         self.on_error = None     # called with (path, exception) if that song can't be loaded
         self.device = None       # output device name; None = system default
+        self.on_output_change = None    # called right before the output is closed and opened again
         self.equalizer = Equalizer()
         self._large_buffer = False
         self._init_mixer(None)
@@ -265,6 +266,8 @@ class Player:
         self.stop_preview()
         pygame.mixer.music.stop()
         self.equalizer.detach()
+        if self.on_output_change is not None:
+            self.on_output_change()
         pygame.mixer.quit()
         ok = True
         try:

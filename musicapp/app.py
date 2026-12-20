@@ -670,6 +670,7 @@ class MusicApp:
 
         self.plugins = PluginManager(self, PLUGINS_DIR, os.path.join(DATA_DIR, "plugins"),
                                      DayLog(os.path.join(DATA_DIR, "logs", "plugins")))
+        self.player.on_output_change = lambda: self.plugins.emit("output_changing")
         self.plugins.on_change = self._refresh_plugin_nav
         root.report_callback_exception = self.plugins.callback_failed
         self._build_styles()

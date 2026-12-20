@@ -84,6 +84,14 @@ class ToolsPanel:
     def host(self, pid):
         return self.hosts.get(pid)
 
+    def takes_files(self, x, y):
+        """The host of the tool at that place of the screen, if files can be dropped on it; otherwise None."""
+        host, frame = self.hosts.get(self.current), self.frame
+        if not self.is_open or host is None or not callable(getattr(host.made, "drop_files", None)):
+            return None
+        x, y = x - frame.winfo_rootx(), y - frame.winfo_rooty()
+        return host if 0 <= x < frame.winfo_width() and 0 <= y < frame.winfo_height() else None
+
     def counts_changed(self):
         total = sum(h.count for h in self.hosts.values())
         button = self.app.arranger.parts.get("tools")

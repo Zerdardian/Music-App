@@ -42,7 +42,7 @@ from .core.tags import prepare_cover
 from .core.themes import DEFAULT_THEME, accent_from_cover
 from .ui import fonts, soon, stream
 
-EVENTS = ("song_started", "song_skipped", "library_changed", "songs_moved", "app_closing")
+EVENTS = ("song_started", "song_skipped", "library_changed", "songs_moved", "output_changing", "app_closing")
 _ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
 
 
@@ -167,8 +167,9 @@ class PluginAPI:
         ttk.Frame). It stays made while the panel is closed, until the plugin is turned off. host.show() opens
         the panel on it, host.shown tells if it's on screen now, and host.set_count(n) puts a number next to
         its name and on the button (0: none), such as how many downloads are running. build can return an
-        object with shown() (it's on screen now), hidden() (the panel was closed, or another tool is shown)
-        and closed() (it's taken away: the plugin is turned off)."""
+        object with shown() (it's on screen now), hidden() (the panel was closed, or another tool is shown),
+        closed() (it's taken away: the plugin is turned off) and drop_files(paths) (music files or folders from
+        Explorer were dropped on it; without it, they go to the library)."""
         self._tool = (" ".join(str(name).split()) or self.name, build)
         self._manager.changed()
 
@@ -374,9 +375,15 @@ class PluginAPI:
 
     def set_level(self, part, seconds=2):
         """Make the music softer, on top of the user's own volume: part 1 is as loud as they chose, 0.4 is 40% of
-        that. It changes slowly, and goes back when the plugin is turned off."""
+        that. It changes slowly, and goes back when the plugin is turned off. When more plugins do this, it
+        adds up: 40% of 50% is 20%."""
         self._level = part
-        self._app.player.glide("level", part, seconds)
+        self._app.player.glide("level", self._manager.level(self), seconds)
+
+    @property
+    def output(self):
+        """The name of the output the music plays on, or None for the standard one of Windows."""
+        return self._app.player.device
 
     def last_song(self, path=None, fade=8, done=None):
         """Stop the music after one last song: this one, or None for the one that plays now. It fades out in its last
@@ -1044,6 +1051,14 @@ class PluginManager:
             if info.running:
                 for callback in list(info.api._events[event]):
                     self.guard(info, callback, *args)
+
+    def level(self, api):
+        """How loud the music is with what this plugin and all the running ones want, see PluginAPI.set_level()."""
+        part = api._level
+        for info in self.plugins.values():
+            if info.api is not None and info.api is not api:
+                part *= info.api._level
+        return part
 
     def sidebar_items(self):
         """[(plugin info, label, callback)] of the running plugins."""

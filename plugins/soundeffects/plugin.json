@@ -1,0 +1,8 @@
+{
+  "id": "soundeffects",
+  "name": "Sound effects",
+  "version": "1.0.0",
+  "description": "Your own short sounds on tiles, next to the music and also on an output of their own.",
+  "author": "Music Player",
+  "min_app_version": "1.20.1"
+}

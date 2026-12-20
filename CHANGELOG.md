@@ -9,7 +9,11 @@ wasn't kept.
 
 ## Music Player
 
-### 1.20.0 (2026-12-20)
+### 1.20.1 (2026-12-20)
+- New plugin: Sound effects. Your own short sounds on tiles in the Tools panel, next to the music. See below. - 1.20.1
+- Music files and folders from Explorer can be dropped on a tool that uses them, such as Sound effects. - 1.20.1
+- When two plugins make the music softer at the same time (a scene in OBS and a sound), they no longer undo each
+  other. - 1.20.1
 - Add a plugin: Settings › Plugins › Downloaded › “Add a plugin…”, for a plugin you downloaded as a zip file. You can
   also drop the file on that page. It's off until you say yes, and if it can't be added, the player tells you why:
   it isn't a plugin, it isn't safe, it needs a newer player, … - 1.20.0
@@ -327,6 +331,12 @@ wasn't kept.
 - Says "Paused" while the music is paused, for 10 minutes at most.
 - Connects by itself when Discord is open, without logging in.
 - Choose what to show, and what's in the list of people after "Listening to".
+
+### Sound effects
+**1.0.0** (2026-12-20)
+- Your sounds on tiles, in groups: click one to play it, or let the player pick a random one.
+  Each sound has its own volume, the part of it that plays, and how often it's picked. The sounds can have their own
+  output, such as a channel in Wave Link. Choose what the music does meanwhile, and if a new sound waits for its turn.
 
 ### OBS overlay
 **1.4.0** (2026-12-20)
