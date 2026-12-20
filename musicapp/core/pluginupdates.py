@@ -20,7 +20,7 @@ from typing import NamedTuple
 from .addplugin import AddError
 from .updater import RAW, WEB, UpdateError, _get
 
-EVERY = 6 * 3600            # seconds between looking by itself
+EVERY = 3600                # seconds between looking by itself (GitHub can be a few minutes behind)
 AGAIN = 10 * 60             # the same when the page with plugins is opened
 TOO_BIG = 200_000_000       # bytes of a zip file
 NEWS = 700                  # characters of what's new, at most
