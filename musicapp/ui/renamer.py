@@ -6,11 +6,14 @@ from tkinter import ttk
 
 from ..core import renaming
 from . import fonts
+from .fields import FieldMenu
 from .playlistfiles import _Dialog
 
 RED, YELLOW = "#e5484d", "#e0a100"
 ADD = (("Track", "{track}"), ("Disc", "{disc}"), ("Title", "{title}"), ("Artist", "{artist}"), ("Album", "{album}"),
        ("Album artist", "{album artist}"), ("Year", "{year}"))
+WORDS = [("track", "the track number"), ("disc", "the disc number"), ("title", "the title"), ("artist", "the artist"),
+         ("album", "the album"), ("album artist", "the artist of the album"), ("year", "the year")]
 SAYS = {renaming.SAME: ("Already called this", "same"),
         renaming.NO_TITLE: ("No title: stays as it is", "warn"),
         renaming.EMPTY: ("No song info for this name: stays as it is", "warn"),
@@ -50,6 +53,7 @@ class RenameFiles(_Dialog):
         self.entry = tk.Entry(box, textvariable=self.pattern, bg=c["BG"], fg=c["FG"], relief="flat",
                               insertbackground=c["FG"], font=("Consolas", 11), width=36)
         self.entry.pack(fill="x", padx=8, ipady=5)
+        FieldMenu(self.entry, WORDS, c)
         types = {os.path.splitext(p)[1].lower() for p in self.paths}
         ttk.Label(grid, text=types.pop() if len(types) == 1 else "", style="Muted.TLabel").grid(
             row=0, column=2, sticky="w", padx=(6, 8))

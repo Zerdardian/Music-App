@@ -40,7 +40,7 @@ from .core.layouts import BLOCK_PLACES, BLOCK_SIZE
 from .core.recycle import to_recycle_bin
 from .core.tags import prepare_cover
 from .core.themes import DEFAULT_THEME, accent_from_cover
-from .ui import fonts, soon, stream
+from .ui import fields, fonts, soon, stream
 
 EVENTS = ("song_started", "song_skipped", "library_changed", "songs_moved", "output_changing", "app_closing")
 _ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
@@ -255,6 +255,16 @@ class PluginAPI:
     def colors(self):
         """The current colours: BG, PANEL, FG, MUTED, TRACK_BG, SOFT, ACCENT, ACCENT_ACTIVE, ON_ACCENT."""
         return dict(self._app._palette)
+
+    def field_menu(self, box, words, changed=None):
+        """A list of the {words} a text can have, which opens when the user types { in this tk.Text or tk.Entry.
+        words: [(name, what it is)], or a function that returns them. changed(): after it put one in."""
+        return fields.FieldMenu(box, words, self.colors, changed)
+
+    def field_list(self, parent, words, target, columns=1, changed=None):
+        """The same list on a page: pack or grid its .frame, and .set(words) for other ones. A click on a word puts it in
+        the box that target() returns."""
+        return fields.FieldList(parent, words, self.colors, target, columns, changed)
 
     def flash(self, text):
         """A short message at the bottom of the sidebar."""

@@ -18,7 +18,7 @@ WAYS = {"reply": "A reply", "message": "A normal message", "mention": "With @nam
         "announce": "An announcement", "none": "Not at all"}
 COLORS = {"primary": "Channel colour", "blue": "Blue", "green": "Green", "orange": "Orange", "purple": "Purple"}
 FIELDS = {
-    "song": "title and artist", "title": "title", "artist": "artist", "album": "album", "user": "the viewer",
+    "song": "title and artist", "title": "its title", "artist": "its artist", "album": "its album", "user": "the viewer",
     "place": "“First in the queue” or “Further in the queue”", "number": "a number", "numbers": "numbers",
     "requested": "“Who requested it”, if somebody did", "choices": "the other songs", "command": "the command to type",
     "songs": "the first songs", "more": "“And more”, if there are more", "yours": "“The viewer's own”, if there are any",

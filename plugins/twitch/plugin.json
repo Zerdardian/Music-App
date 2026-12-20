@@ -1,9 +1,9 @@
 {
   "id": "twitch",
   "name": "Twitch",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "description": "Song requests and !song in your Twitch chat.",
   "author": "Music Player",
-  "min_app_version": "1.18.3",
+  "min_app_version": "1.21.0",
   "requires": ["websockets"]
 }

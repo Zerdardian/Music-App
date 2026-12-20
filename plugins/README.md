@@ -82,6 +82,8 @@ def deactivate(api):      # optional
 | `api.add_song_menu(label, build)` | A menu inside the menu when you right-click songs, an album or an artist. `build(paths, kind, name)` returns what's in it: a list of `(text, ticked, callback)`, or an empty list for no menu. `kind` is `"songs"`, `"album"` or `"artist"`, and `name` is what that album or artist is called (app 1.18.1 or newer). |
 | `api.add_block(id, title, build, place="side", height=120)` | A block in the main window itself, see [below](#blocks-in-the-main-window) (app 1.16.0 or newer). |
 | `api.fonts()` | The names of the main window's fonts, for blocks: `normal`, `bold`, `small`, `tiny` and `large` (app 1.16.0 or newer). |
+| `api.field_menu(box, words, changed)` | For a text with `{words}` that are filled in: a list of them opens when the user types `{` in this `tk.Text` or `tk.Entry`. `words` is `[(name, what it is)]`, or a function that returns that. `changed()` is called after the list put a word in (app 1.21.0 or newer). |
+| `api.field_list(parent, words, target, columns, changed)` | The same words as a list on your page (pack or grid its `frame`; `set(words)` shows other ones). A click puts the word in the box that `target()` returns (app 1.21.0 or newer). |
 | `api.open_window(title, size="640x480")` | Opens a window in the app's colours, closed automatically when the plugin is turned off. |
 | `api.colors()` | The current theme's colours: `BG`, `PANEL`, `FG`, `MUTED`, `TRACK_BG`, `ACCENT`, … |
 | `api.flash(text)` / `api.notify(title, text)` | Shows a short message in the sidebar, or a Windows notification. |

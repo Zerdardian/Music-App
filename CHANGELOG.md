@@ -10,6 +10,9 @@ wasn't kept.
 ## Music Player
 
 ### 1.21.0 (2026-12-20)
+- Texts with words in {braces}: type { and a list opens with everything you can use there, and what it is. Keep typing to make
+  it shorter, choose with ↑ and ↓, and press Enter. Works for Twitch messages, the texts of Sound effects 1.1.0 and the new
+  names when you rename files. - 1.21.0
 - Alerts on your stream come in six variations: a card, an unlocked achievement, a speech bubble, a banner, big letters
   or a news line. You can make your own with CSS too. See OBS overlay 1.6.0; Sound effects 1.1.0 lets you choose one. - 1.21.0
 - Four more styles for everything in OBS: Comic, Handheld, Sunset and Cozy. - 1.21.0
@@ -422,6 +425,10 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - The song that's playing as a wide bar, a card or only text, with colours from the cover. - 0.1.0
 
 ### Twitch
+**1.7.1** (2026-12-20)
+- Messages: the {words} you can use are a list now, each with what it is, instead of all after each other. Type { in a text,
+  and the list opens there too.
+
 **1.7.0** (2026-12-20)
 - Other plugins can have rewards for channel points and commands in chat. Sound effects uses this for your sounds; you
   only log in once, here.

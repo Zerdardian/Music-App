@@ -925,15 +925,17 @@ class TwitchWindow:
         self.text_box.bind("<ButtonRelease-1>", lambda e: self._show_example())
         self.text_box.bind("<Tab>", lambda e: (self.way_box.focus_set(), "break")[1])
         self.text_box.bind("<FocusOut>", lambda e: self._keep_text())
-        self.words = self._text(bottom, 3, "BG", "MUTED")
-        self.words.configure(state="disabled", cursor="arrow", takefocus=0)
+        self.plugin.api.field_menu(self.text_box, lambda: self._words_of(self.editing), self._typed)
+        self.words = self.plugin.api.field_list(bottom, [], lambda: self.text_box, 2, self._typed)
         self.lines_row = ttk.Frame(bottom)
         self.lines_row.pack(fill="x", pady=(6, 0))
         ttk.Label(self.lines_row, style="Muted.TLabel", text="Press Enter for another text: each line is one."
                   ).pack(side="left")
         self.lines_box = ttk.Combobox(self.lines_row, state="readonly", width=21, values=MORE_LINES)
         self.lines_box.bind("<<ComboboxSelected>>", self._on_lines)
-        self.words.pack(fill="x", pady=(6, 0))
+        self.words_hint = ttk.Label(bottom, style="Muted.TLabel")
+        self.words_hint.pack(anchor="w", pady=(6, 2))
+        self.words.frame.pack(fill="x")
         self.example = self._text(bottom, 2, "BG", "FG")
         self.example.configure(state="disabled", cursor="arrow", takefocus=0)
         self.example.pack(fill="x", pady=(4, 8))
@@ -1048,18 +1050,12 @@ class TwitchWindow:
         self.text_box.delete("1.0", "end")
         if text is None:                    # a group
             self.text_box.configure(state="disabled")
-            self._fill(self.words, ("Choose a message to change it.",))
+            self.words_hint.configure(text="Choose a message to change it.")
+            self.words.set([])
         else:
             self.text_box.insert("1.0", self.plugin.texts.text(chosen))
-            parts = [("Click to add:  ",)]
-            for name in text.fields:
-                parts += [("{%s}" % name, "word", name), (("" if texts.FIELDS[name] == name else " " + texts.FIELDS[name]) + "    ",)]
-            self._fill(self.words, *parts)
-            self.words.tag_configure("word", foreground=self.colors["ACCENT"])
-            self.words.tag_bind("word", "<Enter>", lambda e: self.words.configure(cursor="hand2"))
-            self.words.tag_bind("word", "<Leave>", lambda e: self.words.configure(cursor="arrow"))
-            for name in text.fields:
-                self.words.tag_bind(name, "<Button-1>", lambda e, n=name: self._add_word(n))
+            self.words_hint.configure(text="These are filled in. Click one to add it, or type { in the text:")
+            self.words.set(self._words_of(chosen))
         if text is None or text.part:
             self.way_label.pack_forget()
             self.way_box.pack_forget()
@@ -1072,10 +1068,9 @@ class TwitchWindow:
             self.way_box.current(("", *texts.WAYS).index(self.plugin.texts.way(chosen)))
         self._show_example()
 
-    def _add_word(self, name):
-        self.text_box.insert("insert", "{%s}" % name)
-        self.text_box.focus_set()
-        self._show_example()
+    @staticmethod
+    def _words_of(key):
+        return [(name, texts.FIELDS[name]) for name in texts.TEXTS[key].fields] if key in texts.TEXTS else []
 
     def _typed_text(self):
         return self.text_box.get("1.0", "end-1c")
