@@ -87,6 +87,7 @@ class Sounds:
     def __init__(self, plugin):
         self._plugin = plugin
         self._folder = plugin.api.data_dir
+        os.makedirs(self._folder, exist_ok=True)        # a new one has no folder yet
         self._ready = OrderedDict()     # id -> its data, the one used last at the end
         self._last = None               # the id that was picked the last time
 

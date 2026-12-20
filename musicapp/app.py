@@ -698,6 +698,7 @@ class MusicApp:
         if self.plugins.refused:
             names = ", ".join(short(name, 30) for name in self.plugins.refused)
             root.after(1500, lambda: self._flash(f"Not started: {names}. See Settings › Plugins", 15000))
+        root.after(400, lambda: self.tools.windows_back(not with_windows))      # (not right when Windows starts)
         root.protocol("WM_DELETE_WINDOW", self.close_window)
         root.bind("<Configure>", self._window_moved, add="+")
         root.bind("<Map>", self._window_back, add="+")
@@ -835,6 +836,7 @@ class MusicApp:
         style.map("Accent.TButton", background=[("active", ACCENT_ACTIVE)])
         style.configure("Gear.TButton", background=BG, foreground=SOFT, padding=(8, 0),
                         font=("Segoe UI Symbol", 17))
+        style.configure("Out.Gear.TButton", font=("Segoe MDL2 Assets", 15))
         style.map("Gear.TButton", background=[("active", PANEL)], foreground=[("active", FG)])
         style.configure("Section.TLabel", background=BG, foreground=MUTED,
                         font=("Segoe UI", 8, "bold"))
@@ -854,13 +856,13 @@ class MusicApp:
         self.root.option_add("*TCombobox*Listbox.font", ("Segoe UI", 10))
         for name, color in (("Icon", MUTED), ("IconOn", ACCENT)):       # shuffle, repeat, sleep and equalizer
             style.configure(f"{name}.TButton", background=BG, foreground=color, padding=(4, 4),
-                            font=("Segoe MDL2 Assets", 11))
+                            font=("Segoe MDL2 Assets", 15))
             style.map(f"{name}.TButton", background=[("active", PANEL)],
                       foreground=[("active", FG if name == "Icon" else ACCENT)])
         style.configure("Play.TButton", background=ACCENT, foreground=ON_ACCENT,
-                        font=("Segoe MDL2 Assets", 11), padding=(18, 9))
+                        font=("Segoe MDL2 Assets", 15), padding=(18, 9))
         style.map("Play.TButton", background=[("active", ACCENT_ACTIVE)])
-        style.configure("Control.TButton", font=("Segoe MDL2 Assets", 11), padding=(12, 9))     # previous, next, stop
+        style.configure("Control.TButton", font=("Segoe MDL2 Assets", 15), padding=(12, 9))     # previous, next, stop
         style.configure("Narrow.Control.TButton", padding=(8, 9))       # (under a narrow sidebar)
         style.configure("Narrow.Play.TButton", padding=(12, 9))
         for kind in ("TCheckbutton", "TRadiobutton"):
@@ -1198,7 +1200,7 @@ class MusicApp:
         self.volume_bar = VolumeBar(volume, self.volume_var,
                                     lambda part: self.change_volume(part * 100 - self.volume_var.get()), width=100)
         self.volume_bar.pack(side="right")
-        ttk.Label(volume, text=SPEAKER, style="Muted.TLabel", font=("Segoe MDL2 Assets", 11)).pack(
+        ttk.Label(volume, text=SPEAKER, style="Muted.TLabel", font=("Segoe MDL2 Assets", 15)).pack(
             side="right", padx=(0, 6))
         self.arranger.parts.update(
             controls_row=controls, controls=center, previous=previous, play=self.play_btn, next=next_btn, stop=stop,
@@ -5365,6 +5367,7 @@ class MusicApp:
             self._title_bar_dark = dark
             for window in [self.root] + [w for w in self.root.winfo_children() if isinstance(w, tk.Toplevel)]:
                 set_title_bar(window, dark)
+            self.tools.dark_bars()
         if save:
             self._save_state()
 
@@ -5864,6 +5867,7 @@ class MusicApp:
             "plugins_in_sidebar": self.plugins.in_sidebar,
             "whole_artists": self.whole_artists,
             "tools_width": self.tools.width,
+            "tool_windows": self.tools.windows,
             "playlist_files": self.pl_files,
             "rename_files": self.rename_choice,
             "now_playing": self._now_playing_state(),
@@ -5954,6 +5958,7 @@ class MusicApp:
             "digits": rename["digits"] if rename.get("digits") in renaming.DIGITS else 2}
         width = data.get("tools_width")
         self.tools.width = width if isinstance(width, int) and not isinstance(width, bool) and width >= 0 else 0
+        self.tools.load_windows(data.get("tool_windows"))
         in_sidebar = data.get("plugins_in_sidebar")
         self.plugins.in_sidebar = {p: v for p, v in in_sidebar.items() if isinstance(v, bool)} \
             if isinstance(in_sidebar, dict) else {}

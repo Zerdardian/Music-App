@@ -9,7 +9,10 @@ wasn't kept.
 
 ## Music Player
 
-### 1.20.1 (2026-12-20)
+### 1.20.2 (2026-12-20)
+- Tools in a window of their own: the new button next to ✕ in the Tools panel, or right-click a tool's tab. Choose it
+  for each tool. Its place and size are remembered, on another screen too, and a window that was open comes back the
+  next time. “Back in the player” puts it in the panel again. What you typed or found stays. - 1.20.2
 - New plugin: Sound effects. Your own short sounds on tiles in the Tools panel, next to the music. See below. - 1.20.1
 - Music files and folders from Explorer can be dropped on a tool that uses them, such as Sound effects. - 1.20.1
 - When two plugins make the music softer at the same time (a scene in OBS and a sound), they no longer undo each

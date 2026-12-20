@@ -185,6 +185,9 @@ class Finder:
         pass                        # (app 1.20.1 or newer; without it, they go to the library)
 ```
 
+- The user can give each tool a window of its own, and put it back in the panel (app 1.20.2 or newer). The tool is
+  moved as it is, so you don't have to do anything for that. `hidden` and `shown` are also called when that
+  window is closed or minimised and when it's back.
 - `build(host)` runs the first time the tool is shown. Put its contents in `host.frame`. It stays made
   while the panel is closed, so what the user typed or found is still there next time.
 - The panel is narrower than a window: by default about two thirds of the player, and the user can

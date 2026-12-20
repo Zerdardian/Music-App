@@ -2,20 +2,37 @@
 plugin (see PluginAPI.add_tool). Nothing underneath moves. A click outside it, Esc or ✕ closes it again.
 
 The tools stay made while the panel is closed, so what you found or typed is still there when it opens
-again. They're taken away when their plugin is turned off."""
+again. They're taken away when their plugin is turned off.
 
+A tool can also be in a window of its own, which the user chooses for each tool. It's moved there as it is:
+everything of a tool is in a ToolShell, which Windows can show as a window, or the panel as a part of it."""
+
+import re
+import sys
 import tkinter as tk
 from tkinter import ttk
 
+from ..core.themes import THEMES, set_title_bar
+
 ICON = "⚒"
+OUT, OUT_FONT = "\uE8A7", ("Segoe MDL2 Assets", 11)     # the button that gives a tool its own window
+SMALLEST = (460, 340)
 MARGIN = 12             # between the panel and the edges of the window
 MIN_WIDTH = 520
+
+
+class ToolShell(tk.Frame, tk.Wm):
+    """What a tool is in. (Wm: what windows can do. Only of use after wm_manage.)"""
 
 
 class ToolHost:
     """What a plugin gets to make its tool with, see PluginAPI.add_tool()."""
 
     def __init__(self, panel, info, name, build):
+        self.shell = None       # what the frame is in
+        self.bar = None         # the row at the top of its own window
+        self.outside = False    # is the shell a window now? (also while that's hidden)
+        self.drop = None        # files from Explorer on that window
         self._panel, self.info, self.name, self._build = panel, info, name, build
         self.frame = None       # made the first time the tool is shown
         self.made = None        # what the plugin's build() returned
@@ -34,7 +51,9 @@ class ToolHost:
 
     @property
     def shown(self):
-        """Is the panel open on this tool?"""
+        """Is it on screen, in the panel or in its own window?"""
+        if self.outside:
+            return self.shell.wm_state() in ("normal", "zoomed")
         return self._panel.is_open and self._panel.current == self.info.id
 
     def call(self, name, *args):
@@ -44,9 +63,13 @@ class ToolHost:
 
     def destroy(self):
         self.call("closed")
-        if self.frame is not None:
-            self.frame.destroy()
-            self.frame = None
+        if self.drop is not None:
+            self.drop.close()
+            self.drop = None
+        if self.shell is not None:
+            self.shell.destroy()
+            self.shell = self.frame = None
+        self.outside = False
 
 
 class ToolsPanel:
@@ -59,6 +82,9 @@ class ToolsPanel:
         self.frame = None
         self._tabs = {}         # plugin id -> (tab frame, label, line)
         self._drag = None
+        # plugin id -> {"window": does the user want it in its own window?, "open": is that open?, "at": its place}
+        self.windows = {}
+        self._starting = True   # until the windows of last time are open again, see windows_back()
 
     # ------------------------------------------------------------ the tools
     def plugins_changed(self):
@@ -72,14 +98,16 @@ class ToolsPanel:
                 self.hosts[pid] = ToolHost(self, info, name, build)
             else:
                 self.hosts[pid].name = name
-        if self.current not in self.hosts:
-            self.current = next(iter(self.hosts), None)
-        if not self.hosts:
+        if self.current not in self._inside_ones():
+            self.current = next(iter(self._inside_ones()), None)
+        if self.current is None:
             self.close()
         elif self.is_open:
             self._show_tool()
         self._fill_tabs()
         self.counts_changed()
+        if not self._starting:
+            self._open_windows()
 
     def host(self, pid):
         return self.hosts.get(pid)
@@ -99,7 +127,10 @@ class ToolsPanel:
             button.configure(text=f"{ICON} {total}" if total else ICON, width=0 if total else 2)
         for pid, host in self.hosts.items():
             if pid in self._tabs:
-                self._tabs[pid][1].configure(text=f"{host.name}  {host.count}" if host.count else host.name)
+                self._tabs[pid][1].configure(text=(f"{host.name}  {host.count}" if host.count else host.name)
+                                             + ("  ↗" if self.in_window(pid) else ""))
+            if host.outside:
+                host.shell.wm_title(f"{host.name} ({host.count})" if host.count else host.name)
         self._update_scroll()
 
     # ------------------------------------------------------------ opening and closing
@@ -110,13 +141,17 @@ class ToolsPanel:
             self.show()
 
     def show(self, pid=None):
-        """Open the panel, on this plugin's tool or else the one shown last time."""
+        """Open the panel, on this plugin's tool or else the one shown last time. Or the tool's own window."""
         if not self.hosts:
             return
-        if pid in self.hosts:
+        inside = self._inside_ones()
+        if pid in self.hosts and pid not in inside or not inside:
+            self.open_window(pid if pid in self.hosts else next(iter(self.hosts)))
+            return
+        if pid in inside:
             self.current = pid
-        if self.current not in self.hosts:
-            self.current = next(iter(self.hosts))
+        if self.current not in inside:
+            self.current = inside[0]
         if self.frame is None:
             self._build()
             self._fill_tabs()
@@ -167,7 +202,11 @@ class ToolsPanel:
         top.pack(fill="x")
         close = ttk.Button(top, text="✕", style="Gear.TButton", cursor="hand2", width=2, takefocus=0,
                            command=self.close)
-        close.pack(side="right", padx=(4, 6), pady=6, anchor="n")
+        close.pack(side="right", padx=(0, 6), pady=6, anchor="n")
+        out = ttk.Button(top, text=OUT, style="Out.Gear.TButton", cursor="hand2", width=2, takefocus=0,
+                         command=lambda: self.to_window(self.current))
+        out.pack(side="right", padx=(4, 0), pady=6, anchor="n", fill="y")
+        self._tip(out, "In its own window")
         strip = tk.Frame(top, bg=c["PANEL"])
         strip.pack(side="left", fill="x", expand=True, padx=(10, 0))
         self.canvas = tk.Canvas(strip, height=36, bg=c["PANEL"], highlightthickness=0, borderwidth=0)
@@ -207,6 +246,7 @@ class ToolsPanel:
             line.pack(fill="x")
             for widget in (tab, label, line):
                 widget.bind("<Button-1>", lambda e, p=pid: self.show(p))
+                widget.bind("<Button-3>", lambda e, p=pid: self._tab_menu(e, p))
                 widget.bind("<Shift-MouseWheel>", self._wheel)
                 widget.bind("<MouseWheel>", self._wheel)
             self._tabs[pid] = (tab, label, line)
@@ -223,21 +263,15 @@ class ToolsPanel:
     def _show_tool(self):
         """Show the current tool in the panel; make it the first time."""
         for pid, host in self.hosts.items():
-            if pid != self.current and host.frame is not None and host.frame.winfo_exists() and host.frame.winfo_manager():
-                host.frame.pack_forget()
+            if pid != self.current and not host.outside and host.shell is not None and host.shell.winfo_manager():
+                host.shell.pack_forget()
                 host.call("hidden")
         host = self.hosts.get(self.current)
-        if host is None or self.frame is None:
+        if host is None or self.frame is None or not self._make(host):
             return
-        if host.frame is not None and not host.frame.winfo_exists():     # the plugin took it away itself
-            host.frame = host.made = None
-        if host.frame is None:
-            host.frame = ttk.Frame(self.body)
-            host.made = self.app.plugins.guard(host.info, host._build, host)
-            if self.hosts.get(host.info.id) is not host:        # (its plugin stopped after an error)
-                return
-        if not host.frame.winfo_manager():
-            host.frame.pack(fill="both", expand=True)
+        if not host.shell.winfo_manager():
+            host.shell.pack(in_=self.body, fill="both", expand=True)
+        host.shell.lift()               # (the panel may have come on top of it)
         self._mark_tabs()
         self._see_tab(self.current)
         host.call("shown")
@@ -259,6 +293,197 @@ class ToolsPanel:
         if self.tab_row.winfo_reqwidth() > self.canvas.winfo_width():
             self.canvas.xview_scroll(-1 if event.delta > 0 else 1, "units")
         return "break"
+
+    def _make(self, host):
+        """Make the tool, the first time it's shown. False if that went wrong."""
+        if host.frame is not None and not host.frame.winfo_exists():     # the plugin took it away itself
+            host.frame = host.made = None
+        if host.shell is None:
+            host.shell = ToolShell(self.app.root, bg=self._colors()["BG"])
+            for event in ("<Map>", "<Unmap>"):      # (its own window is minimised, or comes back)
+                host.shell.bind(event, lambda e, h=host: e.widget is h.shell and h.outside
+                                and h.call("shown" if h.shown else "hidden"))
+            host.shell.bind("<Configure>", lambda e, h=host: e.widget is h.shell and self._window_moved(h))
+        if host.frame is None:
+            host.frame = ttk.Frame(host.shell)
+            host.frame.pack(side="bottom", fill="both", expand=True)
+            host.made = self.app.plugins.guard(host.info, host._build, host)
+        return self.hosts.get(host.info.id) is host         # (else its plugin stopped after an error)
+
+    # ------------------------------------------------------------ windows of their own
+    def in_window(self, pid):
+        """Does the user want this tool in its own window?"""
+        return bool(self.windows.get(pid, {}).get("window"))
+
+    def _inside_ones(self):
+        return [pid for pid in self.hosts if not self.in_window(pid)]
+
+    def load_windows(self, saved):
+        self.windows = {}
+        for pid, window in saved.items() if isinstance(saved, dict) else ():
+            if isinstance(window, dict):
+                at = window.get("at")
+                self.windows[pid] = {"window": window.get("window") is True, "open": window.get("open") is True,
+                                     "at": at if isinstance(at, str) and re.fullmatch(r"\d+x\d+\+-?\d+\+-?\d+", at) else ""}
+
+    def windows_back(self, open_them=True):
+        """The player has started: open the windows again that were open the last time."""
+        if not open_them:
+            for window in self.windows.values():
+                window["open"] = False
+        self._starting = False
+        self._open_windows()
+
+    def _open_windows(self):
+        for pid, host in list(self.hosts.items()):
+            if self.in_window(pid) and self.windows[pid]["open"] and not host.outside:
+                self.open_window(pid, focus=False)
+
+    def to_window(self, pid):
+        """Move a tool out of the panel, into its own window."""
+        host = self.hosts.get(pid)
+        if host is None:
+            return
+        if self.is_open and self.current == pid:
+            self.windows.setdefault(pid, {}).setdefault("at", "")
+            if not self.windows[pid]["at"]:     # the first time: as large as it was here, a bit away from the panel
+                self.windows[pid]["at"] = "{}x{}+{}+{}".format(
+                    self.frame.winfo_width(), max(440, self.frame.winfo_height()), self.frame.winfo_rootx() - 40,
+                    self.frame.winfo_rooty() + 30)
+        self.windows[pid] = {"at": "", **self.windows.get(pid, {}), "window": True, "open": True}
+        if pid == self.current:
+            self.close()
+            self.current = next(iter(self._inside_ones()), None)
+        if host.shell is not None and host.shell.winfo_manager() == "pack":
+            host.shell.pack_forget()
+        self.open_window(pid)
+        self._fill_tabs()
+        self.app._save_state()
+
+    def to_panel(self, pid):
+        """And back."""
+        host = self.hosts.get(pid)
+        if host is None:
+            return
+        self.windows[pid] = {**self.windows.get(pid, {"at": ""}), "window": False, "open": False}
+        if host.outside:
+            host.outside = False
+            if host.drop is not None:
+                host.drop.close()
+                host.drop = None
+            host.bar.destroy()
+            host.bar = None
+            self.app.root.tk.call("wm", "forget", host.shell)
+        self._fill_tabs()
+        self.app._save_state()
+        self.show(pid)
+
+    def open_window(self, pid, focus=True):
+        """Show the window of a tool that has its own."""
+        host = self.hosts.get(pid)
+        if host is None or not self._make(host):
+            return
+        shell = host.shell
+        if not host.outside:
+            host.outside = True
+            c = self._colors()
+            host.bar = bar = tk.Frame(shell, bg=c["PANEL"])
+            bar.pack(side="top", fill="x", before=host.frame)
+            ttk.Button(bar, text="Back in the player", style="Side.TButton", takefocus=0, cursor="hand2",
+                       command=lambda: self.to_panel(pid)).pack(side="right", padx=6, pady=3)
+            shell.configure(bg=c["BG"])
+            host.frame.pack_configure(padx=14, pady=12)
+            self.app.root.tk.call("wm", "manage", shell)
+            shell.wm_title(host.name)
+            shell.wm_minsize(*SMALLEST)
+            shell.wm_geometry(self._on_a_screen(self.windows[pid].get("at", "")))
+            shell.wm_protocol("WM_DELETE_WINDOW", lambda: self.close_window(pid))
+            self.dark_bars([shell])
+            self._take_drops(host)
+            self.counts_changed()
+        self.windows[pid]["open"] = True
+        if shell.wm_state() not in ("normal", "zoomed"):
+            shell.wm_deiconify()
+        if focus:
+            shell.lift()
+            shell.focus_force()
+
+    def close_window(self, pid):
+        """Its ✕: the tool stays made, and goes on with what it does. It opens again from the Tools button."""
+        host = self.hosts[pid]
+        self._window_moved(host)
+        self.windows[pid]["open"] = False
+        host.shell.wm_withdraw()
+        self.app._save_state()
+
+    def _window_moved(self, host):
+        window = self.windows.get(host.info.id)
+        if host.outside and window is not None and host.shell.wm_state() == "normal":
+            window["at"] = host.shell.wm_geometry()
+
+    def _on_a_screen(self, at):
+        """That place, or the nearest one where the window can be seen: a screen may be gone."""
+        width, height, x, y = map(int, re.findall(r"-?\d+", at.replace("+-", "+ -"))) if at else (
+            760, 560, self.app.root.winfo_rootx() + 80, self.app.root.winfo_rooty() + 60)
+        if sys.platform == "win32":
+            from .mini import work_area
+            left, top, right, bottom = work_area(x + width // 2, y + 20)
+            width, height = min(width, right - left), min(height, bottom - top)
+            x, y = max(left, min(x, right - width)), max(top, min(y, bottom - height))
+        return f"{width}x{height}+{x}+{y}"
+
+    def dark_bars(self, shells=None):
+        """Their title bars, dark or light like the theme."""
+        dark = THEMES.get(self.app.theme_var.get(), {"dark": True})["dark"]
+        for shell in [h.shell for h in self.hosts.values() if h.outside] if shells is None else shells:
+            set_title_bar(shell, dark)
+
+    def _take_drops(self, host):
+        """Files from Explorer on its window, if the tool does something with them."""
+        if sys.platform != "win32" or not callable(getattr(host.made, "drop_files", None)):
+            return
+        from ..control.filedrop import FileDrop
+        try:
+            host.shell.update_idletasks()
+            host.drop = FileDrop(host.shell.winfo_id(), self.app._can_drop)
+        except OSError as exc:
+            print(f"Files can't be dropped on {host.name}: {exc}", file=sys.stderr)
+            return
+        drop = host.drop
+
+        def look():
+            if host.drop is not drop:       # (it's back in the panel, or gone)
+                return
+            while not drop.events.empty():
+                event = drop.events.get()
+                if event[0] == "drop" and not host.shell.grab_current():
+                    host.call("drop_files", event[1])
+            self.app.root.after(100, look)
+        look()
+
+    def _tab_menu(self, event, pid):
+        menu = tk.Menu(self.app.root, tearoff=False)
+        if self.in_window(pid):
+            menu.add_command(label="Open its window", command=lambda: self.open_window(pid))
+            menu.add_command(label="Back in the player", command=lambda: self.to_panel(pid))
+        else:
+            menu.add_command(label="Open in its own window", command=lambda: self.to_window(pid))
+        menu.tk_popup(event.x_root, event.y_root)
+
+    def _tip(self, button, text):
+        """A few words under a button while the mouse is on it."""
+        tip = tk.Label(self.app.root, text=text, font=("Segoe UI", 9), padx=8, pady=3)
+
+        def show(event):
+            c = self._colors()
+            tip.configure(bg=c["TRACK_BG"], fg=c["FG"])
+            root = self.app.root
+            tip.place(x=button.winfo_rootx() - root.winfo_rootx() + button.winfo_width(),
+                      y=button.winfo_rooty() - root.winfo_rooty() + button.winfo_height() + 4, anchor="ne")
+            tip.lift()
+        button.bind("<Enter>", show)
+        for event in ("<Leave>", "<ButtonPress-1>", "<Unmap>"):
+            button.bind(event, lambda e: tip.place_forget(), add="+")
 
     def _see_tab(self, pid):
         if pid not in self._tabs or self.tab_row.winfo_reqwidth() <= self.canvas.winfo_width():
@@ -298,6 +523,9 @@ class ToolsPanel:
         width = max(min(MIN_WIDTH, room), min(width, room))
         self.frame.place(x=right - width, y=top, width=width, height=max(120, bottom - top))
         self.frame.lift()
+        host = self.hosts.get(self.current)
+        if host is not None and host.shell is not None and not host.outside:
+            host.shell.lift()
 
     def _root_moved(self, event):
         if event.widget is self.app.root and self.is_open:
@@ -321,7 +549,8 @@ class ToolsPanel:
 
     # ------------------------------------------------------------ closing by itself
     def _inside(self, widget):
-        return isinstance(widget, tk.Misc) and str(widget).startswith(str(self.frame))
+        places = [str(self.frame)] + [str(h.shell) for h in self.hosts.values() if h.shell is not None]
+        return isinstance(widget, tk.Misc) and any(str(widget) == p or str(widget).startswith(p + ".") for p in places)
 
     def _click_anywhere(self, event):
         """A click in the window outside the panel closes it. (Clicks in other windows, such as a dialog of a
