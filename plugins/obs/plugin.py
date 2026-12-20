@@ -21,6 +21,7 @@ import pathlib
 import time
 
 from .alerts import Alerts
+from .effects import Effects
 from .golive import GoLive
 from .queue import Queue
 from .scenes import Scenes
@@ -81,7 +82,8 @@ DEFAULTS = {"port": 8767,
             "scenes_port": 4455,
             "scenes_live": False,   # only while streaming
             "scenes_back": True,    # go back to the music from before a scene with its own list
-            "scenes": {}}           # name -> what it does
+            "scenes": {},           # name -> what it does
+            "undo": []}             # what effects.py still has to put back in OBS
 # part of a style -> page of the server, and the setting that turns the user's own CSS on
 PAGE_OF = {"song": "", "countdown": "countdown", "queue": "queue", "big": "big", "alert": "alert"}
 OWN = {"song": "own_style", "countdown": "countdown_own_style", "queue": "queue_own_style", "big": "big_own_style",
@@ -147,6 +149,8 @@ class Overlay:
         self._make_link()
         api.share("alerts", self.alerts)
         api.on("song_started", self._song_started)
+        self.effects = Effects(self)
+        api.share("effects", self.effects)
         self.scenes = Scenes(self)
         self.switches = Switches(self)
         self.golive = GoLive(self)
@@ -373,6 +377,8 @@ class Overlay:
         return self.window
 
     def close(self):
+        if self.effects.connected and self.settings["undo"]:
+            self.effects.put_back()          # (sent before the connection closes)
         self.scenes.close()
         self.server.stop()
         if self.window is not None:

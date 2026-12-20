@@ -77,7 +77,7 @@ class Scenes:
     def _wanted(self):
         """Is the connection needed: for the music, or for golive.py or switching.py?"""
         settings = self.settings
-        return settings["scenes_on"] or settings["soon_stream"] != "no" or any(settings[key] for key in KEYS) or \
+        return settings["scenes_on"] or settings["soon_stream"] != "no" or any(settings[key] for key in KEYS) or bool(self.plugin.effects.wanted) or \
             self.looking and bool(self.password)
 
     def update(self, looking=False):
@@ -113,9 +113,16 @@ class Scenes:
         connection = self.connection
         while connection is not None and connection is self.connection and not connection.events.empty():
             kind, *what = connection.events.get()
-            if kind == "status":
+            if kind == "answer":
+                self.plugin.effects.answered(*what)
+            elif kind == "media_ended":
+                self.plugin.effects.media_ended(what[0])
+            elif kind == "status":
                 if what[0] != "connected" and self.state == "connected":
                     self._lost()
+                    self.plugin.effects.lost()
+                if what[0] == "connected" and self.state != "connected":
+                    self.api.after(0, self.plugin.effects.found)
                 if what[0] != "connecting" or self.state in ("off", "password"):      # (no flashing while OBS is closed)
                     self._status(*what)
             elif kind == "scenes":

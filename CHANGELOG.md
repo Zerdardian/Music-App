@@ -20,7 +20,7 @@ wasn't kept.
   comes with the player) and Sound effects 1.1.0. - 1.21.0
 - Backups have the styles for OBS that you saved yourself. - 1.21.0
 - A new plugin to download: Stream helper. Your own commands in chat, timers and rewards for channel points or Bits, in the same
-  lists as every command and reward of Twitch and Sound effects. https://github.com/Zerdardian/Music-App-StreamHelper - 1.21.0
+  lists as every command and reward of Twitch and Sound effects. They can do things in OBS too, such as shaking your camera. https://github.com/Zerdardian/Music-App-StreamHelper - 1.21.0
 - A new plugin to download: Sound effects. Your own short sounds on tiles in the Tools panel, next to the music. Viewers can
   play them too, with channel points or a command in chat, and your stream shows an alert with who it was.
   https://github.com/Zerdardian/Music-App-SoundEffects - 1.20.0
@@ -369,6 +369,10 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
   (body.banner). The page has an example, and buttons to show it in OBS or in your browser.
 - Four more styles: Comic, Handheld, Sunset and Cozy, for the song, the countdown, the queue, the big screen and the alerts.
 - An alert for something that's paid with Bits shows how many it was. In your own CSS: body.bits and #bits.
+- Other plugins can do things in OBS, such as Stream helper: show a source or a video, turn a filter on, go to a scene, change a
+  text, mute a microphone, save a replay or put a marker in the recording. Also six effects that need nothing in OBS: Shake, Zoom in,
+  Upside down, Black and white, Spin and Very small. After a while everything goes back as it was by itself, also if OBS or the
+  player closed in between: then it's put back the next time OBS is there.
 
 **1.5.0** (2026-12-20)
 - Alerts: a source of its own in OBS, for other plugins. Sound effects uses it to show which sound plays and who it was

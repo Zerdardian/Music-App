@@ -11,6 +11,8 @@ only what Python has itself. A thread does the work; what happens is put in `eve
     "ended", text             the answer to end_stream(): "" if it worked
     "started", text           the same for start_stream(); it's on a moment later
     "switched", text          the same for switch()
+    "answer", number, ok, data  the answer to request() (data: the comment of OBS if it isn't ok)
+    "media_ended", name       a video is over
 """
 
 import base64
@@ -23,7 +25,7 @@ import struct
 import threading
 
 PORT = 4455
-EVENTS = 1 | 4 | 64             # general, scenes, outputs
+EVENTS = 1 | 4 | 64 | 256       # general, scenes, outputs, media
 WAITS = (2, 3, 5, 10)           # seconds before trying again
 ANSWERS = {"StartStream": "started", "StopStream": "ended", "SetCurrentProgramScene": "switched"}
 QUIET = 20                      # seconds without a word from OBS: see if it's still there
@@ -127,6 +129,8 @@ class Connection:
         self._stop = threading.Event()
         self._socket = None
         self._number = 0
+        self._asked = set()         # the numbers of requests whose answer is wanted
+        self._lock = threading.Lock()
         threading.Thread(target=self._run, daemon=True, name="plugin-obs-scenes").start()
 
     def stop(self):
@@ -155,13 +159,30 @@ class Connection:
         except (OSError, AttributeError):
             self._tell("switched", "OBS isn't connected")
 
+    def request(self, kind, data, answer=True):
+        """Ask OBS for anything. Returns its number: its answer comes as "answer", if it's wanted."""
+        with self._lock:
+            self._number += 1
+            number = self._number
+            if answer:
+                self._asked.add(number)
+        try:
+            self._socket.send(json.dumps({"op": 6, "d": {"requestType": kind, "requestId": str(number), "requestData": data}}).encode())
+        except (OSError, AttributeError):
+            if answer:
+                self._asked.discard(number)
+                self._tell("answer", number, False, "OBS isn't connected")
+        return number
+
     def _tell(self, *event):
         if not self._stop.is_set():
             self.events.put(event)
 
     def _ask(self, kind, **data):
-        self._number += 1
-        self._socket.send(json.dumps({"op": 6, "d": {"requestType": kind, "requestId": f"{kind} {self._number}",
+        with self._lock:
+            self._number += 1
+            number = self._number
+        self._socket.send(json.dumps({"op": 6, "d": {"requestType": kind, "requestId": f"{kind} {number}",
                                                      "requestData": data}}).encode())
 
     def _run(self):
@@ -235,12 +256,19 @@ class Connection:
             self._ask("GetSceneList")
         elif kind == "CurrentSceneCollectionChanged":
             self._ask("GetSceneList")
+        elif kind == "MediaInputPlaybackEnded":
+            self._tell("media_ended", data["inputName"])
         elif kind == "StreamStateChanged":
             self._tell("streaming", bool(data["outputActive"]))
 
     def _answer(self, answer):
         kind, status, data = answer["requestType"], answer["requestStatus"], answer.get("responseData") or {}
-        if kind in ANSWERS:
+        number = int(answer["requestId"]) if answer.get("requestId", "").isdigit() else None
+        if number is not None:
+            if number in self._asked:
+                self._asked.discard(number)
+                self._tell("answer", number, status["result"], data if status["result"] else status.get("comment") or f"error {status.get('code')}")
+        elif kind in ANSWERS:
             self._tell(ANSWERS[kind], "" if status["result"] else status.get("comment") or f"error {status.get('code')}")
         elif not status["result"]:
             return                      # (OBS is busy with another scene collection: it tells when it's ready)

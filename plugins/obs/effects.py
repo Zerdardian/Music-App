@@ -1,0 +1,450 @@
+"""Effects in OBS for other plugins, such as Stream helper: show a source for a while, turn on a filter, go to a scene and back,
+play a video, change a text, mute a microphone, save a replay, put a marker in the recording, and ready-made effects that move a
+source (shake, zoom, …). They get this object with api.shared("obs", "effects") (None while this plugin is off).
+
+It uses the connection of scenes.py. What has to be put back after an effect is kept in the settings ("undo") until it is, so
+if OBS or the player stops halfway, it's put back the next time OBS is there. Two effects on the same thing wait for each other.
+"""
+
+import math
+import random
+import time
+
+# The kinds of actions, see do(). (Their names here are those of the actions in Stream helper.)
+KINDS = ("effect", "source", "filter", "scene", "media", "text", "mute", "replay", "marker")
+READY = {"shake": "Shake", "zoom": "Zoom in", "flip": "Upside down", "gray": "Black and white", "spin": "Spin", "small": "Very small"}
+STEP = 33                       # ms between two frames of a moving effect
+EASE = 0.4                      # seconds to go there and back
+LONGEST = 600                   # seconds an effect can last
+MEDIA_LONGEST = 300             # seconds before a video is hidden, if OBS doesn't tell that it ended
+GRAY = "Stream helper: black and white"     # the name of the filter that it adds for a while
+TEXT_KINDS = ("text_gdiplus", "text_ft2_source")
+MEDIA_KINDS = ("ffmpeg_source", "vlc_source")
+AGAIN = 60                      # seconds between two looks at what OBS has, while someone uses effects
+MOVED = ("positionX", "positionY", "rotation", "scaleX", "scaleY", "boundsWidth", "boundsHeight")
+
+
+def turned(x, y, degrees):
+    a = math.radians(degrees)
+    return x * math.cos(a) - y * math.sin(a), x * math.sin(a) + y * math.cos(a)
+
+
+def eased(t):
+    t = max(0.0, min(1.0, t))
+    return t * t * (3 - 2 * t)
+
+
+class Effects:
+    kinds, ready_made = KINDS, READY
+
+    def __init__(self, plugin):
+        self.plugin, self.api = plugin, plugin.api
+        self.wanted = set()             # the plugins that want the connection
+        self.known = {"scenes": [], "items": {}, "inputs": {}, "filters": {}, "canvas": (1920, 1080)}
+        self._waiting = {}              # id of a request -> done(ok, data)
+        self._busy = {}                 # what an effect is busy with -> [what waits for it]
+        self._ending = {}               # name of a video -> what to do when it ends
+        self._number = 0
+        self._looks = 0                 # (one round of looking at a time)
+
+    # ------------------------------------------------------------ for other plugins
+    @property
+    def connected(self):
+        return self.plugin.scenes.state == "connected"
+
+    def use(self, owner, wanted=True):
+        """Does this plugin have effects in OBS? Then the connection is made, also if nothing else needs it."""
+        (self.wanted.add if wanted else self.wanted.discard)(owner)
+        self.plugin.scenes.update()
+
+    def look(self, done=None):
+        """Ask OBS what it has: then known is {"scenes": [names], "items": {scene: [(source, its kind)]}, "inputs": {name: kind},
+        "filters": {source: [names]}, "canvas": (width, height)}, and done()."""
+        if not self.connected:
+            if done is not None:
+                self.api.after(0, done)
+            return
+        found = {"scenes": list(self.plugin.scenes.names), "items": {}, "inputs": {}, "filters": {}, "canvas": self.known["canvas"]}
+        left = [1]
+
+        def one_less():
+            left[0] -= 1
+            if not left[0]:
+                self.known = found
+                if done is not None:
+                    done()
+
+        def asked(kind, data, then):
+            left[0] += 1
+            self._ask(kind, lambda ok, answer: (then(answer) if ok else None, one_less()), **data)
+
+        def video(answer):
+            found["canvas"] = (answer["baseWidth"], answer["baseHeight"])
+
+        def inputs(answer):
+            for one in answer["inputs"]:
+                found["inputs"][one["inputName"]] = one.get("unversionedInputKind") or one.get("inputKind") or ""
+                filters(one["inputName"])
+
+        def filters(source):
+            if source not in found["filters"]:
+                found["filters"][source] = []
+                asked("GetSourceFilterList", {"sourceName": source}, lambda answer: found["filters"][source].extend(
+                    f["filterName"] for f in answer["filters"] if f["filterName"] != GRAY))
+
+        def items(scene):
+            def got(answer):
+                found["items"][scene] = [(item["sourceName"], item.get("inputKind") or "") for item in answer["sceneItems"]][::-1]
+                for item in answer["sceneItems"]:
+                    filters(item["sourceName"])
+            asked("GetSceneItemList", {"sceneName": scene}, got)
+        asked("GetVideoSettings", {}, video)
+        asked("GetInputList", {}, inputs)
+        for scene in found["scenes"]:
+            items(scene)
+            filters(scene)
+        one_less()
+
+    def texts(self):
+        return [name for name, kind in self.known["inputs"].items() if kind.startswith(TEXT_KINDS)]
+
+    def do(self, action, done=lambda problem: None):
+        """action: {"do": one of KINDS, and what that needs (see below)}, with the {words} filled in already. done(problem) once it
+        started, "" if it did.
+            effect  look (of READY), scene, source, seconds
+            source  scene, source, show (True: show it, False: hide it), seconds (0: it stays like that)
+            filter  source, filter, on, seconds
+            scene   scene, seconds (0: it stays)
+            media   scene, source: play the video from the start, and hide it once it's over
+            text    source, text, seconds
+            mute    source, seconds
+            replay  -
+            marker  text"""
+        if not self.connected:
+            self.api.after(0, lambda: done("OBS isn't connected"))
+            return
+        getattr(self, "_" + action["do"])(action, done)
+
+    def problem(self, action):
+        """Why it can't be done, as far as known tells: something in it isn't in OBS (anymore). Or ""."""
+        known = self.known
+        if not known["scenes"]:
+            return ""                   # (not read yet)
+        names = {*known["inputs"], *known["scenes"], *(name for items in known["items"].values() for name, kind in items)}
+        if action.get("scene") and action["scene"] not in known["scenes"]:
+            return f"the scene {action['scene']} isn't in OBS"
+        if action.get("source") and action["source"] not in names:
+            return f"“{action['source']}” isn't in OBS"
+        if action.get("filter") and action["filter"] not in known["filters"].get(action["source"], ()):
+            return f"“{action['source']}” has no filter {action['filter']} in OBS"
+        return ""
+
+    def put_back(self):
+        """Put back what effects that stopped halfway changed. Returns how many there were."""
+        undo = list(self.plugin.settings["undo"])
+        for one in undo:
+            self._ask(one["kind"], **one["data"])
+        self.plugin.change(undo=[])
+        return len(undo)
+
+    # ------------------------------------------------------------ talking to OBS
+    def _ask(self, kind, done=None, **data):
+        connection = self.plugin.scenes.connection
+        if connection is None or not self.connected:
+            if done is not None:
+                self.api.after(0, lambda: done(False, "OBS isn't connected"))
+            return
+        number = connection.request(kind, data, done is not None)
+        if done is not None:
+            self._waiting[number] = done
+
+    def answered(self, number, ok, data):
+        """(From scenes.py.)"""
+        done = self._waiting.pop(number, None)
+        if done is not None:
+            done(ok, data if ok else data or "OBS said no")
+
+    def lost(self):
+        for done in list(self._waiting.values()):
+            done(False, "OBS isn't connected")
+        self._waiting.clear()
+        self._busy.clear()
+
+    def found(self):
+        """OBS is there (again)."""
+        if self.plugin.settings["undo"]:
+            self.api.log(f"OBS: put back {self.put_back()} effects that stopped halfway")
+        self._looks += 1
+        self._look_again(self._looks)
+
+    def _look_again(self, round_):
+        if round_ == self._looks and self.connected:
+            if self.wanted:
+                self.look()
+            self.api.after(AGAIN * 1000, lambda: self._look_again(round_))
+
+    def media_ended(self, name):
+        then = self._ending.pop(name, None)
+        if then is not None:
+            then()
+
+    # ------------------------------------------------------------ one at a time
+    def _turn(self, what, start):
+        """start(over) when nothing else is busy with what; over() when it's done."""
+        if what in self._busy:
+            self._busy[what].append(start)
+            return
+        self._busy[what] = []
+
+        def over():
+            waiting = self._busy.get(what)
+            if waiting:
+                waiting.pop(0)(over)
+            else:
+                self._busy.pop(what, None)
+        start(over)
+
+    def _remember(self, kind, data):
+        """Something to put back. Returns its number, for _forget()."""
+        self._number += 1
+        self.plugin.change(undo=[*self.plugin.settings["undo"], {"n": f"{time.time()}-{self._number}", "kind": kind, "data": data}])
+        return self.plugin.settings["undo"][-1]["n"]
+
+    def _forget(self, n):
+        self.plugin.change(undo=[one for one in self.plugin.settings["undo"] if one["n"] != n])
+
+    def _undo(self, n):
+        """Put it back now. (While OBS isn't there, it stays in the list: then it's put back once it is.)"""
+        one = next((one for one in self.plugin.settings["undo"] if one["n"] == n), None)
+        if one is not None and self.connected:
+            self._ask(one["kind"], **one["data"])
+            self._forget(n)
+
+    def _back_later(self, seconds, kind, data, over=None):
+        """After seconds, ask OBS for kind with data, which puts it back."""
+        n = self._remember(kind, data)
+
+        def back():
+            self._undo(n)
+            if over is not None:
+                over()
+        self.api.after(int(min(seconds, LONGEST) * 1000), back)
+
+    def _item(self, action, then, done):
+        """then(scene, id of the source in it)."""
+        scene = action.get("scene") or self.plugin.scenes.now or ""
+
+        def got(ok, answer):
+            if ok:
+                then(scene, answer["sceneItemId"])
+            else:
+                done(f"“{action['source']}” isn't in the scene {scene}")
+        self._ask("GetSceneItemId", got, sceneName=scene, sourceName=action["source"])
+
+    @staticmethod
+    def _told(done):
+        return lambda ok, answer: done("" if ok else str(answer))
+
+    # ------------------------------------------------------------ the kinds
+    def _source(self, action, done):
+        def start(scene, item):
+            def go(over):
+                def was(ok, answer):
+                    if not ok:
+                        over()
+                        done(str(answer))
+                        return
+                    data = {"sceneName": scene, "sceneItemId": item}
+                    self._ask("SetSceneItemEnabled", self._told(done), **data, sceneItemEnabled=bool(action["show"]))
+                    if action["seconds"]:
+                        self._back_later(action["seconds"], "SetSceneItemEnabled", {**data, "sceneItemEnabled": answer["sceneItemEnabled"]}, over)
+                    else:
+                        over()
+                self._ask("GetSceneItemEnabled", was, sceneName=scene, sceneItemId=item)
+            self._turn(("item", scene, item), go)
+        self._item(action, start, done)
+
+    def _filter(self, action, done):
+        data = {"sourceName": action["source"], "filterName": action["filter"]}
+
+        def go(over):
+            def was(ok, answer):
+                if not ok:
+                    over()
+                    done(f"“{action['source']}” has no filter {action['filter']}")
+                    return
+                self._ask("SetSourceFilterEnabled", self._told(done), **data, filterEnabled=bool(action["on"]))
+                if action["seconds"]:
+                    self._back_later(action["seconds"], "SetSourceFilterEnabled", {**data, "filterEnabled": answer["filterEnabled"]}, over)
+                else:
+                    over()
+            self._ask("GetSourceFilter", was, **data)
+        self._turn(("filter", action["source"], action["filter"]), go)
+
+    def _scene(self, action, done):
+        scenes, name = self.plugin.scenes, action["scene"]
+
+        def go(over):
+            before = scenes.now
+            scenes.quiet = name             # (the music stays as it is)
+            self._ask("SetCurrentProgramScene", self._told(done), sceneName=name)
+            if not action["seconds"] or not before or before == name:
+                over()
+                return
+
+            def back():
+                if scenes.now == name:      # (not if the user went somewhere else meanwhile)
+                    scenes.quiet = before
+                    self._ask("SetCurrentProgramScene", sceneName=before)
+                over()
+            self.api.after(int(min(action["seconds"], LONGEST) * 1000), back)
+        self._turn(("scene",), go)
+
+    def _media(self, action, done):
+        def start(scene, item):
+            def go(over):
+                data = {"sceneName": scene, "sceneItemId": item}
+                self._ask("SetSceneItemEnabled", **data, sceneItemEnabled=True)
+                self._ask("TriggerMediaInputAction", self._told(done), inputName=action["source"],
+                          mediaAction="OBS_WEBSOCKET_MEDIA_INPUT_ACTION_RESTART")
+                n = self._remember("SetSceneItemEnabled", {**data, "sceneItemEnabled": False})
+                once = []
+
+                def hide():
+                    if once:
+                        return
+                    once.append(1)
+                    self._ending.pop(action["source"], None)
+                    self._undo(n)
+                    over()
+                self._ending[action["source"]] = hide
+                self.api.after(MEDIA_LONGEST * 1000, hide)
+            self._turn(("item", scene, item), go)
+        self._item(action, start, done)
+
+    def _text(self, action, done):
+        name = action["source"]
+
+        def go(over):
+            def was(ok, answer):
+                if not ok:
+                    over()
+                    done(f"There's no text {name} in OBS")
+                    return
+                self._ask("SetInputSettings", self._told(done), inputName=name, inputSettings={"text": action["text"]})
+                if action["seconds"]:
+                    self._back_later(action["seconds"], "SetInputSettings", {"inputName": name, "inputSettings": {
+                        "text": answer["inputSettings"].get("text", "")}}, over)
+                else:
+                    over()
+            self._ask("GetInputSettings", was, inputName=name)
+        self._turn(("input", name), go)
+
+    def _mute(self, action, done):
+        name = action["source"]
+
+        def go(over):
+            def was(ok, answer):
+                if not ok:
+                    over()
+                    done(f"There's no sound {name} in OBS")
+                    return
+                self._ask("SetInputMute", self._told(done), inputName=name, inputMuted=True)
+                self._back_later(action["seconds"] or 5, "SetInputMute", {"inputName": name, "inputMuted": answer["inputMuted"]}, over)
+            self._ask("GetInputMute", was, inputName=name)
+        self._turn(("mute", name), go)
+
+    def _replay(self, action, done):
+        self._ask("SaveReplayBuffer", lambda ok, answer: done("" if ok else "The replay buffer isn't on in OBS"))
+
+    def _marker(self, action, done):
+        self._ask("CreateRecordChapter", lambda ok, answer: done("" if ok else "OBS isn't recording, or not as Hybrid MP4 (OBS 30.2 or newer)"),
+                  **({"chapterName": action["text"][:100]} if action.get("text") else {}))
+
+    # ------------------------------------------------------------ ready-made effects
+    def _effect(self, action, done):
+        if action["look"] == "gray":
+            self._gray(action, done)
+            return
+
+        def start(scene, item):
+            def go(over):
+                def was(ok, answer):
+                    if not ok:
+                        over()
+                        done(str(answer))
+                        return
+                    first = answer["sceneItemTransform"]
+                    data = {"sceneName": scene, "sceneItemId": item}
+                    n = self._remember("SetSceneItemTransform", {**data, "sceneItemTransform": {k: first[k] for k in MOVED if k in first}})
+                    done("")
+                    self._move(action, first, data, n, over)
+                self._ask("GetSceneItemTransform", was, sceneName=scene, sceneItemId=item)
+            self._turn(("item", scene, item), go)
+        self._item(action, start, done)
+
+    def _move(self, action, first, data, n, over):
+        """Frame after frame, and then back as it was."""
+        look, seconds = action["look"], max(1.0, min(float(action["seconds"] or 3), LONGEST))
+        bounds = first.get("boundsType", "OBS_BOUNDS_NONE") != "OBS_BOUNDS_NONE"
+        wide, high = (first["boundsWidth"], first["boundsHeight"]) if bounds else (first["width"], first["height"])
+        align, rotation = first.get("alignment", 5), first.get("rotation", 0.0)
+        across = 0.0 if align & 1 else 1.0 if align & 2 else 0.5
+        down = 0.0 if align & 4 else 1.0 if align & 8 else 0.5
+        offset = ((0.5 - across) * wide, (0.5 - down) * high)          # from where it's placed to its middle
+        dx, dy = turned(*offset, rotation)
+        middle = (first["positionX"] + dx, first["positionY"] + dy)
+        canvas = self.known["canvas"]
+        began = time.monotonic()
+
+        def frame(size=1.0, turn=0.0, to=None, shake=(0.0, 0.0)):
+            centre = to or middle
+            ox, oy = turned(offset[0] * size, offset[1] * size, rotation + turn)
+            now = {"positionX": centre[0] - ox + shake[0], "positionY": centre[1] - oy + shake[1], "rotation": (rotation + turn) % 360}
+            if bounds:
+                now.update(boundsWidth=max(1.0, wide * size), boundsHeight=max(1.0, high * size))
+            else:
+                now.update(scaleX=first["scaleX"] * size, scaleY=first["scaleY"] * size)
+            self._ask("SetSceneItemTransform", **data, sceneItemTransform=now)
+
+        def step():
+            if not self.connected:
+                over()
+                return
+            t = time.monotonic() - began
+            if t >= seconds:
+                self._undo(n)
+                over()
+                return
+            there = eased(t / EASE) * eased((seconds - t) / EASE)      # 0 → 1, a while 1, → 0
+            if look == "shake":
+                strength = canvas[0] / 80 * min(1.0, (seconds - t) / EASE)
+                frame(shake=(random.uniform(-strength, strength), random.uniform(-strength, strength)))
+            elif look == "zoom":
+                frame(size=1 + 0.6 * there)
+            elif look == "flip":
+                frame(turn=180 * there)
+            elif look == "spin":
+                frame(turn=360 * eased(t / seconds))
+            elif look == "small":
+                size = 1 - 0.7 * there
+                corner = (canvas[0] - abs(wide) * 0.15 - canvas[0] / 40, canvas[1] - abs(high) * 0.15 - canvas[1] / 40)
+                frame(size=size, to=(middle[0] + (corner[0] - middle[0]) * there, middle[1] + (corner[1] - middle[1]) * there))
+            self.api.after(STEP, step)
+        step()
+
+    def _gray(self, action, done):
+        source = action["source"]
+
+        def go(over):
+            def made(ok, answer):
+                if not ok and "exists" not in str(answer).lower():
+                    over()
+                    done(str(answer))
+                    return
+                self._ask("SetSourceFilterEnabled", sourceName=source, filterName=GRAY, filterEnabled=True)
+                done("")
+                self._back_later(action["seconds"] or 3, "RemoveSourceFilter", {"sourceName": source, "filterName": GRAY}, over)
+            self._ask("CreateSourceFilter", made, sourceName=source, filterName=GRAY, filterKind="color_filter_v2",
+                      filterSettings={"saturation": -1.0})
+        self._turn(("gray", source), go)
