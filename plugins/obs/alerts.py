@@ -11,6 +11,7 @@ SIZE = (500, 160)               # same as in alert.html
 ROLL = 1.4                      # seconds that names roll by before the alert shows the right one; same as in alert.html
 WATCHING = 2.0                  # seconds: OBS asks for the page five times a second
 BIGGEST = 8_000_000             # bytes of a picture
+BITS = "#a970ff"                # the colour of one that was paid with Bits
 
 
 class Alerts:
@@ -77,10 +78,11 @@ class Alerts:
 
     # ------------------------------------------------------------ showing one
     def show(self, title, text="", user="", icon="♪", picture=None, color="", seconds=3.0, roll=(), rare=False, variation="card",
-             group=""):
+             group="", bits=0, show_bits=True):
         """Show one, instead of the one that's there. text: the line under it, with {user} where their name goes;
         picture: (bytes, its kind, such as "image/png") instead of the icon; roll: names that roll by first; rare: gold, with
-        sparks; variation: one of self.variations; group: of the sound, for the CSS. Returns its number, for end()."""
+        sparks; variation: one of self.variations; group: of the sound, for the CSS; bits: how many
+        Bits a viewer paid (it's purple then; show_bits: also say how many). Returns its number, for end()."""
         self._number += 1
         now = time.monotonic()
         self._began, self._until = now, now + seconds + (ROLL if roll else 0)
@@ -88,9 +90,9 @@ class Alerts:
             picture = None
         self.plugin.server.alert_picture = (self._number, picture)
         self._alert = {"id": self._number, "title": str(title), "text": str(text), "user": str(user), "icon": str(icon),
-                       "picture": self._number if picture is not None else 0, "color": color, "rare": bool(rare),
+                       "picture": self._number if picture is not None else 0, "color": BITS if bits and not rare else color, "bits": int(bits) if show_bits else 0, "rare": bool(rare),
                        "variation": variation if variation in self.variations else self.base(variation), "base": self.base(variation),
-                       "classes": list(filter(None, (sound_class(title), group_class(group)))),
+                       "classes": list(filter(None, (sound_class(title), group_class(group), "bits" if bits else ""))),
                        "roll": [str(name) for name in roll][:40]}
         self.refresh()
         return self._number

@@ -4,6 +4,7 @@
     chat.py     the connection: reading and sending chat messages
     requests.py song requests: the rules, and who asked for what
     points.py   channel points: the rewards, and giving points back
+    powerups.py Power-ups for Bits, for other plugins
     extras.py   rewards and commands of other plugins, such as Sound effects
     pictures.py the profile pictures of viewers who request songs
     logo.py     the Twitch logo, for requested songs in Up next
@@ -78,6 +79,7 @@ DEFAULTS = {"client_id": "", "channel": "", "connect": True, "cooldown": 5, "com
             "blocked_viewers": [],  # who can't request songs, see blocked.py
             "rewards": {},          # channel points, see points.py
             "extra_rewards": {},    # those of other plugins, see extras.py
+            "extra_powerups": {},   # and their Power-ups, see powerups.py
             "points_name": "",      # what they're called on this channel ("": channel points), for {points} in the texts
             "first": False}         # requests go before the user's own songs in Up next
 
@@ -131,7 +133,7 @@ class Twitch:
         self.requests = Requests(self)
         self.cleanup = Cleanup(self)
         self.points = Points(self)
-        self._points_on = False                 # does the connection we have tell about channel points?
+        self._points_on = self._bits_on = False # does the connection we have tell about channel points, and Bits?
         self.extras = Extras(self)
         api.share("extras", self.extras)
         self._poll()
@@ -245,7 +247,8 @@ class Twitch:
             return account.log_in(
                 client_id, lambda code, link: self._events.put((attempt, "code", code, link)),
                 lambda: attempt != self._login, self.settings["channel"] if second else "",
-                announce=not second and self.announces)
+                announce=not second and self.announces,
+                bits=account is self.own_account() and (account.can_bits or self.extras.powerups.wanted))
 
         def done(approved, error):
             if attempt != self._login:
@@ -269,7 +272,7 @@ class Twitch:
                 self.api.log("logged in")
                 self.connect()
             self._show()
-            if second and self.window is not None:
+            if second and self.window is not None and not self.extras.powerups.asked:
                 self.window.show_points()
         self.api.run_in_background(work, done)
         self._show()
@@ -335,18 +338,22 @@ class Twitch:
         self.state, self.detail = "connecting", ""
         own = self.own_account()
         points = self._points_on = self.points.wanted and self.own_ready() and own.can_points
+        bits = self._bits_on = self.extras.powerups.wanted and self.own_ready() and own.can_bits
         self.chat = Chat(self.account, self.settings["channel"], self._events,
-                         points=points and own is self.account)
+                         points=points and own is self.account, bits=bits and own is self.account)
         self.chat.start()
-        if points and own is self.second:       # Twitch wants a connection for each account
-            self.second_chat = Chat(own, "", self._events, chat=False, points=True)
+        if (points or bits) and own is self.second:     # Twitch wants a connection for each account
+            self.second_chat = Chat(own, "", self._events, chat=False, points=points, bits=bits)
             self.second_chat.start()
         self._show()
 
     def need_points(self):
-        """A reward was turned on: connect again, now with channel points, if that's needed."""
-        if self.chat is not None and not self._points_on and self.points.wanted and self.own_ready() \
-                and self.own_account().can_points:
+        """A reward or Power-up was turned on: connect again, now with channel points or Bits, if that's needed."""
+        if self.chat is None or not self.own_ready():
+            return
+        own = self.own_account()
+        if not self._points_on and self.points.wanted and own.can_points or \
+                not self._bits_on and self.extras.powerups.wanted and own.can_bits:
             self.connect()
 
     def own_commands(self):
@@ -355,28 +362,33 @@ class Twitch:
     def open_page(self, points=False):
         self.api.open_settings(PAGES.index("Channel points") if points else TwitchWindow.first_page(self))
 
+    def open_connection(self):
+        self.api.open_settings(PAGES.index("Connection"))
+
     def disconnect(self, show=True, pause=True):
         """pause: also pause the rewards (not if we connect again right away)."""
         if pause:
             self.points.pause()
+            self.extras.powerups.pause()
         for chat in (self.chat, self.second_chat):
             if chat is not None:
                 chat.stop()
         self.chat = self.second_chat = None
         self.shared, self.shared_problem = None, ""
         self.points.lost()
+        self.extras.powerups.lost()
         self.state, self.detail, self.extras.live = "off", "", None
         if show:
             self._show()
 
     def log_out(self):
-        pausing = self.points.pause()            # (before its login is gone)
+        pausing = [self.points.pause(), self.extras.powerups.pause()]     # (before its login is gone)
         accounts = [self.account, self.second]
         self.disconnect(show=False)
 
         def work():
-            if pausing is not None:
-                pausing.join()
+            for thread in filter(None, pausing):
+                thread.join()
             for revoke in [account.log_out() for account in accounts]:
                 try:
                     revoke()
@@ -416,9 +428,16 @@ class Twitch:
                 self.points.refused(values[0])
             elif kind == "points":
                 self.points.used(values[0])
+            elif kind == "bits_ready":
+                self.extras.powerups.connected()
+            elif kind == "bits_refused":
+                self.extras.powerups.refused(values[0])
+            elif kind == "bits":
+                self.extras.powerups.used(values[0])
             elif kind == "status" and source is self.second_chat:
                 if values[0] in ("waiting", "login"):
                     self.points.lost()
+                    self.extras.powerups.lost()
             elif kind == "status":
                 self._new_status(*values)
             elif kind == "chat":
@@ -523,6 +542,7 @@ class Twitch:
             self.api.log(f"no connection: {text}")
         if state in ("waiting", "login", "error") and self.second_chat is None:
             self.points.lost()
+            self.extras.powerups.lost()
         self.state, self.detail = state, text
         if state == "connected":
             self.check_role()

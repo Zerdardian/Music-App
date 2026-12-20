@@ -132,6 +132,7 @@ class FieldMenu:
         tk.Label(inside, text="↑ ↓ to choose, Enter to put it in", bg=c["BG"], fg=c["MUTED"], font=fonts.TINY, anchor="w", padx=10,
                  pady=3).grid(row=len(fields), column=0, columnspan=2, sticky="ew")
         window.bind("<ButtonPress-1>", lambda e: self.box.focus_force())       # (next to the rows)
+        window.bind("<FocusIn>", lambda e: self.box.focus_force())             # (Windows makes it the active one)
         self._c = c
         self._mark(0)
         window.update_idletasks()

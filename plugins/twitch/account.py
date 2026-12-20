@@ -22,6 +22,8 @@ POINTS = "channel:manage:redemptions"         # channel points
 # Only asked for if the user wants announcements: sending them, and seeing where this account is a moderator.
 ANNOUNCE = ("moderator:manage:announcements", "user:read:moderated_channels")
 SCOPES = f"user:read:chat user:write:chat {POINTS}"      # read chat, and send messages
+# Only asked for if the user wants Power-ups, for Bits.
+BITS = "channel:manage:power_ups"
 # Only asked for with a Client secret: answering in the own chat only, during a shared chat (with the app's own login).
 BOT = ("user:bot", "channel:bot")
 
@@ -146,6 +148,10 @@ class Account:
         return POINTS in self._login.get("scopes", ())
 
     @property
+    def can_bits(self):
+        return BITS in self._login.get("scopes", ())
+
+    @property
     def can_announce(self):
         return set(ANNOUNCE) <= set(self._login.get("scopes", ()))
 
@@ -217,11 +223,11 @@ class Account:
         except OSError:
             pass
 
-    def log_in(self, client_id, show_code, cancelled, must_be="", announce=False):
+    def log_in(self, client_id, show_code, cancelled, must_be="", announce=False, bits=False):
         """Ask for a code, show_code(code, link), and wait until it's approved. True if it
         was; False when cancelled() or when the code ran out. must_be: the only account that's fine.
-        announce: also ask if it may send announcements."""
-        scopes = " ".join((SCOPES, *(ANNOUNCE if announce else ()), *(BOT if self.secret else ())))
+        announce: also ask if it may send announcements; bits: and if it may make Power-ups."""
+        scopes = " ".join((SCOPES, *(ANNOUNCE if announce else ()), *((BITS,) if bits else ()), *(BOT if self.secret else ())))
         secret = {"client_secret": self.secret} if self.secret else {}
         code = request("POST", LOGIN_URL + "/device", {"client_id": client_id, "scopes": scopes})
         show_code(code["user_code"], code["verification_uri"])

@@ -16,6 +16,8 @@ wasn't kept.
 - Alerts on your stream come in six variations: a card, an unlocked achievement, a speech bubble, a banner, big letters
   or a news line. You can make your own with CSS too. See OBS overlay 1.6.0; Sound effects 1.1.0 lets you choose one. - 1.21.0
 - Four more styles for everything in OBS: Comic, Handheld, Sunset and Cozy. - 1.21.0
+- Viewers can play a sound with Bits too, next to channel points: Twitch calls these Custom Power-ups. Needs Twitch 1.8.0 (it
+  comes with the player) and Sound effects 1.1.0. - 1.21.0
 - A new plugin to download: Sound effects. Your own short sounds on tiles in the Tools panel, next to the music. Viewers can
   play them too, with channel points or a command in chat, and your stream shows an alert with who it was.
   https://github.com/Zerdardian/Music-App-SoundEffects - 1.20.0
@@ -363,6 +365,7 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - The CSS of an alert can be for one sound (body.sound-sad-trombone), a group (body.group-jokes) or a variation
   (body.banner). The page has an example, and buttons to show it in OBS or in your browser.
 - Four more styles: Comic, Handheld, Sunset and Cozy, for the song, the countdown, the queue, the big screen and the alerts.
+- An alert for something that's paid with Bits shows how many it was. In your own CSS: body.bits and #bits.
 
 **1.5.0** (2026-12-20)
 - Alerts: a source of its own in OBS, for other plugins. Sound effects uses it to show which sound plays and who it was
@@ -425,6 +428,11 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - The song that's playing as a wide bar, a card or only text, with colours from the cover. - 0.1.0
 
 ### Twitch
+**1.8.0** (2026-12-20)
+- Power-ups with Bits, for other plugins: Sound effects 1.1.0 uses this for viewers who play a sound with Bits. They're Twitch's
+  Custom Power-ups, which not every channel has. The plugin asks you to log in once more to allow it, and only if you use them.
+- Power-ups are paused when the player closes or the plugin turns off, as Bits can't be given back.
+
 **1.7.1** (2026-12-20)
 - Messages: the {words} you can use are a list now, each with what it is, instead of all after each other. Type { in a text,
   and the list opens there too.

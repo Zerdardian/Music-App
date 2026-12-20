@@ -9,6 +9,7 @@ Two threads do the work; what happens is put in `events` as (this Chat, ...), fo
     "points_ready"            from now on Twitch tells when channel points are used
     "points_refused", text    it doesn't
     "points", use             a reward was used: a dict from Twitch
+    "bits_ready", "bits_refused" and "bits"    the same for Power-ups, with Bits
     "shared", names           a shared chat started or changed (names: of the other channels in it), or ended (None)
     "own_only", text          during a shared chat, a message couldn't be sent to this chat only (so it wasn't sent)
 
@@ -29,6 +30,7 @@ from .account import LoginNeeded, Offline, TwitchError
 
 EVENTS_URL = "wss://eventsub.wss.twitch.tv/ws"
 REWARD_USED = "channel.channel_points_custom_reward_redemption.add"
+POWER_UP_USED = "channel.custom_power_up_redemption.add"
 STREAM_ON, STREAM_OFF = "stream.online", "stream.offline"
 SHARED = ("channel.shared_chat.begin", "channel.shared_chat.update", "channel.shared_chat.end")
 CHECK_SHARED = 60         # seconds between asking Twitch if there's a shared chat (it also tells, if it may)
@@ -43,10 +45,10 @@ class Problem(Exception):
 
 
 class Chat:
-    def __init__(self, account, channel, events, chat=True, points=False):
-        """channel: the chat's name; "" = the logged-in account's own chat. chat, points: what to
-        listen to. (Channel points only for the account's own channel.)"""
-        self._wants = (chat, points)
+    def __init__(self, account, channel, events, chat=True, points=False, bits=False):
+        """channel: the chat's name; "" = the logged-in account's own chat. chat, points, bits: what to
+        listen to. (Channel points and Bits only for the account's own channel.)"""
+        self._wants = (chat, points, bits)
         self.account = account
         self.channel = channel
         self.events = events
@@ -153,7 +155,7 @@ class Chat:
     def _listen(self):
         ws, session = self._open(f"{EVENTS_URL}?keepalive_timeout_seconds={KEEPALIVE}")
         try:
-            chat, points = self._wants
+            chat, points, bits = self._wants
             if chat:
                 try:
                     self._subscribe(session, "channel.chat.message", user_id=self.account.user_id)
@@ -175,6 +177,8 @@ class Chat:
                 self._shared_check = 0.0
             if points:
                 self._subscribe_points(session)
+            if bits:
+                self._subscribe_bits(session)
             self._connected = True
             self._status("connected")
             silence = (session.get("keepalive_timeout_seconds") or KEEPALIVE) + 10
@@ -215,10 +219,19 @@ class Chat:
             text = f"Twitch says: {exc}" if exc.status != 403 else \
                 "Twitch doesn't allow it: channel points are only for Affiliates and Partners."
             self.events.put((self, "points_refused", text))
-            if not self._wants[0]:
+            if not self._wants[0] and not self._wants[2]:
                 raise Problem(text) from None
         else:
             self.events.put((self, "points_ready"))
+
+    def _subscribe_bits(self, session):
+        try:
+            self._subscribe(session, POWER_UP_USED)
+        except TwitchError as exc:
+            self.events.put((self, "bits_refused", "Your channel doesn't have Custom Power-ups (yet), Twitch says."
+                             if exc.status == 403 else f"Twitch says: {exc}"))
+        else:
+            self.events.put((self, "bits_ready"))
 
     def _finish(self, old):
         """What still came in on the connection we're leaving."""
@@ -252,6 +265,8 @@ class Chat:
                 self.events.put((self, "stream", about["subscription_type"] == STREAM_ON))
             elif about.get("subscription_type") == REWARD_USED and not self._stop.is_set():
                 self.events.put((self, "points", payload["event"]))
+            elif about.get("subscription_type") == POWER_UP_USED and not self._stop.is_set():
+                self.events.put((self, "bits", payload["event"]))
             elif about.get("subscription_type") in SHARED[:2]:
                 event = payload["event"]
                 self._set_shared([p.get("broadcaster_user_name") or p.get("broadcaster_user_login") or "?"

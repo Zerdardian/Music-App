@@ -166,6 +166,7 @@ ALERT = """/* This comes on top of the standard look. The parts:
    body.small                        the small one
    body.rolling                      the names roll by, for a random one
    body.rare                         a rare one
+   body.bits                         paid with Bits (#bits: how many, if that's shown)
    body.shown                        it's visible (opacity of #panel)
 
    var(--own)                        the colour of this alert

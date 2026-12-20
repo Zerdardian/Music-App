@@ -12,7 +12,7 @@ body { font-family: "Segoe UI", "Yu Gothic UI", "Malgun Gothic", sans-serif; col
        /* what a style changes, for every variation */
        --fill: rgb(var(--back) / .93); --edge: .25rem solid var(--own); --round: 1.6rem; --sign-round: 1.1rem; --sign: var(--own);
        --glow: 0 0 #0000; --shine: 0 0 #0000; --shade: none; --ink: var(--text); --ink-soft: var(--soft); --title: var(--ink);
-       --name: var(--own); --outline: #14121c; }
+       --name: var(--own); --outline: #14121c; --bits: #9147ff; }
 /* what a variation has of its own, if the style doesn't say something else */
 body:where(.unlocked, .line) { --edge: none; }
 body:where(.bubble) { --edge: none; --fill: #fff; --ink: #1b1b22; --ink-soft: #1b1b22c8; --name: color-mix(in srgb, var(--own) 72%, #000); }
@@ -34,6 +34,10 @@ body.shown #panel { opacity: 1; transform: none; }
 #text { font-size: 1.8rem; line-height: 1.35; color: var(--ink-soft); }
 #text b { font-weight: 600; color: var(--name); }
 #label { display: none; }
+/* how many Bits it was */
+#bits { float: right; margin: .35rem 0 0 1.2rem; padding: .1rem 1rem .2rem; border-radius: 3rem; background: var(--bits); color: #fff;
+        font-size: 1.7rem; font-weight: 700; line-height: 1.4; white-space: nowrap; text-shadow: none; }
+#bits::before { content: "◆ "; font-size: .75em; vertical-align: .1em; }
 /* names roll by, for a random one */
 body.rolling #picture { animation: shake .25s linear infinite; }
 body.rolling #title { color: var(--ink-soft); }
@@ -88,6 +92,7 @@ body.banner #picture { font-size: 5rem; }
 body.banner #title { font-size: 3.3rem; line-height: 1.25; }
 body.banner #text { font-size: 2rem; }
 body.banner.rare { --title: var(--ink); }
+body.banner #bits { margin-top: .8rem; background: #fff; color: var(--bits); }
 
 /* variation: letters. Only the words; they bounce in one by one. */
 body.letters #panel { gap: 1.4rem; padding: 0 1rem; border: none; background: none; box-shadow: none; text-shadow: none;
@@ -101,6 +106,8 @@ body.letters #title, body.letters #text { overflow: visible; --o: .06em;
 body.letters #title { font-size: calc(6rem * var(--fit, 1)); font-weight: 900; line-height: 1.1; color: var(--own); }
 body.letters #text { margin-top: .7rem; font-size: calc(2.3rem * var(--fit, 1)); font-weight: 700; color: #fff; --o: .11em; }
 body.letters #text b { font-weight: 800; color: #fff; }
+body.letters.bits #words { margin-top: 2.4rem; }
+body.letters #bits { position: absolute; top: .6rem; right: -1.6rem; margin: 0; transform: rotate(9deg); }
 #title span { display: inline-block; white-space: pre; }
 body.letters.shown:not(.rolling) #title span { animation: bounce .55s calc(var(--i) * 1ms) cubic-bezier(.3, 1.6, .5, 1) backwards; }
 @keyframes bounce { from { opacity: 0; transform: translateY(-5rem) scale(1.5) rotate(20deg); } }
@@ -120,6 +127,7 @@ body.line #label { display: block; flex: none; font-weight: 800; text-transform:
 body.line #run { flex: 1; min-width: 0; display: flex; overflow: hidden; }
 body.line .one { flex: none; display: flex; align-items: baseline; gap: .9rem; padding-right: 6rem; }
 body.line.shown:not(.rolling) .one { animation: run var(--time, 6s) 1s linear infinite; }
+body.line #bits { align-self: center; margin: 0; }
 body.line #title, body.line #text { flex: none; font-size: 2.3rem; overflow: visible; }
 @keyframes run { to { transform: translateX(-100%); } }
 
@@ -130,6 +138,9 @@ html body.small #words { display: flex; align-items: baseline; gap: .9rem; }
 html body.small #title { font-size: 1.8rem; }
 html body.small #text { font-size: 1.5rem; }
 html body.small .spark { display: none; }
+html body.small #bits { order: 1; align-self: center; margin: 0; font-size: 1.3rem; }
+html body.small.letters #words { margin-top: 0; }
+html body.small.letters #bits { position: static; transform: none; }
 html body.small.unlocked #panel { padding: 0; gap: 0; }
 html body.small.unlocked #picture { width: 4.6rem; height: 4.6rem; border-radius: 50%; box-shadow: none; }
 html body.small.unlocked #words, html body.small.unlocked.shown #words { max-width: 36rem; padding: 0 1.8rem 0 1.1rem; transition: none; }
@@ -167,13 +178,13 @@ html.preview { background: linear-gradient(120deg, #35506b, #6b4a63 55%, #97724f
   <div id="picture"></div>
   <div id="words">
     <div id="label"></div>
-    <div id="run"><div class="one"><div id="title"></div><div id="text"></div></div></div>
+    <div id="run"><div class="one"><div id="bits" hidden></div><div id="title"></div><div id="text"></div></div></div>
   </div>
 </div>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const SIZE = [500, 160], ROLL = 1.4;
+const SIZE = [500, 160], ROLL = 1.4, BITS = "#a970ff";
 const LABELS = { unlocked: "Sound unlocked", line: "Just in" };
 const asked = new URLSearchParams(location.search), preview = asked.has("preview");
 if (preview) document.documentElement.classList.add("preview");
@@ -199,6 +210,7 @@ function example(state) {
   const looks = LOOKS[n % 3] || LOOKS[0], look = looks[Math.floor(n / 3) % looks.length];
   const one = { ...state, ...EXAMPLES[n % 3], id: n + 1, picture: 0, age, on: age < 4.6, variation: look,
                 base: state.variations?.[look] || "card", classes: asked.has("classes") ? asked.get("classes").split(",") : [] };
+  if (asked.has("bits") && n % 3 < 2) { one.bits = 25; one.color = BITS; }
   if (asked.has("title")) one.title = asked.get("title").slice(0, 60);
   if (asked.has("color") && !one.rare) one.color = asked.get("color");
   return one;
@@ -295,6 +307,8 @@ function result(state) {
   picture(state);
   title(state.title);
   say($("text"), state.text, state.user);
+  $("bits").hidden = !state.bits;
+  $("bits").textContent = state.bits || "";
   fit();
   run();
   if (state.rare) sparks();
@@ -307,6 +321,7 @@ function start(state) {
   timers = [];
   document.querySelectorAll(".spark").forEach(spark => spark.remove());
   body.classList.remove("rare", "rolling");
+  $("bits").hidden = true;
   body.style.setProperty("--own", state.rare ? "" : state.color || "");
   if (!state.color || state.rare) body.style.removeProperty("--own");
   const left = ROLL - state.age;

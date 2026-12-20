@@ -12,7 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 READY = {"card": "Card", "unlocked": "Unlocked", "bubble": "Speech bubble", "banner": "Banner", "letters": "Big letters",
          "line": "News line"}
 # Names that mean something else in alert.html.
-TAKEN = {*READY, "left", "right", "top", "bottom", "large", "small", "rolling", "rare", "shown", "still", "preview", "own", "one"}
+TAKEN = {*READY, "left", "right", "top", "bottom", "large", "small", "rolling", "rare", "shown", "still", "preview", "own", "one", "bits"}
 MOST = 30
 # How a card is put together and comes in: not in the CSS to start from, as it's the same for all that are made from it.
 SHAPE = ("position:", "display:", "max-width:", "min-width:", "opacity:", "transform:", "transition:", "overflow:", "flex:", "white-space:",

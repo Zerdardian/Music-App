@@ -15,13 +15,20 @@ turned on again) and calls join(its id, guest). The guest has:
     commands()                  the words it listens to, such as "!coin"
     command_typed(word, rest, message)  message: {"user", "user_id", "roles", "mod", "blocked", "answer"}; answer(text) is
                                 optional
+    powerups()                  (optional) the same as rewards(), for Power-ups: with "bits" instead of "cost", without "prompt"
+    powerup_synced(key, values) and powerup_used(key, use)     use: {"user", "user_id", "bits", "title", "answer"}; answer(text)
+                                says something in chat. Twitch can't give Bits back: always do something with it
+    powerups_linked()           (optional) the ids of Power-ups that the streamer made on Twitch (see others_bits()) that it
+                                wants to hear about, with linked_used(id, use)
     status_changed()            the status, or whether the channel is live, can be different now
-Everything happens on the app's thread. Call sync(id, changed) when rewards() gives something else.
+Everything happens on the app's thread. Call sync(id, changed) when rewards() gives something else, and sync_bits(id, changed) for
+powerups() and powerups_linked().
 """
 
 import time
 import traceback
 
+from .powerups import PowerUps
 from .texts import Said
 
 KEPT = ("on", "title", "cost")          # what we keep of a reward of a plugin that isn't there
@@ -32,26 +39,57 @@ JUST_LIVE = 300                         # seconds after the start that Twitch ca
 class Extras:
     def __init__(self, plugin):
         self.plugin, self.api = plugin, plugin.api
-        self._guests = {}               # plugin id -> guest
+        self.guests = {}               # plugin id -> guest
         self.problems = {}              # "plugin:key" -> why that reward isn't on Twitch
         self.live = None                # is the channel live? None: not known
         self._went_live = -1e9
+        self.powerups = PowerUps(plugin, self)
         self._look()
 
     # ------------------------------------------------------------ for the other plugins
     def join(self, owner, guest):
-        self._guests[owner] = guest
+        self.guests[owner] = guest
         self.plugin.points.sync()
+        self.powerups.sync()
         self._tell(owner)
 
     def leave(self, owner):
         """It's turned off: its rewards are paused, until it's back."""
-        if self._guests.pop(owner, None) is not None:
+        if self.guests.pop(owner, None) is not None:
             self.plugin.points.sync()
+            self.powerups.sync()
 
     def sync(self, owner, changed=()):
         """rewards() gives something else. changed: the keys of those that the user changed."""
         self.plugin.points.sync({f"{owner}:{key}" for key in changed})
+
+    def sync_bits(self, owner, changed=()):
+        self.powerups.sync({f"{owner}:{key}" for key in changed})
+
+    def bits_status(self):
+        return self.powerups.status()
+
+    def bits_problem(self, owner, key):
+        return self.powerups.problems.get(f"{owner}:{key}", "")
+
+    def bits_names(self, owner):
+        """The names of the other Power-ups on the channel."""
+        return {one["title"].casefold() for one in self.powerups.others} | {
+            one["title"].casefold() for key, one in self.powerups.all().items() if key.partition(":")[0] != owner}
+
+    def others_bits(self):
+        """Those that the streamer made on Twitch: [{"id", "title", "bits", "on"}]."""
+        return self.powerups.others
+
+    def log_in_bits(self):
+        """Open the Connection page, and ask Twitch for the permission for Power-ups."""
+        self.powerups.log_in()
+
+    def say(self, text, user):
+        """Returns what was said."""
+        said = Said.made(text, "")
+        said.way = "message"
+        return self.plugin.send(said, user)
 
     def status(self):
         """(what's needed, text) for channel points, as on our own page: "connect", "permission", "own" or ""."""
@@ -82,10 +120,10 @@ class Extras:
     def open_settings(self, points=False):
         self.plugin.open_page(points)
 
-    # ------------------------------------------------------------ for points.py
-    def _call(self, owner, name, *args, default=None):
+    # ------------------------------------------------------------ for points.py and powerups.py
+    def call(self, owner, name, *args, default=None):
         """A mistake in the other plugin doesn't stop this one."""
-        guest = self._guests.get(owner)
+        guest = self.guests.get(owner)
         if guest is None:
             return default
         try:
@@ -105,8 +143,8 @@ class Extras:
         """{"plugin:key": the reward} of the plugins that are here, and of those that aren't (these are paused). "gone": it
         has to be taken off the channel."""
         found, kept = {}, self._kept()
-        for owner in self._guests:
-            theirs = self._call(owner, "rewards")
+        for owner in self.guests:
+            theirs = self.call(owner, "rewards")
             if theirs is None:                  # (it went wrong: leave them as they are)
                 continue
             for key, reward in theirs.items():
@@ -133,7 +171,7 @@ class Extras:
         self._keep({**self._kept(), full: {"id": there["id"], "paused": there["paused"],
                                            **{k: reward[k] if k == "on" or again else there[k] for k in KEPT}}})
         if not reward.get("away") and not again:
-            self._call(owner, "reward_synced", key, {k: there[k] for k in ("title", "cost", "prompt", "cooldown", "most")
+            self.call(owner, "reward_synced", key, {k: there[k] for k in ("title", "cost", "prompt", "cooldown", "most")
                                                      if there[k] != reward[k]})
 
     def paused(self, full):
@@ -153,33 +191,33 @@ class Extras:
                 said = Said.made(text, "")
                 said.way = "message" if ok else ""
                 answer(said, ok)
-        self._call(owner, "reward_used", key, {"user": message["user"], "user_id": message["user_id"],
+        self.call(owner, "reward_used", key, {"user": message["user"], "user_id": message["user_id"],
                                                "blocked": self.plugin.blocked.refuses_viewer(message["user_id"]), "answer": once})
 
     def is_here(self, full):
-        return full.partition(":")[0] in self._guests
+        return full.partition(":")[0] in self.guests
 
     # ------------------------------------------------------------ for plugin.py
     def typed(self, word, rest, message, mod):
         """Is it a command of another plugin? Returns True if it is."""
-        for owner in list(self._guests):
-            if word.casefold() in (str(c).casefold() for c in self._call(owner, "commands", default=())):
+        for owner in list(self.guests):
+            if word.casefold() in (str(c).casefold() for c in self.call(owner, "commands", default=())):
                 def answer(text, way=""):
                     said = Said.made(text, "")
                     said.way = way
                     said = self.plugin.send(said, message["user"], message["id"])
                     self.plugin.note(message["user"], message["text"], said or "(nothing was said)")
-                self._call(owner, "command_typed", word, rest, {
+                self.call(owner, "command_typed", word, rest, {
                     "user": message["user"], "user_id": message["user_id"], "roles": message["roles"], "mod": mod,
                     "blocked": self.plugin.blocked.refuses_viewer(message["user_id"]), "answer": answer})
                 return True
         return False
 
     def _tell(self, owner):
-        self._call(owner, "status_changed")
+        self.call(owner, "status_changed")
 
     def changed(self):
-        for owner in list(self._guests):
+        for owner in list(self.guests):
             self._tell(owner)
 
     def is_live(self, live, told=False):
@@ -205,6 +243,6 @@ class Extras:
         self.api.run_in_background(chat.is_live, done)
 
     def _look(self):
-        if self._guests:
+        if self.guests:
             self.ask_live()
         self.api.after(CHECK_LIVE * 1000 if self.live is not None else 20000, self._look)
