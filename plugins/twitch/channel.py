@@ -113,7 +113,7 @@ class Channel:
         self._ask(work, changed, TITLE)
 
     def viewer(self, name, done, follows=False, user_id=""):
-        """About an account: {"name", "made", "followed" (time.time(), or None)}, or None if there's no such one. follows: is followed
+        """About an account: {"name", "made", "followed" (time.time(), or None), "own" (is it the streamer?), "picture" (a link, or "")}, or None if there's no such one. follows: is followed
         needed? Twitch has to allow that. user_id: instead of the name, if that's known."""
         login = name.strip().lstrip("@").lower()
 
@@ -128,5 +128,6 @@ class Channel:
                 return None
             followed = account.api("GET", "channels/followers", {"broadcaster_id": channel, "user_id": found[0]["id"]})["data"] if follows else ()
             return {"name": found[0].get("display_name") or found[0]["login"], "made": moment(found[0]["created_at"]),
-                    "followed": moment(followed[0]["followed_at"]) if followed else None, "own": found[0]["id"] == channel}
+                    "followed": moment(followed[0]["followed_at"]) if followed else None, "own": found[0]["id"] == channel,
+                    "picture": found[0].get("profile_image_url") or ""}
         self._ask(work, done, FOLLOWERS if follows else "")
