@@ -133,6 +133,53 @@ def draw(size, base="card", title="Sad trombone", text="for {user}", user="Pixel
             x += paper.text(x, 80, title, _font(23, "b", title), name) + 9
             paper.line(x, 80, 600, text, user, 23, "#c8c9cc", own)
             x += _wide(text, user, 23) + 60
+    elif base == "neon":
+        font = _font(40, "b", title)
+        shown = _short(title.upper(), font, 440 * K)
+        wide = font.getlength(shown) / K
+        for grow in (6, 4, 2):
+            paper.pen.text((250 * K, 64 * K), shown, font=font, fill=own, anchor="mm", stroke_width=round(grow * K), stroke_fill=own)
+        paper.pen.text((250 * K, 64 * K), shown, font=font, fill="#ffffff", anchor="mm")
+        under = min(440, _wide(text, user, 22))
+        paper.line((500 - under) / 2, 112, 440, text, user, 22, "#ffffff", "#bff6ff")
+    elif base == "popup":
+        wide = min(400, max(width, 200) + 120)
+        x = (500 - wide) / 2
+        paper.box(x, 14, wide, 132, 0, "#c0c0c0", "#404040", 2)
+        paper.box(x + 3, 17, wide - 6, 22, 0, "#0a246a")
+        paper.text(x + 10, 28, "alert.exe", _font(14), "#ffffff")
+        paper.sign(x + 14, 52, 46, own, icon, picture, 0, back=False)
+        paper.text(x + 72, 64, _short(title, _font(20, "b", title), (wide - 90) * K), _font(20, "b", title), "#000000")
+        paper.line(x + 72, 90, wide - 90, text, user, 16, "#000000", "#000000")
+        paper.box(250 - 34, 112, 68, 24, 0, "#c0c0c0", "#404040", 2)
+        paper.text(250 - 11, 124, "OK", _font(14), "#000000")
+    elif base == "stamp":
+        stamp = _Paper()
+        stamp.image = Image.new("RGBA", stamp.image.size, (0, 0, 0, 0))
+        stamp.pen = ImageDraw.Draw(stamp.image)
+        font = _font(42, "l", title)
+        shown = _short(title.upper(), font, 360 * K)
+        wide = font.getlength(shown) / K + 50
+        stamp.box((500 - wide) / 2, 22, wide, 112, 14, None, own, 6)
+        stamp.pen.text((250 * K, 66 * K), shown, font=font, fill=own, anchor="mm")
+        stamp.pen.text((250 * K, 108 * K), text.replace("{user}", user), font=_font(18, "b", text), fill=own, anchor="mm")
+        turned = stamp.image.rotate(9, Image.BICUBIC)
+        paper.image.paste(turned, (0, 0), turned)
+    elif base in ("trading", "spire"):
+        x = 196
+        if base == "trading":
+            paper.box(x, 6, 108, 148, 10, "#1b1030", "#e0b040", 5)
+            paper.sign(x + 24, 22, 60, own, icon, picture, 30)
+            paper.pen.text((250 * K, 100 * K), _short(user or title, _font(15, "b", title), 96 * K), font=_font(15, "b", title), fill=INK, anchor="mm")
+        else:
+            paper.box(x, 6, 108, 148, 9, "#b0452f", "#2a1a10", 2)
+            paper.box(x + 10, 84, 88, 62, 4, "#3c3a38")
+            paper.pen.polygon([(round(a * K), round(b * K)) for a, b in ((x + 8, 14), (x + 100, 14), (x + 100, 70), (x + 62, 84), (x + 46, 84), (x + 8, 70))], fill="#9a9ca1")
+            paper.sign(x + 26, 18, 56, own, icon, picture, 4)
+            paper.box(x - 2, 8, 112, 18, 3, "#c4c6cb")
+            paper.pen.text((250 * K, 17 * K), _short(user or title, _font(12, "b", title), 100 * K), font=_font(12, "b", title), fill="#ffffff",
+                           anchor="mm", stroke_width=round(2 * K), stroke_fill="#2a1a10")
+            paper.box(x - 6, 0, 22, 22, 11, "#c0301a", "#2a1a10", 2)
     else:
         wide = 12 + 76 + 16 + width + 24
         x = (500 - wide) / 2

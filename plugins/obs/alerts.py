@@ -82,14 +82,16 @@ class Alerts:
 
     # ------------------------------------------------------------ showing one
     def show(self, title, text="", user="", icon="♪", picture=None, color="", seconds=3.0, roll=(), rare=False, variation="card",
-             group="", bits=0, show_bits=True, kind=""):
+             group="", bits=0, show_bits=True, kind="", card=None):
         """Show one, instead of the one that's there. text: the line under it, with {user} where their name goes;
         picture: (bytes, its kind, such as "image/png") instead of the icon; roll: names that roll by first; rare: gold, with
         sparks; variation: one of self.variations; group: of the sound, for the CSS; bits: how many
-        Bits a viewer paid (it's purple then; show_bits: also say how many); kind: for the CSS too, such as "follow" or "raid".
+        Bits a viewer paid (it's purple then; show_bits: also say how many); kind: for the CSS too, such as "follow" or "raid";
+        card: for the Spire card, {"orb" (its number), "plate" (such as "Sub"), "plus" (upgraded: a resub), "tint" (red, green, blue,
+        purple or orange)}.
         Returns its number, for end()."""
         if self.send_to is not None:
-            return self.send_to.show(title, text, user, icon, picture, color, seconds, roll, rare, variation, group, bits, show_bits, kind)
+            return self.send_to.show(title, text, user, icon, picture, color, seconds, roll, rare, variation, group, bits, show_bits, kind, card)
         self._number += 1
         now = time.monotonic()
         self._began, self._until = now, now + seconds + (ROLL if roll else 0)
@@ -100,7 +102,9 @@ class Alerts:
                        "picture": self._number if picture is not None else 0, "color": BITS if bits and not rare else color, "bits": int(bits) if show_bits else 0, "rare": bool(rare),
                        "variation": variation if variation in self.variations else self.base(variation), "base": self.base(variation),
                        "classes": list(filter(None, (kind or sound_class(title), group_class(group), "bits" if bits else ""))),
-                       "roll": [str(name) for name in roll][:40]}
+                       "roll": [str(name) for name in roll][:40],
+                       "card": {key: (str(value)[:30] if key != "plus" else bool(value)) for key, value in (card or {}).items()
+                                if key in ("orb", "plate", "plus", "tint")}}
         self.refresh()
         return self._number
 
