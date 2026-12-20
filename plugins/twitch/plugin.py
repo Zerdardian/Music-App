@@ -652,6 +652,7 @@ class Twitch:
             return                              # (with channel points: see Points.used)
         if message["user_id"] == self.account.user_id and any(message["text"].endswith(said) for said in self._said):
             return                              # (a text can start with a command, or look like a question)
+        self.extras.heard(message, bool(message["roles"] & MODS))
         for key in COMMANDS:
             on, name = self.command(key)
             if on and typed[0].casefold() == name.casefold():

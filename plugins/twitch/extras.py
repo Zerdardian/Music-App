@@ -21,11 +21,14 @@ turned on again) and calls join(its id, guest). The guest has:
                                 answer(text) says something in chat. Twitch can't give Bits back: always do something with it
     powerups_linked()           (optional) the ids of Power-ups that the streamer made on Twitch (see others_bits()) that it
                                 wants to hear about, with linked_used(id, use)
+    heard(message)              (optional) somebody said something in chat, also if it's a command: {"user", "user_id", "roles",
+                                "mod", "blocked", "text"}. Not what this plugin said itself
     status_changed()            the status, or whether the channel is live, can be different now
 Everything happens on the app's thread. Call sync(id, changed) when rewards() gives something else, and sync_bits(id, changed) for
-powerups() and powerups_linked().
+powerups() and powerups_linked(). stream is what's known about the stream, and about(name, done) tells about another channel.
 """
 
+import re
 import time
 import traceback
 
@@ -35,6 +38,7 @@ from .texts import Said
 
 KEPT = ("on", "title", "cost")          # what we keep of a reward of a plugin that isn't there
 CHECK_LIVE = 120                        # seconds between asking Twitch if the channel is live, while a guest wants to know
+LOGIN = re.compile(r"[a-z0-9_]{1,25}")
 JUST_LIVE = 300                         # seconds after the start that Twitch can still say it isn't
 
 
@@ -44,6 +48,7 @@ class Extras:
         self.guests = {OWNER: plugin.bit_song}      # plugin id -> guest
         self.problems = {}              # "plugin:key" -> why that reward isn't on Twitch
         self.live = None                # is the channel live? None: not known
+        self.stream = {"game": "", "began": 0.0}        # what it's about, and since when it's live (time.time(), 0: it isn't)
         self._went_live = -1e9
         self.powerups = PowerUps(plugin, self)
         self._look()
@@ -91,11 +96,19 @@ class Extras:
         """The same for channel points."""
         self.plugin.allow(self.plugin.own_account() is self.plugin.second)
 
-    def say(self, text, user):
-        """Returns what was said."""
+    def say(self, text, user, way="message"):
+        """way: "message", or "announce" (an ordinary message if that isn't allowed). Returns what was said."""
         said = Said.made(text, "")
-        said.way = "message"
+        said.way = way
         return self.plugin.send(said, user)
+
+    def about(self, name, done):
+        """Ask Twitch about another channel: done({"name", "link", "game"}), or done(None)."""
+        chat, login = self.plugin.chat, name.strip().lstrip("@").lower()
+        if chat is None or not LOGIN.fullmatch(login):
+            self.api.after(0, lambda: done(None))
+            return
+        self.api.run_in_background(lambda: chat.about(login), lambda about, error: done(None if error is not None else about))
 
     def status(self):
         """(what's needed, text) for channel points, as on our own page: "connect", "permission", "own" or ""."""
@@ -109,6 +122,11 @@ class Extras:
         """Can it read the chat?"""
         return self.plugin.state == "connected"
 
+    @property
+    def streamer(self):
+        """The name of the channel."""
+        return self.plugin.settings["channel"] or self.plugin.account.name
+
     def points_name(self):
         return self.plugin.settings["points_name"]
 
@@ -116,6 +134,13 @@ class Extras:
         """Is this one of our own commands?"""
         commands = self.plugin.own_commands()
         return word.casefold() in (name.casefold() for on, name in commands if on)
+
+    def taken_by(self, word, owner):
+        """Which other plugin listens to this command: "twitch", its id, or ""."""
+        if self.taken(word):
+            return "twitch"
+        return next((other for other in list(self.guests) if other != owner and word.casefold() in
+                     (str(c).casefold() for c in self.call(other, "commands", default=()))), "")
 
     def reward_names(self, owner, key=""):
         """The names of the other rewards that the player makes: Twitch wants them all to be different."""
@@ -204,6 +229,12 @@ class Extras:
         return full.partition(":")[0] in self.guests
 
     # ------------------------------------------------------------ for plugin.py
+    def heard(self, message, mod):
+        for owner, guest in list(self.guests.items()):
+            if hasattr(guest, "heard"):
+                self.call(owner, "heard", {**{k: message[k] for k in ("user", "user_id", "roles", "text")}, "mod": mod,
+                                           "blocked": self.plugin.blocked.refuses_viewer(message["user_id"])})
+
     def typed(self, word, rest, message, mod):
         """Is it a command of another plugin? Returns True if it is."""
         for owner in list(self.guests):
@@ -234,6 +265,10 @@ class Extras:
             return                              # (the list of live channels is a few minutes behind)
         if told and not live:
             self._went_live = -1e9
+        if not live:
+            self.stream["began"] = 0.0
+        elif not self.stream["began"]:
+            self.stream["began"] = time.time()
         if live != self.live:
             self.live = live
             self.changed()
@@ -243,10 +278,13 @@ class Extras:
         if chat is None or self.plugin.state != "connected":
             return
 
-        def done(live, error):
+        def done(about, error):
             if error is None and chat is self.plugin.chat:
-                self.is_live(live)
-        self.api.run_in_background(chat.is_live, done)
+                self.stream["game"] = about["game"]
+                if about["began"]:
+                    self.stream["began"] = about["began"]
+                self.is_live(about["live"])
+        self.api.run_in_background(chat.stream, done)
 
     def _look(self):
         if len(self.guests) > 1:                # (our own doesn't need it)

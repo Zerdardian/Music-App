@@ -22,6 +22,7 @@ import queue
 import threading
 import time
 from collections import deque
+from datetime import datetime
 
 from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
@@ -74,6 +75,27 @@ class Chat:
     def is_live(self):
         """Is the channel streaming now? (Asks Twitch, so not for the app's thread.)"""
         return bool(self.account.api("GET", "streams", {"user_id": self._channel_id})["data"])
+
+    def stream(self):
+        """About the stream: {"live", "game", "began" (time.time(), 0: not known)}. Asks Twitch, as is_live does."""
+        found = self.account.api("GET", "streams", {"user_id": self._channel_id})["data"]
+        if found:
+            try:
+                began = datetime.fromisoformat(found[0]["started_at"].replace("Z", "+00:00")).timestamp()
+            except (KeyError, ValueError, AttributeError):
+                began = 0
+            return {"live": True, "game": found[0].get("game_name") or "", "began": began}
+        about = self.account.api("GET", "channels", {"broadcaster_id": self._channel_id})["data"]
+        return {"live": False, "game": about and about[0].get("game_name") or "", "began": 0}
+
+    def about(self, login):
+        """Another channel: {"name", "link", "game" (what it streamed last)}, or None if there's no such channel. Asks Twitch."""
+        found = self.account.api("GET", "users", {"login": login})["data"]
+        if not found:
+            return None
+        about = self.account.api("GET", "channels", {"broadcaster_id": found[0]["id"]})["data"]
+        return {"name": found[0].get("display_name") or found[0]["login"], "link": "twitch.tv/" + found[0]["login"],
+                "game": about and about[0].get("game_name") or ""}
 
     def role(self):
         """What the account is in this channel: "broadcaster", "moderator" or "" (neither). Needs the permissions for

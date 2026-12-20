@@ -439,6 +439,8 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
   stays connected meanwhile. The Connection page shows everything that's still needed, and asks for it all at once.
 - If Twitch's AutoMod doesn't accept the description of a reward, the reward is made without one, and the page says so. It also
   says when it was the name.
+- Other plugins can hear what's said in chat, know which game you stream and since when, and look up another channel. The new
+  plugin Stream helper uses this for its commands and timers.
 
 **1.7.1** (2026-12-20)
 - Messages: the {words} you can use are a list now, each with what it is, instead of all after each other. Type { in a text,
