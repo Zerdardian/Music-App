@@ -88,7 +88,7 @@ class Alerts:
         sparks; variation: one of self.variations; group: of the sound, for the CSS; bits: how many
         Bits a viewer paid (it's purple then; show_bits: also say how many); kind: for the CSS too, such as "follow" or "raid";
         card: for the Spire card, {"orb" (its number), "plate" (such as "Sub"), "plus" (upgraded: a resub), "tint" (red, green, blue,
-        purple or orange)}.
+        purple or orange), "count" (how many: of gifts or Bits, for Blocky)}.
         Returns its number, for end()."""
         if self.send_to is not None:
             return self.send_to.show(title, text, user, icon, picture, color, seconds, roll, rare, variation, group, bits, show_bits, kind, card)
@@ -104,7 +104,7 @@ class Alerts:
                        "classes": list(filter(None, (kind or sound_class(title), group_class(group), "bits" if bits else ""))),
                        "roll": [str(name) for name in roll][:40],
                        "card": {key: (str(value)[:30] if key != "plus" else bool(value)) for key, value in (card or {}).items()
-                                if key in ("orb", "plate", "plus", "tint")}}
+                                if key in ("orb", "plate", "plus", "tint", "count")}}
         self.refresh()
         return self._number
 

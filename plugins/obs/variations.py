@@ -1,4 +1,4 @@
-"""The variations of an alert: how it's put together and comes in. Eleven are in alert.html; the user can make their own, which start
+"""The variations of an alert: how it's put together and comes in. Twelve are in alert.html; the user can make their own, which start
 as one of those, with CSS for the class of their name. The class of a variation is its id.
 
 One of the user's is {"id", "name", "base"}. They're kept in the settings, as their CSS is on the Styling page; a style
@@ -10,10 +10,12 @@ import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 READY = {"card": "Card", "unlocked": "Unlocked", "bubble": "Speech bubble", "banner": "Banner", "letters": "Big letters",
-         "line": "News line", "neon": "Neon", "popup": "Pop-up window", "stamp": "Stamp", "trading": "Trading card", "spire": "Spire card"}
+         "line": "News line", "neon": "Neon", "popup": "Pop-up window", "stamp": "Stamp", "trading": "Trading card", "spire": "Spire card",
+         "blocky": "Blocky"}
 # Names that mean something else in alert.html.
 TAKEN = {*READY, "left", "right", "top", "bottom", "large", "small", "rolling", "rare", "shown", "still", "preview", "own", "one", "bits", "plus",
-         "tint-red", "tint-green", "tint-blue", "tint-purple", "tint-orange"}
+         "tint-red", "tint-green", "tint-blue", "tint-purple", "tint-orange",
+         "joined", "toast", "challenge", "slot", "headline", "gem", "count"}
 MOST = 30
 # How a card is put together and comes in: not in the CSS to start from, as it's the same for all that are made from it.
 SHAPE = ("position:", "display:", "max-width:", "min-width:", "opacity:", "transform:", "transition:", "overflow:", "flex:", "white-space:",

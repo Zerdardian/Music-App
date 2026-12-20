@@ -2,6 +2,7 @@
 user's CSS.)"""
 
 import io
+import os
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
@@ -9,6 +10,7 @@ BACK, INK = "#121419", "#ffffff"
 GOLD = "#e0b040"
 SIZE = (500, 160)               # it's drawn at this size times K, the way alert.html does, and then made smaller
 K = 2
+PIXEL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts", "PixelifySans.ttf")
 
 
 def _font(size, weight="b", text=""):
@@ -20,6 +22,13 @@ def _font(size, weight="b", text=""):
         except OSError:
             continue
     return ImageFont.load_default(round(size * K))
+
+
+def _pixel(size):
+    try:
+        return ImageFont.truetype(PIXEL, round(size * K))
+    except OSError:
+        return _font(size)
 
 
 def _short(text, font, room):
@@ -165,6 +174,18 @@ def draw(size, base="card", title="Sad trombone", text="for {user}", user="Pixel
         stamp.pen.text((250 * K, 108 * K), text.replace("{user}", user), font=_font(18, "b", text), fill=own, anchor="mm")
         turned = stamp.image.rotate(9, Image.BICUBIC)
         paper.image.paste(turned, (0, 0), turned)
+    elif base == "blocky":           # (a sound: the title big, with a yellow line slanted next to it)
+        font = _pixel(50)
+        shown = _short(title.upper(), font, 440 * K)
+        for at, fill in ((4, "#3f3f3f"), (0, "#ffffff")):
+            paper.pen.text(((250 + at) * K, (64 + at) * K), shown, font=font, fill=fill, anchor="mm")
+        line = Image.new("RGBA", (360 * K, 40 * K), (0, 0, 0, 0))
+        pen = ImageDraw.Draw(line)
+        words = text.replace("{user}", user)
+        for at, fill in ((2, "#3f3f15"), (0, "#ffff55")):
+            pen.text(((180 + at) * K, (20 + at) * K), words, font=_pixel(20), fill=fill, anchor="mm")
+        line = line.rotate(12, Image.BICUBIC, expand=True)
+        paper.image.paste(line, (min(round(250 * K), paper.image.width - line.width + round(40 * K)), round(70 * K)), line)
     elif base in ("trading", "spire"):
         x = 196
         if base == "trading":

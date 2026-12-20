@@ -368,6 +368,10 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
   (slams down like a rubber stamp), Trading card (turns around, with the picture big) and Spire card (a card in the spirit of a
   deck-building game: drawn from a deck, it turns over and lands with a glow, with the viewer's picture, a number in its orb and its
   kind on a plate; red, green, blue, purple or orange). In your own CSS: body.neon, body.popup, body.stamp, body.trading, body.spire.
+- One more: Blocky, in the spirit of a block game, with a free pixel font (Pixelify Sans) and pixel drawings of our own. It picks its
+  shape by itself: a yellow line for a follow (“Ann joined the game”), a toast for a sub, gift or goal, a purple one for a raid and
+  for gifts from 10 and Bits from 1000, a slot with a gem for Bits, and a big title for a sound. Profile pictures become 8 × 8 blocks.
+  In your own CSS: body.blocky with .joined, .toast, .challenge, .slot or .headline.
 - Another plugin can toggle a source in OBS: shown becomes hidden, and hidden becomes shown.
 - And a list of what happened on stream, at http://127.0.0.1:8767/events/list: the last 3, 5 or 10 follows, subs, raids and
   so on. It looks like the queue, so every style fits it, and it has its own CSS too (Styling › Events list).

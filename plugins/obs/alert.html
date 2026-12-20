@@ -247,6 +247,53 @@ html body.spire #text span { display: block; }
 html body.spire #text b { color: #fff; font-weight: 700; }
 html body.spire #text i, html body.spire #text b i { font-style: normal; color: var(--green); }
 html body.spire #cost, html body.spire #plate { display: flex; }
+/* variation: blocky. In the spirit of a block game, with a free pixel font and pixel drawings of our own. It picks its shape by itself:
+   a line for a follow, a toast for a sub, gift or goal (purple for a raid, and gifts from 10 and Bits from 1000), a slot for Bits,
+   and a big title for a sound. In your own CSS: body.blocky with .joined, .toast, .challenge, .slot or .headline. */
+@font-face { font-family: "Pixelify Sans"; src: url("/fonts/PixelifySans.ttf"); font-weight: 400 700; }
+html body.blocky { --yellow: #ffff55; --pink: #ff55ff; --cyan: #55ffff; font-family: "Pixelify Sans", Consolas, monospace; }
+html body.blocky #panel { gap: 1.4rem; padding: 1.1rem 2rem 1.1rem 1.2rem; min-width: 30rem; border-radius: 0; background: #212121;
+                          border: .3rem solid #5a5a5a; box-shadow: inset 0 0 0 .2rem #000, 0 0 0 .2rem #000; text-shadow: .2rem .2rem 0 #3f3f3f;
+                          transform: translateX(14rem); transition: opacity .2s linear, transform .5s cubic-bezier(.2, .9, .3, 1); }
+html body.blocky.shown #panel { transform: none; }
+html body.blocky #picture { width: 5.6rem; height: 5.6rem; border-radius: 0; background: #8b8b8b; border: .3rem solid;
+                            border-color: #fff #373737 #373737 #fff; color: #fff; font-size: 2.8rem; text-shadow: .2rem .2rem 0 #3f3f3f; }
+html body.blocky #picture.own { border: none; background: none; }
+html body.blocky #picture img, html body.blocky #picture canvas { width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; }
+html body.blocky #label { display: block; font-size: 2rem; line-height: 1.3; white-space: nowrap; color: var(--yellow); text-shadow: .2rem .2rem 0 #3f3f15; }
+html body.blocky #title { font-size: 2.2rem; font-weight: 400; color: #fff; }
+html body.blocky #text { font-size: 1.8rem; color: #fff; }
+html body.blocky #text b { font-weight: 400; color: #fff; }
+html body.blocky #bits { display: none; }
+html body.blocky.toast #title { display: none; }
+html body.blocky.challenge #panel { border-color: #7a3a8a; }
+html body.blocky.challenge #label { color: var(--pink); text-shadow: .2rem .2rem 0 #3f153f; }
+/* (a follow: one line, as when a player comes in) */
+html body.blocky.joined #panel { min-width: 0; padding: .6rem 1.2rem; border: none; box-shadow: none; background: rgb(0 0 0 / .45); transform: translateY(2rem); }
+html body.blocky.joined.shown #panel { transform: none; }
+html body.blocky.joined #picture, html body.blocky.joined #label, html body.blocky.joined #text { display: none; }
+html body.blocky.joined #title { color: var(--yellow); text-shadow: .2rem .2rem 0 #3f3f15; }
+/* (Bits: a slot with a gem and how many, as when you pick something up) */
+html body.blocky.slot #panel { min-width: 0; padding: 0; background: none; border: none; box-shadow: none; transform: scale(.6); transition: opacity .15s, transform .3s steps(3); }
+html body.blocky.slot.shown #panel { transform: none; }
+html body.blocky.slot #picture { position: relative; width: 7rem; height: 7rem; overflow: visible; }
+html body.blocky .gem { position: absolute; inset: 1.1rem 1.4rem 1.5rem; background: linear-gradient(135deg, #c8fffd 0 28%, #4fe3e0 28% 62%, #1f9c9a 62%);
+                        clip-path: polygon(30% 0, 70% 0, 100% 35%, 100% 50%, 50% 100%, 0 50%, 0 35%); }
+html body.blocky .count { position: absolute; right: .2rem; bottom: -.3rem; font-size: 2rem; line-height: 1; color: #fff; text-shadow: .2rem .2rem 0 #3f3f3f; }
+html body.blocky.slot #label { display: none; }
+html body.blocky.slot #text { color: var(--cyan); text-shadow: .2rem .2rem 0 #153f3f; }
+/* (a sound: the title big, with a yellow line that grows and shrinks next to it) */
+html body.blocky.headline #panel { min-width: 0; padding: 1rem 4rem 3rem; background: none; border: none; box-shadow: none; text-shadow: .4rem .4rem 0 #3f3f3f;
+                                   transform: scale(.7); }
+html body.blocky.headline.shown #panel { transform: none; }
+html body.blocky.headline #picture, html body.blocky.headline #label { display: none; }
+html body.blocky.headline #words { position: relative; text-align: center; }
+html body.blocky.headline #title { font-size: 5.4rem; letter-spacing: .4rem; text-transform: uppercase; }
+html body.blocky.headline #text { position: absolute; right: -3rem; bottom: -2.6rem; max-width: 30rem; font-size: 2rem; color: var(--yellow);
+                                  text-shadow: .2rem .2rem 0 #3f3f15; animation: splash .45s ease-in-out infinite alternate; }
+html body.blocky.headline #text b { color: var(--yellow); }
+@keyframes splash { from { transform: rotate(-12deg); } to { transform: rotate(-12deg) scale(1.12); } }
+
 #cost, #plate { display: none; position: absolute; align-items: center; justify-content: center; }
 #cost { left: -1.4rem; top: -1.4rem; width: 4.4rem; height: 4.4rem; background: radial-gradient(circle at 40% 35%, #ff8a5a, #c0301a 65%, #6b140a);
         clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); font-size: 2.2rem; font-weight: 800;
@@ -283,6 +330,9 @@ const SIZE = [500, 160], ROLL = 1.4, BITS = "#a970ff";
 const LABELS = { unlocked: "Sound unlocked", line: "Just in", trading: "Sound" };
 const KINDS = { follow: ["new_follower", "Follow", "♥"], sub: ["new_sub", "Sub", "★"], gift: ["gifted_subs", "Gift", "★"],
                 raid: ["raid", "Raid", "⚑"], bits: ["bits", "Bits", "◆"], goal: ["goal_reached", "Goal", "✓"] };
+// Blocky: its shape for each kind. (Gifts from 10 and Bits from 1000 are a challenge too.)
+const BLOCKY = { follow: "joined", sub: "toast", gift: "toast", goal: "toast", raid: "challenge", bits: "slot" };
+const HEADS = { goal: "Goal reached!", toast: "Advancement made!", challenge: "Challenge complete!" };
 const TALL = ["spire", "trading"];           // cards: they need more room than one line
 const asked = new URLSearchParams(location.search), preview = asked.has("preview");
 const PART = location.pathname.replace(/\/+$/, "").endsWith("/events") ? "/events" : "/alert";    // (the alerts of Stream helper have their own)
@@ -415,9 +465,51 @@ function picture(state) {
   if (state.picture) {
     const image = new Image();
     image.onerror = () => { box.classList.remove("own"); box.textContent = state.icon; };
+    image.onload = () => { if (base === "blocky" && box.contains(image)) box.replaceChildren(blocks(image)); };
     image.src = PART + "/picture/" + state.picture;
     box.replaceChildren(image);
   } else box.textContent = state.icon;
+}
+
+// Blocky: the picture as 8 × 8 squares, from the middle of it.
+function blocks(image) {
+  const side = Math.min(image.naturalWidth, image.naturalHeight), between = document.createElement("canvas");
+  between.width = between.height = 32;              // (in two steps, so every square is the colour of its part)
+  const pen = between.getContext("2d");
+  pen.imageSmoothingQuality = "high";
+  pen.drawImage(image, (image.naturalWidth - side) / 2, (image.naturalHeight - side) / 2, side, side, 0, 0, 32, 32);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 8;
+  const small = canvas.getContext("2d");
+  small.imageSmoothingQuality = "high";
+  small.drawImage(between, 0, 0, 8, 8);
+  return canvas;
+}
+
+// Blocky: which shape, as a class of body. Returns [the shape or "", the kind, how many].
+function shape(state) {
+  const kind = (state.classes || []).find(name => KINDS[name]), count = parseInt(state.card?.count, 10) || 0;
+  let now = base !== "blocky" ? "" : kind ? BLOCKY[kind] : "headline";
+  if ((kind === "gift" && count >= 10) || (kind === "bits" && count >= 1000)) now = "challenge";
+  for (const name of ["joined", "slot", "headline", "challenge"]) document.body.classList.toggle(name, name === now);
+  document.body.classList.toggle("toast", now === "toast" || now === "challenge");
+  return [now, kind, count];
+}
+
+function blocky(state) {
+  const [now, kind, count] = shape(state);
+  if (now === "joined" && state.user) title(state.user + " joined the game");
+  if (now === "toast" || now === "challenge") $("label").textContent = HEADS[now === "toast" ? kind : now] || HEADS[now];
+  if (now === "slot") {
+    title(state.user || state.title);
+    if (count) { $("text").textContent = "+" + count + " Bits"; $("text").hidden = false; }
+    const gem = document.createElement("div"), number = document.createElement("div");
+    gem.className = "gem";
+    number.className = "count";
+    number.textContent = count || "";
+    $("picture").classList.remove("own");
+    $("picture").replaceChildren(gem, number);
+  }
 }
 
 function sparks() {
@@ -441,6 +533,7 @@ function result(state) {
   say($("text"), state.text, state.user);
   $("bits").hidden = !state.bits;
   $("bits").textContent = state.bits || "";
+  blocky(state);
   fit();
   run();
   if (state.rare) sparks();
@@ -449,6 +542,7 @@ function result(state) {
 function start(state) {
   const body = document.body;
   dress(state);
+  shape(state);
   timers.forEach(clearTimeout);
   timers = [];
   document.querySelectorAll(".spark").forEach(spark => spark.remove());

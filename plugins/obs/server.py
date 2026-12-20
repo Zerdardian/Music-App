@@ -12,6 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PAGES = {"": "overlay.html", "countdown": "countdown.html", "big": "big.html",         # address -> file
          "queue": "queue.html", "alert": "alert.html", "events": "alert.html",      # (events: the alerts of Stream helper)
          "eventlist": "queue.html"}                         # (its list, at /events/list)
+FONTS = {"PixelifySans.ttf": "font/ttf"}        # (in fonts: free ones that go with a look)
 LOCAL = {"127.0.0.1", "localhost"}
 
 
@@ -73,6 +74,9 @@ class Server:
                     number = path.rpartition("/")[2]
                     cover = owner.covers.get(int(number)) if number.isdecimal() and len(number) < 20 else None
                     return self.answer(200, cover, "image/jpeg") if cover else self.answer(404)
+                if path.startswith("/fonts/") and path[7:] in FONTS:
+                    with open(os.path.join(HERE, "fonts", path[7:]), "rb") as f:
+                        return self.answer(200, f.read(), FONTS[path[7:]])
                 if path.startswith(("/alert/picture/", "/events/picture/")):
                     number, picture = owner.pictures[path.split("/")[1]]
                     return self.answer(200, *picture) if picture and path.endswith(f"/{number}") else self.answer(404)
