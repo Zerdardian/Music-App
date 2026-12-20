@@ -81,6 +81,7 @@ from .ui.serieshead import SeriesEditor, SeriesHead
 from .ui.renamer import RenameFiles
 from .ui.themeeditor import ThemeEditor
 from .core.tags import TagError, write_tags
+from .core.pluginupdates import AGAIN, PluginUpdates
 from .core.updater import Updater
 from .core import backup
 
@@ -670,6 +671,7 @@ class MusicApp:
 
         self.plugins = PluginManager(self, PLUGINS_DIR, os.path.join(DATA_DIR, "plugins"),
                                      DayLog(os.path.join(DATA_DIR, "logs", "plugins")))
+        self.plugin_updates = PluginUpdates(self.plugins, DATA_DIR)
         self.player.on_output_change = lambda: self.plugins.emit("output_changing")
         self.plugins.on_change = self._refresh_plugin_nav
         root.report_callback_exception = self.plugins.callback_failed
@@ -691,6 +693,10 @@ class MusicApp:
         # Plugins the user turned on (after everything else is ready).
         self.plugins.discover()
         self.plugins.paused = without_plugins or (not with_windows and shift_down())
+        newer = [] if self.plugins.paused else self.plugin_updates.install()
+        if newer:
+            self._save_state()
+            root.after(1500, lambda: self._flash("Updated: " + ", ".join(short(name, 40) for name in newer), 10000))
         self.plugins.start_enabled()
         if self.plugins.paused:
             self.no_plugins_label.pack(side="bottom", fill="x", after=self.status_label)
@@ -716,6 +722,7 @@ class MusicApp:
                 self.updater.state, self.updater.error = "error", str(updated.get("error"))
                 root.after(1000, lambda: self.open_settings("updates"))
         root.after(5000, self._look_for_updates)
+        root.after(1000, self._plugin_updates)
         if restored is not None:
             self._notice = "Restoring the backup didn't work; it's tried again next time" if \
                 isinstance(restored, OSError) else f"The backup of {backup_day(restored)} is restored"
@@ -777,8 +784,29 @@ class MusicApp:
         updater = self.updater
         if self.updates_var.get() and updater.due():
             updater.check()
+        if self.updates_var.get() and self.plugin_updates.due():
+            self.plugin_updates.look()
         self.show_update()
         self.root.after(5000, self._look_for_updates)
+
+    def look_for_plugin_updates(self):
+        """The page with plugins was opened."""
+        if self.updates_var.get() and self.plugin_updates.due(AGAIN):
+            self.plugin_updates.look()
+
+    def _plugin_updates(self):
+        """Is there something new about the downloaded plugins?"""
+        updates = self.plugin_updates
+        new = updates.pump()
+        if new is not None:
+            names = [f"{short(info.name, 30)} {short(updates.newer(info).version, 12)}" for info in map(self.plugins.plugins.get, new)
+                     if updates.newer(info) and info.id not in self.plugins.hidden and not updates.may_by_itself(info)]
+            if names:
+                self._flash(f"New: {', '.join(names)}. See Settings › Plugins", 10000)
+            ready = updates.take()
+            if self.settings_window is not None:
+                self.settings_window.plugin_updates_changed(ready)
+        self.root.after(300, self._plugin_updates)
 
     def show_update(self):
         new = self.updater.latest if self.updater.available and not self.updater.workshop else None
@@ -5863,6 +5891,7 @@ class MusicApp:
             "backup": self.backups.settings(),
             "plugins": sorted(self.plugins.enabled),
             "trusted_plugins": self.plugins.trusted,
+            "auto_plugins": sorted(self.plugin_updates.auto),
             "hidden_plugins": sorted(self.plugins.hidden),
             "plugins_in_sidebar": self.plugins.in_sidebar,
             "whole_artists": self.whole_artists,
@@ -5943,6 +5972,8 @@ class MusicApp:
         self.backup_var.set(self.backups.auto)
         enabled = data.get("plugins")
         self.plugins.enabled = {p for p in enabled if isinstance(p, str)} if isinstance(enabled, list) else set()
+        auto = data.get("auto_plugins")
+        self.plugin_updates.auto = {p for p in auto if isinstance(p, str)} if isinstance(auto, list) else set()
         hidden = data.get("hidden_plugins")
         self.plugins.hidden = {p for p in hidden if isinstance(p, str)} - self.plugins.enabled \
             if isinstance(hidden, list) else set()

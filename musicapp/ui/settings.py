@@ -24,6 +24,7 @@ from ..control.filedrop import FileDrop
 from ..control.remote import DEFAULT_PORT
 from ..core.addplugin import AddError
 from ..core.logs import errors_today
+from ..core.pluginupdates import home
 from . import fonts
 from .closing import CHOICES, CLOSE, MINIMISE
 from .pluginquestion import PluginQuestion, short
@@ -32,6 +33,7 @@ from ..core.history import HEARD_SECONDS, PLAY_SECONDS
 from ..core.player import CROSSFADE_CHOICES, SOFT_CHOICES, output_devices
 
 DEFAULT_DEVICE = "System default"
+UP_TO_DATE = "Everything's up to date"         # (the downloaded plugins)
 
 # (id, sidebar label, page title)
 PAGES = (
@@ -941,6 +943,10 @@ class SettingsWindow:
         self.add_btn = ttk.Button(buttons, text="Add a plugin…", style="Accent.TButton", command=self._choose_plugin)
         self.add_btn.pack(side="left")
         ttk.Button(buttons, text="Open plugins folder", command=self.app.open_plugins_folder).pack(side="left", padx=8)
+        self.look_btn_plugins = ttk.Button(buttons, text="Look for updates", command=self._look_for_plugin_updates)
+        self.look_btn_plugins.pack(side="left", padx=(0, 8))
+        self._looked = False                # did the user press that?
+        self._tell_wrong = False            # (what goes wrong is only shown after the user asked for something)
         self.found_label = ttk.Label(buttons, style="Muted.TLabel")
         self.found_label.pack(side="left")
         self._hint(top, "Choose the zip file you downloaded, or drop it on this page.", indent=False)
@@ -953,12 +959,13 @@ class SettingsWindow:
         self.problem_text.pack(fill="x", padx=12, pady=(0, 8))
         ttk.Frame(top, height=14).pack(side="bottom")
         self.drop_area = DropArea(page, self.app)       # (only while a zip file is held over the page)
+        self._updating = None               # see _add_plugin
         self._adding = None                 # the answer of the thread that unpacks one
 
         self.plugin_list = ScrollingSide(page, self.app._palette["BG"], "TFrame")
         self.plugin_list.pack(fill="both", expand=True)
         self.plugin_rows = self.plugin_list.page
-        self._plugin_vars = {}
+        self._plugin_vars, self._auto_vars = {}, {}
         self._hidden_shown = False          # are the hidden plugins in the list too?
         # The first tab, unless only the other one has something to tell.
         self._show_plugins(self._needs_look(True) or not self._needs_look(False))
@@ -976,8 +983,52 @@ class SettingsWindow:
     def _needs_look(self, standard):
         """Is there a plugin in that tab that stopped, or that has other files now? (Not if it only
         can't be turned on: it may be one that isn't used.)"""
-        return any(not info.running and (info.error or info.changed) and info.id not in self.app.plugins.hidden
+        return any(self._update_of(info) or not info.running and (info.error or info.changed) and info.id not in self.app.plugins.hidden
                    for info in self._plugins_in(standard))
+
+    def _update_of(self, info):
+        """The newer version that the user can install, or None. (Not one that's put in place by itself.)"""
+        updates = self.app.plugin_updates
+        found = updates.newer(info)
+        return found if found and not found.needs and not updates.may_by_itself(info) else None
+
+    def _look_for_plugin_updates(self):
+        self._looked = self._tell_wrong = True
+        self.app.plugin_updates.look()
+        self.plugin_updates_changed()
+
+    def plugin_updates_changed(self, ready=None):
+        """The player looked for new versions of the downloaded plugins, or got one. ready: (id, zip file) of one that the
+        user wanted."""
+        if not hasattr(self, "plugin_rows"):
+            return
+        updates, plugins = self.app.plugin_updates, self.app.plugins.plugins
+        newer = any(map(updates.newer, plugins.values()))
+        if newer and self.found_label.cget("text") == UP_TO_DATE:
+            self._tell_added("")
+        self.look_btn_plugins.state(["disabled" if updates.looking else "!disabled"])
+        if self._looked and not self._adding:
+            if updates.looking:
+                self._tell_added("Looking…")
+            else:
+                self._looked = False
+                self._tell_added("" if newer or updates.wrong else UP_TO_DATE)
+        self._fill_plugins()
+        if ready is not None and ready[0] in plugins and not self._adding and not self.win.grab_current():
+            self._add_plugin(ready[1], plugins[ready[0]])
+
+    def _update_plugin(self, info):
+        updates, self._tell_wrong = self.app.plugin_updates, True
+        if updates.waiting(info):
+            self._add_plugin(updates.file(info.id), info)
+        else:
+            updates.get(info, asked=True)
+            self._fill_plugins()
+
+    def _toggle_auto_plugin(self, info, var):
+        self.app.plugin_updates.set_auto(info, var.get())
+        self.app._save_state()
+        self.win.after_idle(self._fill_plugins)
 
     def _show_plugins(self, standard):
         self._standard_shown = standard
@@ -987,6 +1038,7 @@ class SettingsWindow:
             if not self._adding:
                 self._tell_added("")
             self.downloaded_top.pack(fill="x", before=self.plugin_list)
+            self.app.look_for_plugin_updates()
         self._fill_plugins()
         self._look_for_plugins()
         self.plugin_list.canvas.yview_moveto(0)
@@ -1054,10 +1106,12 @@ class SettingsWindow:
         if path:
             self._add_plugin(path)
 
-    def _add_plugin(self, path):
-        """Unpack it in the background, and go on with it in _plugin_ready()."""
+    def _add_plugin(self, path, update=None):
+        """Unpack it in the background, and go on with it in _plugin_ready(). update: the plugin this is a new version of, if
+        it's from its page on GitHub."""
         if self._adding:
             return
+        self._updating = update
         answer = self._adding = queue.Queue()
         self.add_btn.state(["disabled"])
         self._tell_added("One moment…")
@@ -1078,7 +1132,13 @@ class SettingsWindow:
         if self._adding.empty():
             self.app.root.after(50, self._plugin_ready)      # (not of this window: it can be closed)
             return
-        new, plugins = self._adding.get(), self.app.plugins
+        new, plugins, update = self._adding.get(), self.app.plugins, self._updating
+        by_itself = update is not None and self.app.plugin_updates.may_by_itself(update)
+        if update is not None:
+            self.app.plugin_updates.forget(update.id)
+            if not isinstance(new, AddError) and new.info.id != update.id:
+                plugins.forget(new)
+                new = AddError("This isn't the same plugin", f"There's another plugin on the page of {short(update.name, 30)} now.")
         if self.app.settings_window is not self:        # Settings was closed in the meantime
             if not isinstance(new, AddError):
                 plugins.forget(new)
@@ -1092,12 +1152,16 @@ class SettingsWindow:
         elif plugins.same_files(old, new):
             plugins.forget(new)
             self._added(f"You already have this version of {short(old.name, 24)}")
+        elif by_itself:                 # (the user said yes to those)
+            self._put_plugin(new, old)
         else:
+            found = self.app.plugin_updates.newer(old) if update is not None else None
             def no():
                 plugins.forget(new)
                 self._added()
             self.plugin_question = PluginQuestion(self.app, self.win, new.info, lambda: self._put_plugin(new, old),
-                                                  new, old, no)
+                                                  new, old, no, home(old) if update is not None else "",
+                                                  found.news if found else "")
 
     def _put_plugin(self, new, old=None):
         app = self.app
@@ -1182,15 +1246,44 @@ class SettingsWindow:
             tk.Label(texts, text=text, bg=pal["BG"], fg=color, font=("Segoe UI", 9), padx=0, wraplength=width,
                      justify="left").pack(anchor="w", padx=(22, 0))
         if not info.standard:
+            where = home(info)
             line(f"By {short(info.author)} (not checked)" if info.author.strip() else "It doesn't say who made it",
                  pal["MUTED"])
+            if where:
+                line(f"github.com/{short(where, 60)}", pal["MUTED"])
             if info.lookalike:
                 line("Not the one that comes with the player", pal["FG"])
+        if not info.standard and home(info):
+            self._update_line(texts, info, line)
         if waits:
             line("Starts next time", pal["MUTED"])
         problem = not info.running and (info.error or info.problem() or (info.changed and "Its files have changed."))
         if problem:
             line(problem, WARNING)
+
+    def _update_line(self, box, info, line):
+        """Is there a newer version, and does it update by itself?"""
+        app, pal = self.app, self.app._palette
+        updates = app.plugin_updates
+        found, wrong = updates.newer(info), updates.wrong.get(info.id)
+        if info.id in updates.getting:
+            line("Downloading the new version…", pal["MUTED"])
+        elif found and found.needs:
+            line(f"Version {short(found.version, 12)} is out. It needs Music Player {found.needs} or newer.", pal["FG"])
+        elif found:
+            row = ttk.Frame(box)
+            row.pack(anchor="w", padx=(22, 0), pady=(4, 2))
+            waits = updates.waiting(info)
+            ttk.Button(row, text="Update now" if waits else f"Update to {short(found.version, 12)}", style="Accent.TButton",
+                       command=lambda: self._update_plugin(info)).pack(side="left")
+            if waits:
+                ttk.Label(row, text=f"Version {short(found.version, 12)} is downloaded, for the next time the player starts.",
+                          style="Muted.TLabel").pack(side="left", padx=10)
+        if wrong and self._tell_wrong and info.id not in updates.getting:
+            line(wrong, WARNING)
+        var = self._auto_vars[info.id] = tk.BooleanVar(value=info.id in updates.auto)
+        ttk.Checkbutton(box, text="Update by itself", variable=var, takefocus=0,
+                        command=lambda: self._toggle_auto_plugin(info, var)).pack(anchor="w", padx=(18, 0))
 
     def _toggle_hidden(self):
         self._hidden_shown = not self._hidden_shown
@@ -1443,7 +1536,7 @@ class SettingsWindow:
                                       command=self.app.update_now)
         self.check_btn = ttk.Button(row, text="Check now", command=self.app.updater.check)
         self.check_btn.pack(side="left")
-        self.updates_check = ttk.Checkbutton(page, text="Look for a new version once a day",
+        self.updates_check = ttk.Checkbutton(page, text="Look for new versions of the player and downloaded plugins",
                                              variable=self.app.updates_var, command=self.app._save_state)
         self.updates_check.pack(anchor="w", pady=(14, 0))
         self._hint(page, "The player asks GitHub which versions there are. Nothing about you or your music is sent.")

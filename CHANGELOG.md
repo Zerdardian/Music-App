@@ -21,13 +21,16 @@ wasn't kept.
   it isn't a plugin, it isn't safe, it needs a newer player, … - 1.20.0
 - Add a newer version of a plugin you have the same way. The player shows which version you have and which one is in the
   file. Your settings stay, and the old version goes to the Recycle Bin. - 1.20.0
+- Updates for downloaded plugins: the player looks at a plugin's page on GitHub for a newer version, and shows what's new
+  with a button to update. Tick “Update by itself” under a plugin, and its new versions are downloaded in the background
+  and put in place the next time the player starts, so nothing stops in the middle of your stream. - 1.20.0
 - A plugin's folder that you put in the plugins folder yourself is found when you open that page, so “Look for new
   plugins” is gone. - 1.20.0
 - Music files and folders from Explorer can be dropped on a tool that uses them, such as Sound effects. - 1.20.0
 - When two plugins make the music softer at the same time (a scene in OBS and a sound), they no longer undo each
   other. - 1.20.0
 - The YouTube plugin doesn't come with the player any more: it's a plugin to download now. If you have it, it stays, and it
-  stays on, with your settings. New versions of it come as a zip file, for “Add a plugin…”:
+  stays on, with your settings, and the player still finds its new versions:
   https://github.com/Zerdardian/Music-App-Youtube - 1.20.0
 - Plugins can be used from a Stream Deck: the new keys for sound effects work this way. - 1.20.0
 - Fixed: a plugin with a mistake in its list of modules could stop the player from starting. - 1.20.0

@@ -35,19 +35,27 @@ plugins/
   "description": "One short sentence, shown in Settings › Plugins.",
   "author": "You",
   "min_app_version": "1.1.0",
-  "requires": ["yt_dlp"]
+  "requires": ["yt_dlp"],
+  "repository": "https://github.com/You/My-plugin"
 }
 ```
 
 - `id`: lowercase letters, digits, `-` and `_`. It must be different from every other plugin's id.
-- `min_app_version` and `requires` are optional. `requires` lists Python modules by their import
+- `min_app_version`, `requires` and `repository` are optional. `requires` lists Python modules by their import
   name. If one is missing, Settings shows the `pip install` command for it, and the plugin
   can't be turned on until it's installed.
+- `repository`: the plugin's public page on GitHub. The player looks there for new versions, see below.
 - Don't save anything in the plugin's own folder: the player then sees it as changed, and asks the
   user again at the next start. Use `api.load_settings` and `api.save_settings`.
 
 To share your plugin, make a zip file of its folder: that's what **Add a plugin…** takes (a zip file that GitHub
 makes of your project works too). Use one plugin per zip file, and a higher `version` each time.
+
+**Updates** (app 1.20.0 or newer): with a `repository` in `plugin.json`, the player reads the `plugin.json` on the main branch
+there, at the top or in a folder with the plugin's id. When that has a higher `version`, the user gets a button to update to what's
+on the main branch. So raise `version` only when it's ready to use. What's new comes from `CHANGELOG.md` at the top, if it's there:
+start each version with a heading or bold text, such as `## 1.2.0` or `**1.2.0** (2026-12-20)`. Users can let a plugin update by
+itself. That waits for their yes after all if the new version names another `repository`, or needs modules they don't have.
 
 `plugin.py`:
 

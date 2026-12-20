@@ -22,9 +22,10 @@ class PluginQuestion:
     """done() is called when the user says yes, and cancelled() when not.
 
     new: a plugin from a zip file (see PluginManager.unpack) that was just added. With `old`, the
-    version the user has now, it's the question before that one is replaced."""
+    version the user has now, it's the question before that one is replaced. where, news: it comes from that page on
+    GitHub, and this is new in it."""
 
-    def __init__(self, app, parent, info, done, new=None, old=None, cancelled=None):
+    def __init__(self, app, parent, info, done, new=None, old=None, cancelled=None, where="", news=""):
         self._done, self._cancelled = done, cancelled
         win = self.win = tk.Toplevel(parent, bg=app._palette["BG"])
         win.withdraw()
@@ -43,6 +44,7 @@ class PluginQuestion:
         if old is not None:
             mine, its = (short(v, 20) or "without a number" for v in (old.version, info.version))
             first = f"You have version {mine}. This file has the same version, but other files." if mine == its else \
+                f"You have version {mine}. Version {its} is on github.com/{where}." if where else \
                 f"You have version {mine}. This file has version {its}" + (", which is older." if older else ".")
         elif new is not None:
             first = "It's added. This plugin doesn't come with the player."
@@ -55,6 +57,9 @@ class PluginQuestion:
         line(first, space=12)
         line(f"It says it's made by: {short(info.author)} (not checked)" if info.author.strip() else
              "It doesn't say who made it.", "Muted.TLabel", 2)
+        if news:
+            line("What's new", space=14, font=("Segoe UI Semibold", 10))
+            line("".join(c if c == "\n" or c.isprintable() else " " for c in news), space=2)
         if old is not None:
             line("Your settings for it stay. The old version goes to the Recycle Bin.", space=14)
         elif new is not None:
@@ -62,7 +67,7 @@ class PluginQuestion:
         line("A plugin can do anything you can do on this PC: read and delete your files, go online, and get to "
              "private data such as saved passwords and accounts you're logged in to.", space=14)
         line("Only turn it on if you trust where you got it." if old is None else
-             "Only update it if you trust where you got this file.", space=8, font=("Segoe UI Semibold", 10))
+             "Only update it if you trust who made it." if where else "Only update it if you trust where you got this file.", space=8, font=("Segoe UI Semibold", 10))
 
         buttons = ttk.Frame(page)
         buttons.pack(fill="x", pady=(20, 0))

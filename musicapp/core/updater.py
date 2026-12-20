@@ -35,7 +35,8 @@ _TAG = re.compile(r"refs/tags/v(\d+)\.(\d+)\.(\d+)$")
 
 
 class UpdateError(Exception):
-    """Something to tell the user."""
+    """Something to tell the user. code: what the website answered, or 0."""
+    code = 0
 
 
 def numbers(version):
@@ -58,7 +59,9 @@ def _get(url, limit, progress=None):
             raise UpdateError("GitHub is busy. Try again in an hour.") from None
         if exc.code >= 500:
             raise UpdateError("GitHub has a problem right now. Try again later.") from None
-        raise UpdateError(f"GitHub can't find it (error {exc.code}).") from None
+        error = UpdateError(f"GitHub can't find it (error {exc.code}).")
+        error.code = exc.code
+        raise error from None
     except (OSError, ValueError) as exc:
         raise UpdateError("GitHub can't be reached. Check your internet connection.") from exc
     return bytes(data)

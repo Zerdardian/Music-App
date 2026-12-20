@@ -61,6 +61,7 @@ class PluginInfo:
         self.description = str(manifest.get("description") or "")
         self.author = str(manifest.get("author") or "")
         self.min_app_version = str(manifest.get("min_app_version") or "")
+        self.repository = str(manifest.get("repository") or "")     # its page on GitHub, see core/pluginupdates.py
         requires = manifest.get("requires")
         self.requires = [str(r) for r in requires] if isinstance(requires, list) else []
         self.module = None
@@ -84,9 +85,13 @@ class PluginInfo:
                 return False
         return [r for r in self.requires if not there(r)]
 
+    def needs_newer(self):
+        """Does it need a newer player?"""
+        return bool(self.min_app_version) and version_tuple(__version__) < version_tuple(self.min_app_version)
+
     def problem(self):
         """Why it can't be turned on, or None."""
-        if self.min_app_version and version_tuple(__version__) < version_tuple(self.min_app_version):
+        if self.needs_newer():
             return f"Needs Music Player {self.min_app_version} or newer (this is {__version__})."
         missing = self.missing()
         if missing:
@@ -789,7 +794,7 @@ class PluginManager:
             if same or info.id in standard:
                 raise AddError("It has the same name as a plugin of the player",
                                f"“{same or info.id}” comes with the player, and only an update can change it.")
-            if info.min_app_version and version_tuple(__version__) < version_tuple(info.min_app_version):
+            if info.needs_newer():
                 raise AddError("It needs a newer player", f"It needs version {info.min_app_version[:20]}, and you have "
                                f"{__version__}. Look at Settings › Updates.")
             info.fingerprint = trust.fingerprint(folder)
@@ -846,6 +851,11 @@ class PluginManager:
             self.trust(info)                        # (the question about the update was about these files)
             self.set_enabled(pid, True)
         return self.plugins[pid]
+
+    @staticmethod
+    def read(manifest):
+        """What a plugin.json says, of a plugin that isn't here (yet)."""
+        return PluginInfo("", manifest)
 
     @staticmethod
     def forget(new):
