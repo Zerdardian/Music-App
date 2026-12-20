@@ -139,6 +139,7 @@ ON_ITS_OWN = ("new_song",)
 class Said(str):
     """A text for in chat that remembers which one it is. With more lines, each one is a message."""
     key = ""
+    way = ""            # one of WAYS, if it isn't sent as the user chose for its key
 
     @classmethod
     def made(cls, text, key):

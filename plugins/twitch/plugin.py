@@ -4,6 +4,7 @@
     chat.py     the connection: reading and sending chat messages
     requests.py song requests: the rules, and who asked for what
     points.py   channel points: the rewards, and giving points back
+    extras.py   rewards and commands of other plugins, such as Sound effects
     pictures.py the profile pictures of viewers who request songs
     logo.py     the Twitch logo, for requested songs in Up next
     search.py   finding the song a viewer means
@@ -21,6 +22,7 @@ from .block import RequestsBlock
 from .blocked import Blocked, about_song
 from .chat import Chat
 from .cleanup import Cleanup
+from .extras import Extras
 from .history import History
 from .likes import Likes, count as like_count
 from .played import Played
@@ -75,6 +77,7 @@ DEFAULTS = {"client_id": "", "channel": "", "connect": True, "cooldown": 5, "com
             "blocked": [],          # what viewers can't request, see blocked.py
             "blocked_viewers": [],  # who can't request songs, see blocked.py
             "rewards": {},          # channel points, see points.py
+            "extra_rewards": {},    # those of other plugins, see extras.py
             "points_name": "",      # what they're called on this channel ("": channel points), for {points} in the texts
             "first": False}         # requests go before the user's own songs in Up next
 
@@ -128,6 +131,9 @@ class Twitch:
         self.requests = Requests(self)
         self.cleanup = Cleanup(self)
         self.points = Points(self)
+        self._points_on = False                 # does the connection we have tell about channel points?
+        self.extras = Extras(self)
+        api.share("extras", self.extras)
         self._poll()
         self._tidy()
         self._watch_role()
@@ -328,7 +334,7 @@ class Twitch:
         self._told_role = False
         self.state, self.detail = "connecting", ""
         own = self.own_account()
-        points = self.points.wanted and self.own_ready() and own.can_points
+        points = self._points_on = self.points.wanted and self.own_ready() and own.can_points
         self.chat = Chat(self.account, self.settings["channel"], self._events,
                          points=points and own is self.account)
         self.chat.start()
@@ -336,6 +342,18 @@ class Twitch:
             self.second_chat = Chat(own, "", self._events, chat=False, points=True)
             self.second_chat.start()
         self._show()
+
+    def need_points(self):
+        """A reward was turned on: connect again, now with channel points, if that's needed."""
+        if self.chat is not None and not self._points_on and self.points.wanted and self.own_ready() \
+                and self.own_account().can_points:
+            self.connect()
+
+    def own_commands(self):
+        return [self.command(key) for key in COMMANDS]
+
+    def open_page(self, points=False):
+        self.api.open_settings(PAGES.index("Channel points") if points else TwitchWindow.first_page(self))
 
     def disconnect(self, show=True, pause=True):
         """pause: also pause the rewards (not if we connect again right away)."""
@@ -347,7 +365,7 @@ class Twitch:
         self.chat = self.second_chat = None
         self.shared, self.shared_problem = None, ""
         self.points.lost()
-        self.state, self.detail = "off", ""
+        self.state, self.detail, self.extras.live = "off", "", None
         if show:
             self._show()
 
@@ -414,6 +432,7 @@ class Twitch:
                 if self.window is not None:
                     self.window.refresh_messages()
             elif kind == "stream":
+                self.extras.is_live(values[0], told=True)
                 self.stream_changed(values[0])
             elif kind == "log":
                 self.api.log(values[0])
@@ -508,6 +527,8 @@ class Twitch:
         if state == "connected":
             self.check_role()
             self._check_live()
+            self.extras.ask_live()
+        self.extras.changed()
         if state in ("login", "error"):
             self.chat = None
             message = "Your login has ended. Connect again in the Twitch window." if state == "login" else text
@@ -518,7 +539,7 @@ class Twitch:
 
     def send(self, said, user="", reply_to=None):
         """Say it in chat, the way that the user chose for this text. Returns what was said, or ""."""
-        way = self.texts.sent_as(getattr(said, "key", ""))
+        way = getattr(said, "way", "") or self.texts.sent_as(getattr(said, "key", ""))
         text = fill(str(said), {"user": user or self.settings["channel"] or self.account.name})
         lines = [line for line in text.split("\n") if line.strip()]
         if not lines or way == "none" or self.chat is None:
@@ -550,7 +571,7 @@ class Twitch:
     def _chat_message(self, message):
         self.badges.saw(message)
         typed = message["text"].split(None, 1)
-        if not typed or message.get("reward") and message["reward"] in (self.points.reward(k)["id"] for k in REWARDS):
+        if not typed or message.get("reward") and message["reward"] in (self.points.reward(k)["id"] for k in self.points.keys()):
             return                              # (with channel points: see Points.used)
         if message["user_id"] == self.account.user_id and any(message["text"].endswith(said) for said in self._said):
             return                              # (a text can start with a command, or look like a question)
@@ -559,6 +580,8 @@ class Twitch:
             if on and typed[0].casefold() == name.casefold():
                 break
         else:
+            if self.extras.typed(typed[0], typed[1] if len(typed) > 1 else "", message, bool(message["roles"] & MODS)):
+                return
             # A question only gets an answer while there's music: it could be about a game, for example.
             song = self.api.current_song()
             if song is None or not song["playing"] or not self.questions()[0] or not self.is_question(message["text"]):

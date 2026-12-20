@@ -10,6 +10,7 @@ Endpoints, all under /api/. Reading (GET):
   state                          current song, position, volume, shuffle, ...
   cover?size=144                 the current song's album cover as PNG
   playlists, outputs             names for the Stream Deck settings panels
+  read/<plugin>                  what a plugin offers, such as the sounds of Sound effects
 Actions (POST only, so a link or picture on a website can't trigger them):
   play-pause, play, pause, next, previous, stop
   shuffle?on=1|0                 (no parameter = toggle)
@@ -19,6 +20,7 @@ Actions (POST only, so a link or picture on a website can't trigger them):
   random?list=current|all|<playlist name>
   play-playlist?name=<name>,  add-current?playlist=<name>
   output?device=<name>|default
+  plugin/<plugin>?...            something a plugin does, see PluginAPI.add_remote()
 Requests from web pages (an Origin header other than a local file or
 localhost) are refused. Actions answer with {"ok": true, "state": {...}}, so a caller sees the result at once.
 """
@@ -93,8 +95,10 @@ class RemoteServer:
                 if not _origin_allowed(self.headers.get("Origin")):
                     return self._json(403, {"ok": False, "error": "not allowed from a web page"})
                 command = url.path[len("/api/"):].strip("/")
-                if method == "GET" and command not in READ_ONLY:
+                if method == "GET" and command not in READ_ONLY and not command.startswith("read/"):
                     return self._json(405, {"ok": False, "error": "use POST for actions"})
+                if method == "POST" and command.startswith("read/"):
+                    return self._json(405, {"ok": False, "error": "use GET to read"})
                 params = {k: v[-1] for k, v in parse_qs(url.query).items()}
                 if command == "cover":
                     try:

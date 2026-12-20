@@ -148,6 +148,31 @@ BIG = """/* This comes on top of the standard look. The parts:
 """
 
 
+ALERT = """/* This comes on top of the standard look. The parts:
+
+   #panel     everything together, with the background
+   #picture   the picture, or the sign (#picture.own: your picture)
+   #title     the name of the sound
+   #text      the line under it (#text b: the viewer's name)
+   .spark     the sparks around a rare one
+
+   body.left  body.right  body.top  body.bottom
+                                     where it comes from
+   body.small                        the small one
+   body.rolling                      the names roll by, for a random one
+   body.rare                         a rare one
+   body.shown                        it's visible (opacity of #panel)
+
+   var(--own)                        the colour of this alert
+   var(--accent)  var(--text)  var(--soft)   the colours
+   1rem is 10 pixels, and grows along with the size in OBS */
+
+#panel {
+  border-radius: 3rem;
+}
+"""
+
+
 def standard(page="overlay.html"):
     """The overlay's (or another page's) own CSS, as a starting point."""
     with open(os.path.join(HERE, page), encoding="utf-8") as f:

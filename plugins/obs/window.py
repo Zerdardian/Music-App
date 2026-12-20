@@ -466,13 +466,14 @@ class OverlayWindow:
 
     # ------------------------------------------------------------ Styling
     def _build_styling(self, page):
-        """An editor for each: the song, the countdown, the queue and the big screen."""
+        """An editor for each: the song, the countdown, the queue, the big screen and the alerts."""
         row = ttk.Frame(page)
         row.pack(fill="x", pady=(0, 10))
         ttk.Label(row, text="Styling of").pack(side="left", padx=(0, 10))
         self.which = tk.StringVar(self.win, OverlayWindow.last_style)
         self.style_frames = {}
-        for key, text in (("song", "The song"), ("countdown", "The countdown"), ("queue", "The queue"), ("big", "The big screen")):
+        for key, text in (("song", "The song"), ("countdown", "The countdown"), ("queue", "The queue"), ("big", "The big screen"),
+                          ("alert", "The alerts")):
             ttk.Radiobutton(row, text=text, variable=self.which, value=key, takefocus=0,
                             command=self._show_style).pack(side="left", padx=(0, 14))
             self.style_frames[key] = ttk.Frame(page)
@@ -485,7 +486,9 @@ class OverlayWindow:
             "queue": StyleEditor(plugin, frames["queue"], self.win, plugin.queue_styling, "queue_own_style",
                                  (styling.QUEUE, "queue.html"), lambda: self._preview(plugin.queue_page)),
             "big": StyleEditor(plugin, frames["big"], self.win, plugin.big_styling, "big_own_style",
-                               (styling.BIG, "big.html"), lambda: self._preview(plugin.big_page))}
+                               (styling.BIG, "big.html"), lambda: self._preview(plugin.big_page)),
+            "alert": StyleEditor(plugin, frames["alert"], self.win, plugin.alert_styling, "alert_own_style",
+                                 (styling.ALERT, "alert.html"), lambda: self._preview(plugin.alerts.page))}
         self._show_style()
 
     def _show_style(self):

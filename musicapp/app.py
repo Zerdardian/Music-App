@@ -6104,6 +6104,7 @@ class MusicApp:
             "starting_soon": round(self.soon.left) if self.soon is not None else None,
             "break": round(self.breaks.left) if self.breaks.on else None,
             "break_minutes": self.breaks.choice["minutes"],
+            "plugins": self.plugins.remote_states(),
         }
 
     def cover_png(self, size):
@@ -6145,6 +6146,11 @@ class MusicApp:
             return {"ok": True, "playlists": list(self.playlists), "items": items, "lists": lists}
         elif command == "outputs":
             return {"ok": True, "outputs": output_devices(), "current": self.player.device}
+        elif command.startswith("read/"):
+            return self.plugins.remote("read", command[len("read/"):], p)
+        elif command.startswith("plugin/"):
+            reply = self.plugins.remote("act", command[len("plugin/"):], p)
+            return {**reply, "state": self.remote_state()} if reply["ok"] else reply
         elif command == "play-pause":
             self.play_pause()
         elif command == "play":

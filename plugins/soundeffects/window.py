@@ -9,7 +9,7 @@ from .sounds import COLORS, EXTENSIONS, SoundError, files_in
 
 TILE, HIGH, GAP = 168, 88, 8        # the least width of a tile, its height, and the space between two
 DRAG = 8                            # pixels before a click becomes dragging
-GOLD = "#e0b040"
+GOLD, VIOLET = "#e0b040", "#9b7fe0"
 
 
 def clock(seconds):
@@ -216,9 +216,17 @@ class SoundsWindow:
                 c.itemconfigure(name, text=self._short(sound["name"], wide - 26))
             c.create_text(x + 15, y + HIGH - 10, text=clock((sound["end"] or sound["length"]) - sound["start"]), anchor="sw",
                           fill=colors["MUTED"], font=("Segoe UI", 8), tags=tag)
-            if sound["often"] == "rare":
-                c.create_text(x + wide - 11, y + HIGH - 10, text="★ rare", anchor="se", fill=GOLD, font=("Segoe UI", 8),
-                              tags=tag)
+            right, reward = x + wide - 11, self.plugin.channel.of(sound)
+            for text, color in ((f"◆ {reward['cost']}" if reward and reward["on"] else "", VIOLET),
+                                ("★ rare" if sound["often"] == "rare" else "", GOLD),
+                                (sound.get("command", ""), colors["MUTED"])):
+                if text:
+                    mark = c.create_text(right, y + HIGH - 10, text=text, anchor="se", fill=color, font=("Segoe UI", 8), tags=tag)
+                    left = (c.bbox(mark) or (right,))[0]
+                    if left < x + 46:           # no room: the length is there
+                        c.delete(mark)
+                    else:
+                        right = left - 6
         rows = -(-len(self._shown) // columns)
         high = rows * (HIGH + GAP) - GAP
         c.configure(scrollregion=(0, 0, width, max(c.winfo_height(), high)))
@@ -241,7 +249,7 @@ class SoundsWindow:
         c.delete("now")
         if not self.host.shown:
             return
-        for sound, voice, _who in self.plugin.line.now:
+        for sound, voice, *_more in self.plugin.line.now:
             if sound["id"] in self._boxes:
                 x, y, wide = self._boxes[sound["id"]]
                 part = voice.position / voice.length if voice.length else 1
@@ -265,8 +273,11 @@ class SoundsWindow:
 
     def line_changed(self):
         line = self.plugin.line
-        now = ", ".join(s["name"] for s, _voice, _who in line.now)
-        waiting = [s["name"] for s, _who in line.waiting]
+
+        def named(item):
+            return item.sound["name"] + (f", for {item.who}" if item.who else "")
+        now = " + ".join(named(n) for n in line.now)
+        waiting = [named(item) for item in line.waiting]
         text = f"▶  {now}" if now else ""
         if waiting:
             text += f"   ·   then: {waiting[0]}" + (f" and {len(waiting) - 1} more" if len(waiting) > 1 else "")
@@ -274,7 +285,12 @@ class SoundsWindow:
         self._mark()
         self.moved()
 
+    def redraw(self):
+        """Something on the tiles is different."""
+        self._draw()
+
     def settings_changed(self):
+        self.volume.set(self.plugin.settings["volume"])
         self._show_output()
 
     def _show_output(self):

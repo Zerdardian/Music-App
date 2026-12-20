@@ -9,14 +9,12 @@ wasn't kept.
 
 ## Music Player
 
-### 1.20.2 (2026-12-20)
+### 1.20.0 (2026-12-20)
+- New plugin: Sound effects. Your own short sounds on tiles in the Tools panel, next to the music. Viewers can play them
+  too, with channel points or a command in chat, and your stream shows an alert with who it was. See below. - 1.20.0
 - Tools in a window of their own: the new button next to ✕ in the Tools panel, or right-click a tool's tab. Choose it
   for each tool. Its place and size are remembered, on another screen too, and a window that was open comes back the
-  next time. “Back in the player” puts it in the panel again. What you typed or found stays. - 1.20.2
-- New plugin: Sound effects. Your own short sounds on tiles in the Tools panel, next to the music. See below. - 1.20.1
-- Music files and folders from Explorer can be dropped on a tool that uses them, such as Sound effects. - 1.20.1
-- When two plugins make the music softer at the same time (a scene in OBS and a sound), they no longer undo each
-  other. - 1.20.1
+  next time. “Back in the player” puts it in the panel again. What you typed or found stays. - 1.20.0
 - Add a plugin: Settings › Plugins › Downloaded › “Add a plugin…”, for a plugin you downloaded as a zip file. You can
   also drop the file on that page. It's off until you say yes, and if it can't be added, the player tells you why:
   it isn't a plugin, it isn't safe, it needs a newer player, … - 1.20.0
@@ -24,6 +22,10 @@ wasn't kept.
   file. Your settings stay, and the old version goes to the Recycle Bin. - 1.20.0
 - A plugin's folder that you put in the plugins folder yourself is found when you open that page, so “Look for new
   plugins” is gone. - 1.20.0
+- Music files and folders from Explorer can be dropped on a tool that uses them, such as Sound effects. - 1.20.0
+- When two plugins make the music softer at the same time (a scene in OBS and a sound), they no longer undo each
+  other. - 1.20.0
+- Plugins can be used from a Stream Deck: the new keys for sound effects work this way. - 1.20.0
 - Fixed: a plugin with a mistake in its list of modules could stop the player from starting. - 1.20.0
 - Plugins can see what plays next: the songs in Up next, and then those of the list that's playing. The OBS overlay
   uses this to show your queue. - 1.19.17
@@ -340,8 +342,21 @@ wasn't kept.
 - Your sounds on tiles, in groups: click one to play it, or let the player pick a random one.
   Each sound has its own volume, the part of it that plays, and how often it's picked. The sounds can have their own
   output, such as a channel in Wave Link. Choose what the music does meanwhile, and if a new sound waits for its turn.
+- Channel points (with the Twitch plugin): a reward for a random sound, of all of them or of one group, and a reward for
+  one sound. Each has its own price, cooldown and most times per stream. Your chat reads what a random one was. If a
+  sound can't be played, or you press Stop before its turn, the viewer gets the points back by itself. The rewards are
+  paused while you aren't streaming, and during “Starting soon…” and “Break…”; turn that off if you like.
+- Chat commands: !sound for a random one, or a command for one sound, such as !trombone. Choose who can use them, and
+  how long a viewer waits before the next one.
+- An alert on your stream (with the OBS overlay plugin): the name of the sound and who played it. For a random one, names
+  roll by first, and a rare one is gold. Large or small, from any side, and a sound can have its own picture and text.
+- Keys on a Stream Deck: one sound, a random one, or stop them all. A dial can change their volume.
 
 ### OBS overlay
+**1.5.0** (2026-12-20)
+- Alerts: a source of its own in OBS, for other plugins. Sound effects uses it to show which sound plays and who it was
+  for. It has the style and colours of your overlay, and you can change it with your own CSS: Styling › The alerts.
+
 **1.4.0** (2026-12-20)
 - Queue: the songs that come next, as a source of its own in OBS. Requests come first, with who requested them (with
   the Twitch plugin), and then your own music. A new request slides in and lights up, and a song that starts leaves.
@@ -399,6 +414,12 @@ wasn't kept.
 - The song that's playing as a wide bar, a card or only text, with colours from the cover. - 0.1.0
 
 ### Twitch
+**1.7.0** (2026-12-20)
+- Other plugins can have rewards for channel points and commands in chat. Sound effects uses this for your sounds; you
+  only log in once, here.
+- Fixed: a change to a reward that you made without a connection could be undone by what was still on Twitch. One reward
+  that Twitch refuses, such as a name that's used already, no longer stops the others.
+
 **1.6.0** (2026-12-20)
 - Who requested the songs that are waiting shows in the queue of the OBS overlay 1.4.0. The name of a viewer you
   blocked is never shown.
@@ -579,6 +600,12 @@ wasn't kept.
 - A small plugin to start from.
 
 ## Stream Deck plugin
+
+### 1.6 (2026-12-20)
+- Sound Effect: a key that plays one of your sounds, or a random one of a group. It shows the name with the colour of its
+  group, and lights up while it plays. Stop Sounds stops them all. Needs Music Player 1.20.0 with its plugin Sound
+  effects turned on. - 1.6
+- The Volume Dial can be for the sound effects instead of the music; pressing it stops them. - 1.6
 
 ### 1.5 (2026-12-19)
 - A key for a break: press it to start one, and again when you're back. It shows the time that's left. Choose how

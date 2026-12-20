@@ -4,12 +4,13 @@ gives things: the page, the song that's playing, its cover, and who requested it
 import json
 import os
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGES = {"": "overlay.html", "countdown": "countdown.html", "big": "big.html",         # address -> file
-         "queue": "queue.html"}
+         "queue": "queue.html", "alert": "alert.html"}
 LOCAL = {"127.0.0.1", "localhost"}
 
 
@@ -30,6 +31,8 @@ class Server:
         self.cover = (0, None)       # (song number, PNG bytes or None)
         self.covers = {}             # of the songs in the queue: number -> JPEG bytes
         self.picture = None          # of who requested the song: PNG bytes or None
+        self.alert_picture = (0, None)      # of the alert: (its number, (bytes, its kind) or None)
+        self.asked = {}              # page -> when OBS last asked for it (a preview doesn't count)
         self._server = None
 
     @property
@@ -67,6 +70,9 @@ class Server:
                     number = path.rpartition("/")[2]
                     cover = owner.covers.get(int(number)) if number.isdecimal() and len(number) < 20 else None
                     return self.answer(200, cover, "image/jpeg") if cover else self.answer(404)
+                if path.startswith("/alert/picture/"):
+                    number, picture = owner.alert_picture
+                    return self.answer(200, *picture) if picture and path.endswith(f"/{number}") else self.answer(404)
                 page, _, what = path.strip("/").rpartition("/")
                 if what in PAGES:           # ("/countdown" is a page, "/countdown/state" belongs to it)
                     page, what = what, ""
@@ -74,6 +80,8 @@ class Server:
                     with open(os.path.join(HERE, PAGES[page]), "rb") as f:
                         return self.answer(200, f.read(), "text/html; charset=utf-8")
                 if page in PAGES and what == "state":
+                    if "preview" not in self.path:
+                        owner.asked[page] = time.monotonic()
                     return self.answer(200, json.dumps(owner.states[page]).encode(), "application/json")
                 if page in PAGES and what == "style":
                     return self.answer(200, owner.styles[page].encode(), "text/css; charset=utf-8")

@@ -67,6 +67,11 @@ class Voice:
         return min(len(self._data), self._fade_at + self._fade) / RATE
 
     @property
+    def started(self):
+        """Was its first piece given to the output?"""
+        return self._at > 0
+
+    @property
     def over(self):
         return self.failed or self._heard_until is not None and time.monotonic() >= self._heard_until
 

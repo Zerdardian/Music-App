@@ -5,6 +5,7 @@
     countdown.html  the same for the countdown to the start of the stream, or a break: a source of its own
     big.html      the same for the big screen: the song and the countdown on a whole screen
     queue.html    the same for the songs that come next; queue.py has what's in it
+    alert.html    the same for alerts of other plugins, such as a sound; see alerts.py
     styles.py     the styles to choose from
     styling.py    the user's own CSS or SCSS, on top of that
     scenes.py     the music follows the scenes in OBS; connection.py talks to OBS
@@ -18,6 +19,7 @@ import os
 import pathlib
 import time
 
+from .alerts import Alerts
 from .golive import GoLive
 from .queue import Queue
 from .scenes import Scenes
@@ -67,6 +69,7 @@ DEFAULTS = {"port": 8767,
             "big_count": True, "big_album": True, "big_likes": True,
             "big_back": "cover",    # cover (blurred), color (of the cover), dark or none
             "big_own_style": True,
+            "alert_own_style": True,    # (its choices are those of the plugin that shows it)
             "style": "standard",    # for all of them, see styles.py
             # The music follows the scenes in OBS, see scenes.py
             "soon_stream": "no",    # “Starting soon” also starts the stream: no, now or end, see golive.py
@@ -77,8 +80,9 @@ DEFAULTS = {"port": 8767,
             "scenes_back": True,    # go back to the music from before a scene with its own list
             "scenes": {}}           # name -> what it does
 # part of a style -> page of the server, and the setting that turns the user's own CSS on
-PAGE_OF = {"song": "", "countdown": "countdown", "queue": "queue", "big": "big"}
-OWN = {"song": "own_style", "countdown": "countdown_own_style", "queue": "queue_own_style", "big": "big_own_style"}
+PAGE_OF = {"song": "", "countdown": "countdown", "queue": "queue", "big": "big", "alert": "alert"}
+OWN = {"song": "own_style", "countdown": "countdown_own_style", "queue": "queue_own_style", "big": "big_own_style",
+       "alert": "alert_own_style"}
 OVER = 30                           # seconds that the text at the end shows
 LOOK = ("layout", "side", "opacity", "seconds", "paused", "progress", "picture", "example")
 DARK = {"text": "#ffffff", "soft": "#ffffffb8", "accent": "#1db954", "back": "18 20 26"}
@@ -130,10 +134,14 @@ class Overlay:
         self.count_styling = Styling(api, self._styled, "countdown.scss")
         self.big_styling = Styling(api, self._styled, "big.scss")
         self.queue_styling = Styling(api, self._styled, "queue.scss")
+        self.alert_styling = Styling(api, self._styled, "alert.scss")
         self.queue = Queue(self)
+        self.colors = DARK
+        self.alerts = Alerts(self)
         self.styles = Styles(api)
         self._styled()
         self._make_link()
+        api.share("alerts", self.alerts)
         api.on("song_started", self._song_started)
         self.scenes = Scenes(self)
         self.switches = Switches(self)
@@ -164,6 +172,10 @@ class Overlay:
         self.count_link = self._link("countdown.html", self.count_page, "Countdown")
         self.big_link = self._link("big.html", self.big_page, "Big screen")
         self.queue_link = self._link("queue.html", self.queue_page, "Queue")
+        self.alert_link = self._link("alert.html", self.page + "alert", "Alerts")
+
+    def style_number(self, part):
+        return self._styles[part]
 
     def _link(self, file, page, title):
         path = os.path.join(self.api.data_dir, file)
@@ -192,7 +204,7 @@ class Overlay:
     def stylings(self):
         """The user's own CSS for each page."""
         return {"song": self.styling, "countdown": self.count_styling, "queue": self.queue_styling,
-                "big": self.big_styling}
+                "big": self.big_styling, "alert": self.alert_styling}
 
     def _styled(self):
         if not hasattr(self, "styles"):         # (still starting)
@@ -267,6 +279,8 @@ class Overlay:
         colors = LIGHT if choice == "light" else DARK
         if choice == "cover" and self._accent:
             colors = from_cover(self._accent)
+        self.colors = colors
+        self.alerts.refresh()
         state = {"song": song is not None, "id": self._number, "cover": self._cover, "colors": colors,
                  "style": self._styles["song"],
                  "look": {key: self.settings[key] for key in LOOK}}

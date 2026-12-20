@@ -2,7 +2,8 @@
 
 A sound is a dict in the plugin's settings: id, file (its name in the data folder), name, group (a group's
 name, or ""), volume (1 is as it is), often (see OFTEN), start and end (seconds; end 0: the end of the file)
-and length (of the whole file).
+and length (of the whole file). It can also have a command (for chat), and for the alert in OBS a text and a picture
+(a file in the data folder).
 """
 
 import filecmp
@@ -151,6 +152,21 @@ class Sounds:
         self._last = sound["id"]
         return sound
 
+    @staticmethod
+    def mixed(names):
+        return random.sample(names, len(names))
+
+    def named(self, text):
+        """The sound that a viewer means with these words, or None."""
+        def words(text):
+            return re.sub(r"[\W_]+", " ", text.casefold()).split()
+        typed, names = words(text), [(s, words(s["name"])) for s in self.all]
+        for fits in (lambda name: name == typed, lambda name: name[:len(typed)] == typed, lambda name: set(typed) <= set(name)):
+            found = next((s for s, name in names if typed and fits(name)), None)
+            if found is not None:
+                return found
+        return None
+
     # ------------------------------------------------------------ changing
     def add(self, path, group=""):
         """Copy a file and make it a sound. Returns the sound, or None if it's there already. Raises SoundError."""
@@ -190,11 +206,25 @@ class Sounds:
     def remove(self, sound):
         self._ready.pop(sound["id"], None)
         self._plugin.settings["sounds"] = [s for s in self.all if s["id"] != sound["id"]]
-        try:
-            os.remove(self.file(sound))
-        except OSError:
-            pass
+        self._delete(sound["file"], sound.get("picture"))
         self._plugin.save()
+        self._plugin.channel.sound_gone(sound)
+
+    def _delete(self, *files):
+        for file in filter(None, files):
+            try:
+                os.remove(os.path.join(self._folder, file))
+            except OSError:
+                pass
+
+    def set_picture(self, sound, path):
+        """Keep a copy of this picture for its alert ("": none). Raises OSError."""
+        old, file = sound.get("picture"), ""
+        if path:
+            file = f"picture-{uuid.uuid4().hex[:12]}{os.path.splitext(path)[1].lower()}"
+            shutil.copyfile(path, os.path.join(self._folder, file))
+        sound["picture"] = file
+        self._delete(old)
 
     def move(self, sound, before):
         """Put it in front of another one (None: at the end)."""
@@ -225,6 +255,7 @@ class Sounds:
         for sound in self.within(old):
             sound["group"] = new
         self._plugin.save()
+        self._plugin.channel.group_renamed(old, new)
         return True
 
     def remove_group(self, name):
@@ -233,3 +264,4 @@ class Sounds:
             sound["group"] = ""
         self._plugin.settings["groups"] = [g for g in self.groups if g["name"] != name]
         self._plugin.save()
+        self._plugin.channel.group_gone(name)

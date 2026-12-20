@@ -29,6 +29,7 @@ const G = {
   playlist: "", random: "", speaker: "", headphones: "",
   heart: "\uEB51", heartFill: "\uEB52", album: "\uE93C", moon: "\uE708", cup: "\uEC32",
   recent: "\uE81C", smart: "\u2726", star: "\uE734", playOutline: "\uE768", refresh: "\uE72C",
+  bell: "\uEA8F", stop: "\uE71A",
   add: "", check: "",
 };
 
@@ -37,6 +38,9 @@ const actions = new Map();  // context -> { kind, settings, controller, image, f
 let state = null;           // last state from the app; null while it can't be reached
 const cover = { id: "", wanted: "", image: null };
 let pollTimer = null, polling = false;
+const sounds = { list: null, wanted: null, items: {} };  // of the Sound effects plugin: "sound:id" or "group:name" -> { name, color }
+// What the Sound effects plugin says in the state; null while it's off.
+const effects = () => (state && state.plugins && state.plugins.soundeffects) || null;
 
 // ------------------------------------------------------------ Stream Deck
 function send(event, context, payload) {
@@ -144,6 +148,7 @@ function updatePolling() {
 
 async function applyState(s) {
   state = s || null;
+  loadSounds();
   const id = (s && s.cover_id) || "";
   if (id !== cover.wanted) {
     // Keep showing the old cover until the new one has downloaded.
@@ -153,6 +158,20 @@ async function applyState(s) {
     cover.id = id;
     cover.image = image;
   }
+  for (const context of actions.keys()) render(context);
+}
+
+// The names and colours of the sounds, again when that list changes in the app.
+async function loadSounds() {
+  const now = effects();
+  if (!now || now.list === sounds.wanted || ![...actions.values()].some((a) => a.kind === "sound")) return;
+  const list = sounds.wanted = now.list;
+  const r = await api("read/soundeffects", null, "GET");
+  if (!r.ok) { if (sounds.wanted === list) sounds.wanted = null; return; }
+  sounds.items = {};
+  for (const s of r.data.sounds) sounds.items["sound:" + s.id] = s;
+  for (const g of r.data.groups) sounds.items["group:" + g.name] = g;
+  sounds.list = list;
   for (const context of actions.keys()) render(context);
 }
 
@@ -211,6 +230,10 @@ function keyDown(context, a) {
       return run(context, "sleep", timer === "song" || timer === "album"
         ? { mode: timer } : { mode: "time", minutes: timer });
     }
+    case "sound":
+      if (!s.what) return send("showAlert", context);
+      return run(context, "plugin/soundeffects", { do: "play", what: s.what });
+    case "stopsounds": return run(context, "plugin/soundeffects", { do: "stop" });
     case "break": {
       const minutes = s.minutes || "last";  // "last": as it was chosen in the app
       const on = !(state && state.break != null);
@@ -254,7 +277,9 @@ async function accumulate(context, a, amount, command, paramsFor) {
 
 function dialRotate(context, a, ticks) {
   const s = a.settings;
-  if (a.kind === "volumedial") {
+  if (a.kind === "volumedial" && s.what === "sounds") {
+    accumulate(context, a, ticks * step(s.step, 2), "plugin/soundeffects", (n) => ({ do: "volume", change: n }));
+  } else if (a.kind === "volumedial") {
     accumulate(context, a, ticks * step(s.step, 2), "volume", (n) => ({ change: n }));
   } else if (a.kind === "playlistdial") {
     turnDial(context, a, ticks);
@@ -270,13 +295,19 @@ function dialRotate(context, a, ticks) {
 }
 
 function dialPress(context, a) {
-  if (a.kind === "volumedial") run(context, "mute");
+  if (a.kind === "volumedial") pressVolume(context, a);
   else if (a.kind === "nowplayingdial") run(context, "play-pause");
   else if (a.kind === "playlistdial") playChosen(context, a, false);
 }
 
+// With the sounds on it, pressing the dial stops them.
+function pressVolume(context, a) {
+  if (a.settings.what === "sounds") run(context, "plugin/soundeffects", { do: "stop" });
+  else run(context, "mute");
+}
+
 function touchTap(context, a, hold) {
-  if (a.kind === "volumedial") run(context, "mute");
+  if (a.kind === "volumedial") pressVolume(context, a);
   else if (a.kind === "nowplayingdial") run(context, hold ? "next" : "play-pause");
   else if (a.kind === "playlistdial") playChosen(context, a, hold);
 }
@@ -549,6 +580,44 @@ const DRAW = {
                                labelColor: on ? ACCENT : MUTED }));
   },
 
+  sound: (ctx, a) => {
+    const what = a.settings.what, now = effects();
+    if (state && !now) return setImage(ctx, a, drawKey({ glyph: G.bell, color: DIM, label: "Plugin is off" }));
+    if (!what) return setImage(ctx, a, drawKey({ glyph: G.bell, label: "Pick one", labelColor: RED }));
+    const random = !what.startsWith("sound:"), item = sounds.items[what];
+    const label = what === "all" ? "Random sound" : item ? item.name : sounds.list === null ? "…" : "It's gone";
+    const playing = now && !random && now.playing.includes(what.slice(6));
+    if (!state || random) {
+      return setImage(ctx, a, drawKey({ glyph: random ? G.random : G.bell, label, color: (item && item.color) || FG }));
+    }
+    // The name is what tells sounds apart: large, with the colour of its group at the side.
+    const [c, g] = canvas(144);
+    g.fillStyle = playing ? PANEL : BG;
+    g.fillRect(0, 0, 144, 144);
+    g.fillStyle = (item && item.color) || DIM;
+    g.fillRect(0, 0, 8, 144);
+    g.fillStyle = playing ? ACCENT : item ? MUTED : RED;
+    g.font = `30px ${ICON_FONT}`;
+    g.fillText(playing ? G.volUp : G.bell, 76, 30);
+    let lines = [], size = 25;
+    for (; size >= 17; size -= 2) {
+      g.font = `600 ${size}px ${TEXT_FONT}`;
+      lines = wrap(g, label, 122, 3);
+      if (!lines.some((l) => l.endsWith("…"))) break;
+    }
+    g.fillStyle = playing ? ACCENT : FG;
+    lines.forEach((line, i) => g.fillText(line, 76, 92 + (i - (lines.length - 1) / 2) * (size + 4)));
+    setImage(ctx, a, c.toDataURL("image/png"));
+  },
+
+  stopsounds: (ctx, a) => {
+    const now = effects();
+    if (state && !now) return setImage(ctx, a, drawKey({ glyph: G.stop, color: DIM, label: "Plugin is off" }));
+    const on = now && now.busy;
+    setImage(ctx, a, drawKey({ glyph: G.stop, color: on ? RED : FG, labelColor: on ? FG : MUTED,
+                               label: on && now.waiting ? `${now.waiting} waiting` : "Stop sounds" }));
+  },
+
   playlistdial: (ctx, a) => {
     const [c, g] = canvas(200, 100);
     g.fillStyle = BG;
@@ -649,6 +718,15 @@ const DRAW = {
 
   volumedial: (ctx, a) => {
     const [c, g] = canvas(72);
+    if (a.settings.what === "sounds") {
+      const now = effects();
+      g.fillStyle = now ? FG : DIM;
+      g.font = `44px ${ICON_FONT}`;
+      g.fillText(G.bell, 36, 37);
+      const volume = now ? Math.max(0, Math.min(100, now.volume + a.queued + a.inflight)) : 0;
+      return setFeedback(ctx, a, { title: "Sound effects", icon: c.toDataURL("image/png"), indicator: { value: volume },
+                                   value: !state ? "App closed" : now ? `${volume}%` : "Off" });
+    }
     const muted = state && state.muted;
     g.fillStyle = !state ? DIM : muted ? RED : FG;
     g.font = `44px ${ICON_FONT}`;

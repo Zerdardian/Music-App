@@ -130,6 +130,7 @@ class PluginAPI:
         self._level = 1           # see set_level()
         self._ends = False        # it asked for a last song, or something like that
         self._shared = {}         # what other plugins can read: name -> value
+        self._remote = {}         # for the Stream Deck, see add_remote()
         self._requested = {}      # songs in Up next that were requested: path -> by whom
         self._logo = None         # shown at those songs (a PIL image)
         self._closed = False
@@ -638,6 +639,14 @@ class PluginAPI:
             raise ValueError(f"unknown event {event!r}; choose from {', '.join(EVENTS)}")
         self._events[event].append(callback)
 
+    # ---------------------------------------------------------------- the Stream Deck
+    def add_remote(self, read=None, act=None, state=None):
+        """Let the Stream Deck (or another program on this PC) use this plugin, through the player's remote control.
+        read(params) gives something to choose from: GET /api/read/<id>; act(params) does something: POST
+        /api/plugin/<id>; state() is put in the player's state, as state.plugins.<id>. They all return a dict (act:
+        with "ok": False and "error" if it can't be done), and have to be quick: state() is asked all the time."""
+        self._remote = {"read": read, "act": act, "state": state}
+
     # ---------------------------------------------------------------- other plugins
     def share(self, name, value):
         """Let other plugins read this value (see shared). It's gone when this plugin is turned off."""
@@ -1051,6 +1060,25 @@ class PluginManager:
             if info.running:
                 for callback in list(info.api._events[event]):
                     self.guard(info, callback, *args)
+
+    def remote(self, what, pid, params):
+        """What a plugin answers to the remote control, see PluginAPI.add_remote()."""
+        info = self.plugins.get(pid)
+        ask = info.api._remote.get(what) if info is not None and info.running else None
+        if ask is None:
+            return {"ok": False, "error": f"the plugin “{pid}” isn't on"}
+        found = self.guard(info, ask, params)
+        return {"ok": True, **found} if isinstance(found, dict) else {"ok": False, "error": "that didn't work"}
+
+    def remote_states(self):
+        states = {}
+        for info in list(self.plugins.values()):
+            ask = info.api._remote.get("state") if info.running else None
+            if ask is not None:
+                found = self.guard(info, ask)
+                if isinstance(found, dict):
+                    states[info.id] = found
+        return states
 
     def level(self, api):
         """How loud the music is with what this plugin and all the running ones want, see PluginAPI.set_level()."""

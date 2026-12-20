@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Alert</title>
+<style>
+/* 1rem = 1/10 of the design's size unit: the script scales it to the size of the source in OBS. */
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: transparent; }
+body { font-family: "Segoe UI", "Yu Gothic UI", "Malgun Gothic", sans-serif; color: var(--text); display: flex;
+       align-items: center; --text: #fff; --soft: #ffffffb8; --accent: #1db954; --back: 18 20 26; --own: var(--accent); }
+/* parts */
+#panel { position: relative; display: flex; align-items: center; gap: 1.6rem; margin: 2rem; padding: 1.2rem 2.4rem 1.2rem 1.2rem;
+         max-width: calc(100vw - 4rem); border-radius: 1.6rem; background: rgb(var(--back) / .93);
+         border: .25rem solid var(--own); opacity: 0; transform: var(--away);
+         transition: opacity .35s ease, transform .45s cubic-bezier(.2, 1.3, .4, 1); }
+body.shown #panel { opacity: 1; transform: none; }
+#picture { flex: none; display: flex; align-items: center; justify-content: center; width: 7.6rem; height: 7.6rem; overflow: hidden;
+           border-radius: 1.1rem; background: var(--own); color: #fff; font-size: 4rem; line-height: 1; }
+#picture img { width: 100%; height: 100%; object-fit: contain; }
+#picture.own { background: none; }
+#words { min-width: 0; }
+#title, #text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#title { font-size: 2.6rem; font-weight: 700; line-height: 1.3; }
+#text { font-size: 1.8rem; line-height: 1.35; color: var(--soft); }
+#text b { font-weight: 600; color: var(--own); }
+/* names roll by, for a random one */
+body.rolling #picture { animation: shake .25s linear infinite; }
+body.rolling #title { color: var(--soft); }
+@keyframes shake { 25% { transform: rotate(-9deg); } 75% { transform: rotate(9deg); } }
+/* a rare one */
+body.rare { --own: #e0b040; }
+body.rare #panel { box-shadow: 0 0 2rem #e0b040b0; }
+body.rare #title { color: #ffe08a; }
+.spark { position: absolute; width: .7rem; height: .7rem; border-radius: 50%; background: #ffe08a; pointer-events: none;
+         animation: spark 1.5s ease-out forwards; }
+@keyframes spark { 0% { opacity: 0; transform: scale(.4); } 20% { opacity: 1; }
+                   100% { opacity: 0; transform: translate(var(--x), var(--y)) scale(.2); } }
+/* where it comes from */
+body.left { --away: translateX(-6rem); }
+body.right { --away: translateX(6rem); justify-content: flex-end; }
+body.top { --away: translateY(-4rem); justify-content: center; }
+body.bottom { --away: translateY(4rem); justify-content: center; }
+/* small: without much movement, for a busy game */
+body.small #panel { padding: .5rem 1.4rem .5rem .5rem; gap: 1rem; border-width: .2rem; transform: none; transition: opacity .4s ease; }
+body.small #picture { width: 3.8rem; height: 3.8rem; font-size: 2.1rem; border-radius: .9rem; animation: none; }
+body.small #words { display: flex; align-items: baseline; gap: .9rem; }
+body.small #title { font-size: 1.8rem; }
+body.small #text { font-size: 1.5rem; }
+body.small .spark { display: none; }
+[hidden] { display: none !important; }
+
+/* end of parts */
+
+/* ?preview: something behind it, instead of your stream */
+html.preview { background: linear-gradient(120deg, #35506b, #6b4a63 55%, #97724f); }
+</style>
+<style id="colors"></style>
+<style id="own"></style>
+</head>
+<body class="left">
+<div id="panel">
+  <div id="picture"></div>
+  <div id="words"><div id="title"></div><div id="text"></div></div>
+</div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const SIZE = [500, 160], ROLL = 1.4;
+const preview = new URLSearchParams(location.search).has("preview");
+if (preview) document.documentElement.classList.add("preview");
+const opened = performance.now();
+let shown = 0, style = 0, timers = [];
+
+function scale() {
+  let size = Math.min(innerWidth / SIZE[0], innerHeight / SIZE[1]) * 10;
+  if (preview) size = Math.min(size, 16);
+  document.documentElement.style.fontSize = size + "px";
+}
+
+// Without an alert, the preview has examples: a sound, a random one and a rare one.
+const EXAMPLES = [
+  { title: "Sad trombone", text: "for {user}", user: "PixelFox", icon: "♪", color: "#e0508a", roll: [], rare: false },
+  { title: "Applause", text: "{user} rolled the dice", user: "Zed", icon: "⚄", color: "#5b8dd6", rare: false,
+    roll: ["Coin", "Level up", "Crickets", "Booo", "Cheering", "Ba dum tss", "Game over"] },
+  { title: "Golden fanfare", text: "{user} got a rare one!", user: "Mika", icon: "★", color: "", rare: true, roll: [] }];
+function example(state) {
+  const at = (performance.now() - opened) / 1000, n = Math.floor(at / 5.5), age = at % 5.5;
+  return { ...state, ...EXAMPLES[n % 3], id: n + 1, picture: 0, age, on: age < 4.6 };
+}
+
+function say(element, text, user) {
+  const [before, ...after] = text.split("{user}");
+  element.textContent = before;
+  if (after.length) {
+    const name = document.createElement("b");
+    name.textContent = user;
+    element.append(name, after.join(user));
+  }
+  element.hidden = !text;
+}
+
+function picture(state) {
+  const box = $("picture");
+  box.classList.toggle("own", !!state.picture);
+  if (state.picture) {
+    const image = new Image();
+    image.onerror = () => { box.classList.remove("own"); box.textContent = state.icon; };
+    image.src = "/alert/picture/" + state.picture;
+    box.replaceChildren(image);
+  } else box.textContent = state.icon;
+}
+
+function sparks() {
+  for (let i = 0; i < 16; i++) {
+    const spark = document.createElement("div"), angle = Math.random() * 2 * Math.PI, far = 4 + Math.random() * 6;
+    spark.className = "spark";
+    spark.style.cssText = `left: ${5 + Math.random() * 90}%; top: ${10 + Math.random() * 80}%; animation-delay: ${Math.random() * 1.4}s; ` +
+      `opacity: 0; --x: ${Math.cos(angle) * far}rem; --y: ${Math.sin(angle) * far}rem`;
+    spark.onanimationend = () => spark.remove();
+    $("panel").append(spark);
+  }
+}
+
+function result(state) {
+  const body = document.body;
+  body.classList.remove("rolling");
+  body.classList.toggle("rare", state.rare);
+  picture(state);
+  $("title").textContent = state.title;
+  say($("text"), state.text, state.user);
+  if (state.rare) sparks();
+}
+
+function start(state) {
+  const body = document.body;
+  timers.forEach(clearTimeout);
+  timers = [];
+  document.querySelectorAll(".spark").forEach(spark => spark.remove());
+  body.classList.remove("rare", "rolling");
+  body.style.setProperty("--own", state.rare ? "" : state.color || "");
+  if (!state.color || state.rare) body.style.removeProperty("--own");
+  const left = ROLL - state.age;
+  if (!state.roll.length || left < .2) { result(state); return; }
+  body.style.removeProperty("--own");
+  body.classList.add("rolling");
+  $("picture").classList.remove("own");
+  $("picture").textContent = "⚄";
+  say($("text"), state.text.includes("{user}") ? "{user} rolls the dice…" : "", state.user);
+  // The names go slower and slower.
+  const steps = 13;
+  for (let i = 0; i < steps; i++) {
+    const at = left * Math.pow(i / steps, 1.7);
+    timers.push(setTimeout(() => { $("title").textContent = state.roll[i % state.roll.length]; }, at * 1000));
+  }
+  $("title").textContent = state.roll[0];
+  timers.push(setTimeout(() => {
+    if (!state.rare && state.color) body.style.setProperty("--own", state.color);
+    result(state);
+  }, left * 1000));
+}
+
+async function refresh() {
+  let state;
+  try {
+    const answer = await fetch("/alert/state" + (preview ? "?preview" : ""), { cache: "no-store" });
+    state = await answer.json();
+    if (preview && !state.on) state = example(state);
+    if (state.style !== style) {
+      const css = await fetch("/alert/style", { cache: "no-store" });
+      $("own").textContent = await css.text();
+      style = state.style;
+    }
+  } catch {
+    document.body.classList.remove("shown");      // the player is closed
+    return;
+  }
+  const body = document.body, text = "body {" + Object.entries(state.colors || {})
+    .map(([name, value]) => `--${name}: ${value};`).join(" ") + "}";
+  if ($("colors").textContent !== text) $("colors").textContent = text;       // (before the user's own, so that can change them)
+  for (const side of ["left", "right", "top", "bottom"]) body.classList.toggle(side, state.look.from === side);
+  body.classList.toggle("small", state.look.size === "small");
+  if (!state.on) { body.classList.remove("shown"); return; }
+  if (state.id !== shown) {
+    shown = state.id;
+    start(state);
+  }
+  body.classList.add("shown");
+}
+
+addEventListener("resize", scale);
+scale();
+(async () => { for (;;) { await refresh(); await new Promise(done => setTimeout(done, 200)); } })();
+</script>
+</body>
+</html>

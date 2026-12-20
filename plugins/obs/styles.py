@@ -1,4 +1,4 @@
-"""Styles to choose from: CSS for all pages together (the song, the countdown, the queue and the big screen). The user's own
+"""Styles to choose from: CSS for all pages together (the song, the countdown, the queue, the big screen and alerts). The user's own
 CSS comes on top of it. They can keep theirs as a style too; those are files in the plugin's data folder.
 """
 
@@ -7,7 +7,7 @@ import os
 import re
 import time
 
-PARTS = ("song", "countdown", "queue", "big")
+PARTS = ("song", "countdown", "queue", "big", "alert")
 MOST = 300_000              # characters in the file of a style
 KIND = "music-player-obs-style"
 _IMPORT = re.compile(r"@import\s+(?:url\([^)]*\)|\"[^\"]*\"|'[^']*')[^;]*;")
@@ -47,6 +47,7 @@ READY = {
         "song": _GLASS + "#cover { border-radius: 1.4rem; }\nbody.words #panel { background: none; border: none; }\n",
         "countdown": _GLASS,
         "queue": _GLASS + ".cover { border-radius: 1rem; }\n",
+        "alert": _GLASS + "#panel { border-color: var(--own); }\nbody:not(.rare) #text b { color: #fff; }\n",
         "big": """
 body { --text: #fff; --soft: #ffffffd0; --accent: #fff; }
 #back div { filter: blur(5rem) brightness(.6) saturate(1.3); }
@@ -60,6 +61,9 @@ body { --text: #fff; --soft: #ffffffd0; --accent: #fff; }
                            "body.words.right #panel { padding-right: 1.4rem; }\n",
         "countdown": _MINIMAL,
         "queue": _MINIMAL + ".cover { border-radius: .1rem; }\n",
+        "alert": "#panel { background: none; border: none; border-left: .4rem solid var(--own); border-radius: 0; "
+                 "text-shadow: 0 .1rem .3rem #000, 0 0 .8rem #000c; }\n#picture { border-radius: .2rem; }\n"
+                 "body.rare #panel { box-shadow: none; }\n",
         "big": """
 #cover { border-radius: 0; box-shadow: none; width: 54rem; height: 54rem; }
 #words { border-left: .8rem solid var(--accent); padding-left: 6rem; }
@@ -73,6 +77,9 @@ body.alone #words { border: none; }
         "countdown": _RETRO + "#time { font-size: 6rem; }\n",
         "queue": _RETRO + "#panel { width: calc(100vw - 1.2rem); }\n.cover, .song { border-radius: 0; }\n"
                           "#title { font-size: 1.8rem; }\n.name { font-size: 1.5rem; }\n.who, #how, #more { font-size: 1.2rem; }\n",
+        "alert": _RETRO + "#panel { margin: 2rem; padding: 1rem 2rem 1rem 1rem; }\n#picture { border-radius: 0; }\n"
+                          "#title { font-size: 2.2rem; }\n#text { font-size: 1.5rem; }\nbody.small #title { font-size: 1.6rem; }\n"
+                          "body.small #text { font-size: 1.3rem; }\n",
         "big": """
 body { font-family: "Lucida Console", "Courier New", monospace; --text: #fff; --soft: #c9d2ff; --accent: #ffd23f; }
 #back, body.color #back { background: #060a1e; }
@@ -89,6 +96,7 @@ body { font-family: "Lucida Console", "Courier New", monospace; --text: #fff; --
         "song": _NEON + "#title { text-shadow: 0 0 .9rem #ff4fd8; }\nbody.words #panel { padding: .8rem 1.6rem; }\n",
         "countdown": _NEON + "#time { text-shadow: 0 0 1.6rem #ff4fd8; }\n",
         "queue": _NEON + "#title { text-shadow: 0 0 .9rem #ff4fd8; }\n",
+        "alert": _NEON + "#title { text-shadow: 0 0 .9rem var(--own); }\n",
         "big": """
 body { --text: #fff; --soft: #bfefff; --accent: #ff4fd8; }
 #back, body.color #back { background: #0a0618; }
@@ -107,6 +115,8 @@ body { --text: #fff; --soft: #bfefff; --accent: #ff4fd8; }
         "queue": "body { --accent: #e8b04a; }\n#panel { background: rgb(24 20 18 / .95); border-radius: 3rem; }\n"
                  "body.line #panel { border-radius: 4rem; padding-left: 2.6rem; padding-right: 2.6rem; }\n"
                  ".cover, body.line .cover { border-radius: 50%; mask: radial-gradient(circle, #0000 8%, #000 9.5%); }\n",
+        "alert": "body { --accent: #e8b04a; }\n#panel { background: rgb(24 20 18 / .95); border-radius: 8rem; }\n"
+                 "#picture { border-radius: 50%; }\n",
         "big": "body { --accent: #e8b04a; }\n" + _SPIN + """
 #cover { box-shadow: none; }
 """}),

@@ -2,7 +2,7 @@
 
 const API = "http://127.0.0.1:8765/api/";
 let ws = null, uuid = null, kind = "", settings = {};
-let playlists = null, lists = null, outputs = null;  // lists from the app; null until loaded
+let playlists = null, lists = null, outputs = null, sounds = null;  // lists from the app; null until loaded
 
 const HELP = {
   playpause: "Plays or pauses the music. The key shows a pause sign while music plays.",
@@ -21,7 +21,9 @@ const HELP = {
   playlistdial: "Turn to scroll through your playlists, Favourites and smart lists. Press or tap: play it. Hold the screen: a random song from it.",
   favourite: "Adds the song that's playing to your Favourites, or takes it out again. A green heart means it's a favourite.",
   output: "Moves the music to this speaker or headset. Green means it's playing there.",
-  volumedial: "Turn for volume. Press the dial or tap the screen to mute.",
+  volumedial: "Turn for volume. Press the dial or tap the screen to mute. For the sound effects, that stops them.",
+  sound: "Plays one of your sounds, or a random one. Add sounds in the app: the Tools panel › Sound effects.",
+  stopsounds: "Stops the sound effects that play or wait. Viewers whose sound was still waiting get their channel points back.",
   nowplayingdial: "Press or tap: play/pause. Hold the screen: next song.",
 };
 
@@ -68,7 +70,11 @@ const FIELDS = {
       options: [["all", "Playlists and smart lists"], ["playlists", "Favourites and playlists"],
                 ["smart", "Favourites and smart lists"]] },
   ],
-  volumedial: [{ key: "step", label: "Step per click", def: 2, number: [1, 10] }],
+  sound: [{ key: "what", label: "Sound", lists: "sounds", pick: "Choose a sound…" }],
+  volumedial: [
+    { key: "what", label: "Volume of", def: "music", options: [["music", "The music"], ["sounds", "The sound effects"]] },
+    { key: "step", label: "Step per click", def: 2, number: [1, 10] },
+  ],
   nowplayingdial: [
     { key: "rotate", label: "Turning", def: "seek",
       options: [["seek", "Seeks through the song"], ["skip", "Previous / next song"]] },
@@ -160,9 +166,25 @@ function build() {
         }
         select.append(group);
       }
+      if (f.lists === "sounds" && sounds) {
+        const groups = [["Random", [["all", "Any sound"], ...sounds.groups.map((g) => ["group:" + g.name, "One of " + g.name])]],
+                        ["Sounds", sounds.sounds.map((s) => ["sound:" + s.id, s.name])]];
+        for (const [title, items] of groups) {
+          const group = document.createElement("optgroup");
+          group.label = title;
+          for (const [val, text] of items) {
+            const o = document.createElement("option");
+            o.value = val;
+            o.textContent = text;
+            group.append(o);
+          }
+          select.append(group);
+        }
+      }
       // Keep a saved choice even when the app is closed or the device is unplugged.
       if (value && ![...select.options].some((o) => o.value === value)) {
         add(value, f.lists === "outputs" ? `${value} (not plugged in)`
+                   : f.lists === "sounds" ? (sounds ? "A sound that's gone" : "Your sound")
                    : value.startsWith("own:") ? value.slice(4) : value);  // a deleted playlist
       }
       select.value = value;
@@ -198,6 +220,13 @@ async function refresh() {
     outputs = out.outputs;
     status.className = "ok";
     status.textContent = "✓ Connected to Music Player";
+    if (kind === "sound") {
+      sounds = await get("read/soundeffects").catch(() => null);
+      if (!sounds) {
+        status.className = "err";
+        status.textContent = "Turn on the plugin “Sound effects” in the app: Settings › Plugins.";
+      }
+    }
   } catch (err) {
     status.className = "err";
     status.textContent = "Can't reach Music Player. Start the app and make sure "
