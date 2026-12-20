@@ -19,8 +19,8 @@ wasn't kept.
 - Viewers can play a sound with Bits too, next to channel points: Twitch calls these Custom Power-ups. Needs Twitch 1.8.0 (it
   comes with the player) and Sound effects 1.1.0. - 1.21.0
 - Backups have the styles for OBS that you saved yourself. - 1.21.0
-- A new plugin to download: Stream helper. Your own commands in chat and timers, and every command of Twitch and Sound effects
-  in the same list. https://github.com/Zerdardian/Music-App-StreamHelper - 1.21.0
+- A new plugin to download: Stream helper. Your own commands in chat, timers and rewards for channel points or Bits, in the same
+  lists as every command and reward of Twitch and Sound effects. https://github.com/Zerdardian/Music-App-StreamHelper - 1.21.0
 - A new plugin to download: Sound effects. Your own short sounds on tiles in the Tools panel, next to the music. Viewers can
   play them too, with channel points or a command in chat, and your stream shows an alert with who it was.
   https://github.com/Zerdardian/Music-App-SoundEffects - 1.20.0
@@ -443,8 +443,9 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
   says when it was the name.
 - Other plugins can hear what's said in chat, know which game you stream and since when, and look up another channel. The new
   plugin Stream helper uses this for its commands and timers.
-- With Stream helper, all commands and their texts are in its list, so the page Commands is hidden here. Messages then only has
-  the texts that aren't for a command, and “Tell chat when a new song starts”. Turn Stream helper off, and everything is back here.
+- With Stream helper, all commands and rewards, and their texts, are in its lists, so the pages Commands, Channel points and
+  Power-ups (Bits) are hidden here. Messages then only has the texts for “Tell chat when a new song starts”. Turn Stream helper off,
+  and everything is back here.
 
 **1.7.1** (2026-12-20)
 - Messages: the {words} you can use are a list now, each with what it is, instead of all after each other. Type { in a text,

@@ -1,5 +1,5 @@
-"""Our own commands for a plugin that has all commands in one list, such as Stream helper (see extras.py): what they do, and
-which of the texts belong to which command."""
+"""Our own commands and rewards for a plugin that has them all in one list, such as Stream helper (see extras.py): what they do, and
+which of the texts belong to which."""
 
 # The command -> (what it does, what it's called in a list of things that happen)
 DOES = {"sr": ("Requests a song", "Request a song"), "song": ("Tells which song is playing", "Tell which song is playing"),
@@ -31,4 +31,12 @@ OF_COMMANDS = {text for groups in TEXTS_OF.values() for _, them in groups for te
 WORKED = {"sr": ("added", "changed"), "song": ("song_playing", "song_paused"), "last": ("last_song",), "like": ("liked",),
           "queue": ("queue",), "when": ("when",), "wrongsong": ("removed", "removed_link"), "skip": ("skipped",),
           "requests": ("requests_on", "requests_off")}
+# The same for our rewards: one for channel points ("song" and "skip" of points.py) and one for Bits (bitsong.py)
+REWARDS = {"reward:song": ("To the front of Up next", "Request a song"), "reward:skip": ("Skips the song right away", "Skip the song"),
+           "reward:bits": ("To the front of Up next", "Request a song")}
+_BACK = ("points_back", "points_stuck", "reward_off", "reward_late")        # (for every reward)
+TEXTS_OF.update({"reward:song": (("", ("moved", "not_allowed_points", "how_points", *_BACK)),), "reward:skip": (("", _BACK),),
+                 "reward:bits": (("", ("moved", "how_points", "bits_kept")),)})
+OF_REWARDS = {text for key in REWARDS for _, them in TEXTS_OF[key] for text in them}
+SAME_AS = {"reward:song": "sr", "reward:skip": "skip", "reward:bits": "sr"}     # the command that has their other texts
 RULES = {"sr": "How long a song can be, links, when it can be requested again, …", "skip": "How many mods or viewers it takes."}

@@ -10,13 +10,16 @@ turned on again) and calls join(its id, guest). The guest has:
                                 it: put that on Twitch)}}; one that isn't in it any more is taken off the channel
     reward_synced(key, values)  it's on Twitch now. values: what's different there (title, cost, prompt, cooldown, most),
                                 as the streamer can change it on Twitch too
-    reward_used(key, use)       use: {"user", "user_id", "blocked", "answer"}; call answer(text, ok) once, also if it takes
+                                Optional: "asks" (do viewers type something with it?) and "waits": it stays open on Twitch until
+                                finish() is called, also if the player closes meanwhile. Keep use["id"] for that. (A use comes
+                                by again after the player started, with "late")
+    reward_used(key, use)       use: {"id", "user", "user_id", "blocked", "typed", "late", "answer"}; call answer(text, ok) once, also if it takes
                                 a while. ok: False gives the points back; text can be ""
     commands()                  the words it listens to, such as "!coin"
     command_typed(word, rest, message)  message: {"user", "user_id", "roles", "mod", "blocked", "answer"}; answer(text) is
                                 optional
     powerups()                  (optional) the same as rewards(), for Power-ups: with "bits" instead of "cost", and "asks" instead
-                                of "prompt": what viewers have to type with it, "" for nothing
+                                of "prompt": what viewers have to type with it, "" for nothing ("asked": it can have had that before)
     powerup_synced(key, values) and powerup_used(key, use)     use: {"user", "user_id", "bits", "title", "typed", "answer"};
                                 answer(text) says something in chat. Twitch can't give Bits back: always do something with it
     powerups_linked()           (optional) the ids of Power-ups that the streamer made on Twitch (see others_bits()) that it
@@ -33,6 +36,9 @@ turned on again) and calls join(its id, guest). The guest has:
                                 it's for, or "": then it's as if they typed that, with nothing after it
         worked(word, rest, message, values)     it did what it does, so more can happen. values: what the answer had in it, such as
                                 {"song"}. Other guests call message["worked"](values) for this
+                                All rewards are in its list too, so our pages about those are hidden as well:
+        reward_worked(owner, key, use, values)  a reward of ours, or of another guest, did what it does. key is the one of
+                                standard_rewards(). Other guests call reward_worked() of this object for this
     status_changed()            the status, or whether the channel is live, can be different now
 Everything happens on the app's thread. Call sync(id, changed) when rewards() gives something else, and sync_bits(id, changed) for
 powerups() and powerups_linked(). stream is what's known about the stream, and about(name, done) tells about another channel.
@@ -44,9 +50,10 @@ import re
 import time
 import traceback
 
-from .bitsong import OWNER
+from .bitsong import OWNER, STANDARD
+from .points import REWARDS as OURS
 from .powerups import PowerUps
-from .standard import DOES, RULES, TEXTS_OF, WORKED
+from .standard import DOES, REWARDS, RULES, SAME_AS, TEXTS_OF, WORKED
 from .texts import FIELDS, TEXTS, WAYS, Said
 from .viewers import WHO
 
@@ -70,6 +77,7 @@ class Extras:
     # ------------------------------------------------------------ for the other plugins
     def join(self, owner, guest):
         self.guests[owner] = guest
+        self.plugin.points.look_back(owner)
         self.plugin.points.sync()
         self.powerups.sync()
         self._tell(owner)
@@ -240,6 +248,80 @@ class Extras:
     def open_settings(self, points=False):
         self.plugin.open_page(points)
 
+    # ------------------------------------------------------------ the rewards, for the plugin that manages them
+    def standard_rewards(self):
+        """Our own: [{"key", "name", "on", "price", "bits" (is it for Bits?), "cooldown", "most", "prompt", "about", "title", "problem",
+        "same" (the command that has their other texts)}]. who, whos and more: as in standard()."""
+        found = []
+        for key, (about, title) in REWARDS.items():
+            bits = key == "reward:bits"
+            now = self.plugin.bit_song.now if bits else self.plugin.points.reward(key.partition(":")[2])
+            one = {"key": key, "name": now["title"], "on": now["on"], "price": now["bits" if bits else "cost"], "bits": bits,
+                   "cooldown": now["cooldown"], "most": now["most"] or 0, "prompt": now["prompt"], "about": about, "title": title,
+                   "same": SAME_AS[key], "problem": self.bits_problem(OWNER, "song") if bits and now["on"] else ""}
+            if key == "reward:song":
+                one.update(who=self.plugin.settings["points_who"], whos=WHO)
+            if key != "reward:skip":
+                one["more"] = ("RULES", "The longest song, links and blocked songs are the same as for the command.", "Request rules…",
+                               self.plugin.open_rules)
+            found.append(one)
+        return found
+
+    def change_reward(self, key, **values):
+        """on, name, price, cooldown, most, prompt and who."""
+        if "who" in values:
+            self.plugin.change(points_who=values.pop("who"))
+        bits = key == "reward:bits"
+        values = {{"name": "title", "price": "bits" if bits else "cost"}.get(k, k): v for k, v in values.items()}
+        if bits and values:
+            self.plugin.bit_song.change(**values)
+        elif values:
+            self.plugin.points.change(key.partition(":")[2], **values)
+
+    def standard_reward(self, key):
+        """What it is when it's new, as for change_reward()."""
+        if key == "reward:bits":
+            first = {**STANDARD}
+            return {"name": first["title"], "price": first["bits"], "cooldown": 0, "most": 0, "prompt": first["prompt"]}
+        name, cost, about, _ = OURS[key.partition(":")[2]]
+        return {"name": name, "price": cost, "cooldown": 0, "most": 0, "prompt": about, **({"who": "all"} if key == "reward:song" else {})}
+
+    def other_names(self, key, bits):
+        """The names of the other rewards (or Power-ups), in small letters: Twitch wants them all to be different. key: one of
+        standard_rewards(), or "plugin:key" for that of a guest."""
+        key = {"reward:song": "song", "reward:skip": "skip", "reward:bits": OWNER + ":song"}.get(key, key)
+        if bits:
+            return {one["title"].casefold() for one in self.powerups.others} | {
+                one["title"].casefold() for k, one in self.powerups.all().items() if k != key}
+        points = self.plugin.points
+        return {points.reward(k)["title"].casefold() for k in points.keys() if k != key}
+
+    def reward_worked(self, owner, key, use, values):
+        """values: {"song"} or {"sound"}, or a text of ours with those in it."""
+        said = values if isinstance(values, dict) else getattr(values, "values", None) or {}
+        known = {k: v for k, v in said.items() if k in ("song", "sound")}
+        self.plugin.points.after(use.get("id") or use.get("use"), lambda: self.manage("reward_worked", owner, key, use, known))
+
+    def finish(self, owner, key, use, text="", ok=True):
+        """A use of a reward that "waits" is done, or the points are given back. use: at least its "id", "user" and "typed"."""
+        full = f"{owner}:{key}"
+        kept = self._kept().get(full)
+        if kept and kept.get("id"):
+            said = Said.made(text, "")
+            said.way = "message" if ok else ""
+            self.plugin.points._finish(full, {"id": use["id"], "reward": {"id": kept["id"]}}, {"user": use["user"], "text": use["typed"]},
+                                       said, ok)
+
+    def set_points_name(self, name):
+        name = " ".join(name.split())[:45]
+        self.plugin.change(points_name="" if name.casefold() == "channel points" else name)
+        self.plugin.texts_changed()
+
+    def paused_changed(self):
+        """silent is different: then the rewards are paused too, or not any more."""
+        self.plugin.points.sync()
+        self.powerups.sync()
+
     # ------------------------------------------------------------ for points.py and powerups.py
     def call(self, owner, name, *args, default=None):
         """A mistake in the other plugin doesn't stop this one."""
@@ -269,16 +351,17 @@ class Extras:
                 continue
             for key, reward in theirs.items():
                 full = f"{owner}:{key}"
-                found[full] = {"prompt": "", "cooldown": 0, "most": 0, "color": "", "closed": False, "changed": False, **reward,
+                reward = {**reward, "closed": reward.get("closed", False) or self.silent}
+                found[full] = {"prompt": "", "cooldown": 0, "most": 0, "color": "", "changed": False, "asks": None, "waits": False, **reward,
                                "id": kept.get(full, {}).get("id", ""), "paused": kept.get(full, {}).get("paused", False)}
             for full, reward in kept.items():
                 if full.partition(":")[0] == owner and full not in found:
-                    found[full] = {"prompt": "", "cooldown": 0, "most": 0, "color": "", "changed": False, **reward, "closed": True,
-                                   "gone": True}
+                    found[full] = {"prompt": "", "cooldown": 0, "most": 0, "color": "", "changed": False, "asks": None, "waits": False,
+                                   **reward, "closed": True, "gone": True}
         for full, reward in kept.items():
             if full not in found:
                 found[full] = {"prompt": "", "cooldown": 0, "most": 0, "color": "", "changed": False, "id": "", "paused": False,
-                               "on": False, "title": "", "cost": 1, **reward, "closed": True, "away": True}
+                               "asks": None, "waits": False, "on": False, "title": "", "cost": 1, **reward, "closed": True, "away": True}
         return found
 
     def synced(self, full, reward, there, again):
@@ -288,7 +371,7 @@ class Extras:
         if there is None:
             self._keep({k: v for k, v in self._kept().items() if k != full})
             return
-        self._keep({**self._kept(), full: {"id": there["id"], "paused": there["paused"],
+        self._keep({**self._kept(), full: {"id": there["id"], "paused": there["paused"], **({"waits": True} if reward.get("waits") else {}),
                                            **{k: reward[k] if k == "on" or again else there[k] for k in KEPT}}})
         if not reward.get("away") and not again:
             self.call(owner, "reward_synced", key, {k: there[k] for k in ("title", "cost", "prompt", "cooldown", "most")
@@ -311,7 +394,8 @@ class Extras:
                 said = Said.made(text, "")
                 said.way = "message" if ok else ""
                 answer(said, ok)
-        self.call(owner, "reward_used", key, {"user": message["user"], "user_id": message["user_id"],
+        self.call(owner, "reward_used", key, {"user": message["user"], "user_id": message["user_id"], "typed": message["text"],
+                                               "id": message.get("use", ""), "late": message.get("late", False),
                                                "blocked": self.plugin.blocked.refuses_viewer(message["user_id"]), "answer": once})
 
     def is_here(self, full):

@@ -420,7 +420,7 @@ class Twitch:
         if self.extras.managed == self._managed:
             return
         self._managed = self.extras.managed
-        self.api.hide_pages([PAGES.index("Commands")] if self._managed else [])
+        self.api.hide_pages([PAGES.index(page) for page in ("Commands", "Channel points", "Power-ups (Bits)")] if self._managed else [])
         self.extras.changed()
         if self.window is not None:
             self.window.refresh_managed()
@@ -436,7 +436,7 @@ class Twitch:
         return [self.command(key) for key in COMMANDS]
 
     def open_page(self, points=False):
-        self.api.open_settings(PAGES.index("Channel points") if points else TwitchWindow.first_page(self))
+        self.api.open_settings(PAGES.index("Connection" if self._managed else "Channel points") if points else TwitchWindow.first_page(self))
 
     def open_code(self):
         """Twitch's page for the code. (The code is in the link already.)"""

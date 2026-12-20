@@ -52,12 +52,13 @@ class PowerUps:
         """{"plugin:key": one}. "gone": it has to be taken off the channel."""
         found, kept = {}, self._kept()
         base = {"cooldown": 0, "most": 0, "color": "", "closed": False, "changed": False, "on": False, "title": "", "bits": 10,
-                "asks": ""}
+                "asks": "", "asked": False}        # (asked: it can have had "asks" before)
         for owner, theirs in self._asked_of("powerups").items():
             if theirs is None:                  # (it went wrong: leave them as they are)
                 continue
             for key, one in theirs.items():
                 old = kept.get(f"{owner}:{key}", {})
+                one = {**one, "closed": one.get("closed", False) or self.extras.silent}
                 found[f"{owner}:{key}"] = {**base, **one, "id": old.get("id", ""), "paused": old.get("paused", False)}
             for full, one in kept.items():
                 if full.partition(":")[0] == owner and full not in found:
@@ -174,6 +175,8 @@ class PowerUps:
                         change.update(at_most(one["most"]))
                     if one["asks"] and (found.get("prompt") or "") != one["asks"]:
                         change.update(prompt=one["asks"], is_user_input_required=True)
+                    elif not one["asks"] and one["asked"] and found.get("is_user_input_required"):
+                        change.update(prompt="", is_user_input_required=False)
                     if one["color"] and (found.get("background_color") or "").upper() != one["color"].upper():
                         change["background_color"] = one["color"].upper()
                 if found["is_enabled"] != one["on"]:

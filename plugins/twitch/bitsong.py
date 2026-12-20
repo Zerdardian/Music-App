@@ -9,7 +9,7 @@ For Extras this is a guest, just like another plugin.
 
 OWNER, KEY = "twitch", "song"
 LOWEST, HIGHEST = 10, 10_000
-STANDARD = {"on": False, "title": "Request a song", "bits": 100, "cooldown": 0,
+STANDARD = {"on": False, "title": "Request a song", "bits": 100, "cooldown": 0, "most": 0,
             "prompt": "Type the artist and title. Your song goes to the front of the line."}
 
 
@@ -34,6 +34,8 @@ class BitSong:
         """Why it's paused now, or ""."""
         if not self.plugin.settings["requests"]:
             return "song requests are closed"
+        if self.plugin.extras.silent:
+            return "everything is paused"
         on, name = self.plugin.command("sr")
         return "" if on else f"{name} is off on the Commands page, and it's needed if a request doesn't work out"
 
@@ -70,11 +72,11 @@ class BitSong:
         now = self.now
         if not now["on"] and f"{OWNER}:{KEY}" not in self.plugin.settings["extra_powerups"]:
             return {}                           # (it never was on the channel)
-        return {KEY: {"on": now["on"], "title": now["title"], "bits": now["bits"], "cooldown": now["cooldown"], "asks": now["prompt"],
+        return {KEY: {"on": now["on"], "title": now["title"], "bits": now["bits"], "cooldown": now["cooldown"], "asks": now["prompt"], "most": now["most"],
                       "closed": bool(self.closed()), "changed": now.get("changed", False)}}
 
     def powerup_synced(self, key, values):
-        values = {("prompt" if k == "asks" else k): v for k, v in values.items() if k != "most"}
+        values = {("prompt" if k == "asks" else k): v for k, v in values.items()}
         if values or self.now.get("changed"):
             self._keep(values, changed=False)
 
@@ -85,7 +87,9 @@ class BitSong:
 
         def answer(text, ok=True):
             finish(ok)
-            if not ok:
+            if ok:
+                plugin.extras.reward_worked(OWNER, "reward:bits", use, text)
+            else:
                 text = text.then(plugin.texts.part("bits_kept", command=plugin.command("sr")[1]))
             said = plugin.send(text, use["user"]) or "(nothing was said)"
             plugin.note(use["user"], f"◆ {use['title']} ({use['bits']} Bits): {use['typed']}", said)

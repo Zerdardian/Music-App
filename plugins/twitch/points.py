@@ -73,6 +73,8 @@ class Points:
         self._push = set()       # changed here while there was no connection
         self._missed = True      # rewards can have been used while we weren't connected
         self._seen = deque(maxlen=500)      # ids of uses that were handled
+        self._ending = {}        # the id of a use that's being finished -> what has to happen after that
+        self._back = set()       # plugins that just came (back): what was used meanwhile is for them
         self._bare = {}          # rewards without a description, as AutoMod refused it: key -> that description
 
     # ------------------------------------------------------------ settings
@@ -85,7 +87,7 @@ class Points:
         if key not in REWARDS:
             return self.plugin.extras.rewards()[key]
         name, cost, about, _ = REWARDS[key]
-        return {"on": False, "title": name, "cost": cost, "prompt": about, "cooldown": 0, "id": "", "paused": False, **self.plugin.settings["rewards"].get(key, {})}
+        return {"on": False, "title": name, "cost": cost, "prompt": about, "cooldown": 0, "most": None, "id": "", "paused": False, **self.plugin.settings["rewards"].get(key, {})}
 
     def _store(self, key, **values):
         self.plugin.change(rewards={**self.plugin.settings["rewards"], key: {**self.reward(key), **values}})
@@ -132,7 +134,7 @@ class Points:
 
     def _closed(self, key):
         if key in REWARDS:
-            return key == "song" and not self.plugin.settings["requests"]
+            return self.plugin.extras.silent or key == "song" and not self.plugin.settings["requests"]
         return self.reward(key)["closed"]
 
     def lost(self):
@@ -160,9 +162,10 @@ class Points:
             return
         self._busy, self._again = True, None
         account, push, missed = self.plugin.own_account(), set(push) | self._push, self._missed
+        back, self._back = self._back, set()
         self._push = set()
         bare = self._bare = dict(self._bare)
-        rewards = {key: {"most": 0, **self.reward(key), "closed": self._closed(key)} for key in REWARDS}
+        rewards = {key: {**self.reward(key), "asks": REWARDS[key][3], "closed": self._closed(key)} for key in REWARDS}
         rewards.update(self.plugin.extras.rewards())
         for key, reward in rewards.items():
             reward["visible"] = reward["on"]
@@ -198,15 +201,15 @@ class Points:
                     if found is not None:
                         account.api("DELETE", PATH, {**channel, "id": found["id"]})
                     return None
-                more = {} if own else {**at_most(reward["most"]), **({"background_color": reward["color"].upper()}
-                                                                     if reward["color"] else {})}
+                more = {**(at_most(reward["most"]) if reward["most"] is not None else {}),
+                        **({"background_color": reward["color"].upper()} if reward.get("color") else {})}
                 if found is None:
                     if not reward["visible"] or own and reward["closed"]:
                         return None
                     # (A new one can't be paused right away. So one of another plugin is hidden until it is.)
                     found = send("POST", key, channel, {
                         "title": reward["title"], "cost": reward["cost"], "prompt": reward["prompt"],
-                        "is_enabled": not reward["closed"], "is_user_input_required": own and REWARDS[key][3],
+                        "is_enabled": not reward["closed"], "is_user_input_required": bool(reward["asks"]),
                         **cooling(reward["cooldown"]), **more})
                     taken.add(found["id"])
                     if reward["closed"]:
@@ -219,7 +222,9 @@ class Points:
                                   and not (k == "prompt" and bare.get(key) == reward[k])}
                         if cooldown_of(found) != reward["cooldown"]:
                             change.update(cooling(reward["cooldown"]))
-                        if not own and most_of(found) != reward["most"]:
+                        if not own and reward["asks"] is not None and bool(found.get("is_user_input_required")) != reward["asks"]:
+                            change["is_user_input_required"] = reward["asks"]
+                        if reward["most"] is not None and most_of(found) != reward["most"]:
                             change.update(at_most(reward["most"]))
                         if not own and reward["color"] and (found.get("background_color") or "").upper() != reward["color"].upper():
                             change["background_color"] = reward["color"].upper()
@@ -249,7 +254,7 @@ class Points:
                 result[key] = {"id": found["id"], "title": found["title"], "cost": found["cost"],
                                "prompt": found.get("prompt") or bare.get(key, ""), "cooldown": cooldown_of(found), "most": most_of(found),
                                "paused": reward["closed"], "theirs": found.get("is_paused", False) and not reward["closed"]}
-                if key not in REWARDS and not missed:
+                if key not in REWARDS and not missed and key.partition(":")[0] not in back:
                     continue
                 # What was used while we weren't connected:
                 for use in account.api("GET", PATH + "/redemptions", {
@@ -277,7 +282,6 @@ class Points:
                         continue
                     if key in bare:
                         self.problem = NO_ABOUT
-                    values.pop("most")
                     if not again:                # (changed again in the meantime)
                         self._store(key, **values)
                     else:
@@ -292,6 +296,7 @@ class Points:
                     self.used(use)
             else:
                 self._push |= push
+                self._back |= back
                 self._failed(error)
             if self._again is not None:
                 self.sync(self._again)
@@ -323,6 +328,10 @@ class Points:
         else:
             self.problem = self._why(error)
         self.api.log(f"channel points: {text or type(error).__name__}")
+
+    def look_back(self, owner):
+        """This plugin is there (again): what was used meanwhile, and still waits, is for it."""
+        self._back.add(owner)
 
     def pause(self):
         """Pause the rewards, so nobody pays while the plugin isn't running. The next start opens them again.
@@ -360,11 +369,19 @@ class Points:
         self._seen.append(use["id"])
         typed = (use.get("user_input") or "").replace("\U000e0000", "").strip()
         message = {"id": None, "text": typed, "user": use.get("user_name") or use.get("user_login") or "",
-                   "user_id": use["user_id"], "roles": set(), "paid": True}
+                   "user_id": use["user_id"], "roles": set(), "paid": True, "use": use["id"]}
 
         def answer(text, ok=True):
             self._finish(key, use, message, text, ok)
+            if ok and key in REWARDS:
+                self.plugin.extras.reward_worked("twitch", "reward:" + key, message, text)
         away = key not in REWARDS and not self.plugin.extras.is_here(key)
+        if self.reward(key).get("waits"):       # (until the streamer says that it's done, also if the player closed meanwhile)
+            if away:
+                self._seen.remove(use["id"])    # (it comes by again once that plugin is there)
+            else:
+                self.plugin.extras.used(key, {**message, "late": self._age(use) > LATE}, answer)
+            return
         if not self.reward(key)["on"] and not away:
             answer(self.plugin.texts.say("reward_off", reward=self.reward(key)["title"]), False)
         elif away or self._age(use) > LATE:
@@ -388,9 +405,17 @@ class Points:
         except (KeyError, ValueError, TypeError):
             return 0
 
+    def after(self, use_id, then):
+        """Call then() once this use is finished and the viewer was told, or right away."""
+        if use_id in self._ending:
+            self._ending[use_id].append(then)
+        else:
+            then()
+
     def _finish(self, key, use, message, text, ok):
         """Mark it as done, or give the points back; then tell the viewer in chat."""
         account, reward, title = self.plugin.own_account(), use["reward"]["id"], self.reward(key)["title"]
+        self._ending[use["id"]] = []
 
         def work():
             for wait in (2, 5, None):
@@ -404,6 +429,14 @@ class Points:
                     time.sleep(wait)
 
         def done(_, error):
+            told(error)
+            for then in self._ending.pop(use["id"], ()):
+                then()
+
+        def told(error):
+            if isinstance(error, TwitchError) and error.status == 404:
+                self.api.log("channel points: that use was finished on Twitch already")
+                return
             said = text
             if not ok:
                 said = said.then(self.plugin.texts.part("points_back" if error is None else "points_stuck",

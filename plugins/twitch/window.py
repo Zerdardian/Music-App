@@ -12,7 +12,7 @@ from .history import day_name, result
 from .played import AFTER
 from .bitsong import HIGHEST, LOWEST
 from .points import LONGEST_NAME, LONGEST_PROMPT, MOST_POINTS, REWARDS
-from .standard import OF_COMMANDS
+from .standard import OF_COMMANDS, OF_REWARDS
 from .texts import POINTS as POINTS_NAME
 from .viewers import SAME, WHO
 
@@ -783,6 +783,8 @@ class TwitchWindow:
         ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
                   text="Somebody who is more than one of these gets the highest number. You and your mods can always "
                        "request songs, without a limit.").pack(anchor="w", pady=(6, 0))
+        page = self.points_who = ttk.Frame(page)
+        page.pack(fill="x")
         self._heading(page, "WITH CHANNEL POINTS")
         self._choice(page, "points_who", "Who can request a song with channel points", list(WHO), list(WHO.values()))
         ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
@@ -1002,10 +1004,15 @@ class TwitchWindow:
     def refresh_managed(self):
         """Another plugin has all commands, with their texts: or not any more."""
         managed, table = self.plugin.extras.managed, self.texts
-        hidden = OF_COMMANDS if managed else set()
+        hidden = OF_COMMANDS | OF_REWARDS if managed else set()
         if managed:
+            self.points_who.pack_forget()
             self.news_row.pack(fill="x", before=self._first_row)
         else:
+            self.points_who.pack(fill="x")
+            self.choices["points_who"].set(WHO[self.plugin.settings["points_who"]])
+            if hasattr(self, "points_name"):    # (that page is made after this one)
+                self._put_in(self.points_name, self.plugin.settings["points_name"] or POINTS_NAME)
             self.news_row.pack_forget()
             for key, (var, entry) in self.command_rows.items():
                 on, name = self.plugin.command(key)
@@ -1482,11 +1489,12 @@ class TwitchWindow:
     # ------------------------------------------------------------ Settings is closed
     def closed(self):
         """(What's still being typed is kept.)"""
-        for key in self.command_rows:
-            self._rename(key)
-        for key in self.reward_rows:
-            self._edit_reward(key)
-        self._edit_points_name()
-        self._edit_bits()
+        if not self.plugin.extras.managed:      # (otherwise they were changed in that plugin's list, not here)
+            for key in self.command_rows:
+                self._rename(key)
+            for key in self.reward_rows:
+                self._edit_reward(key)
+            self._edit_points_name()
+            self._edit_bits()
         self._keep_text()
         self.plugin.window = None
