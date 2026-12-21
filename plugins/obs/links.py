@@ -14,6 +14,7 @@ BIG = {"side": "Side by side", "middle": "In the middle", "turntable": "Record p
        "count": "Big countdown", "full": "Whole cover", "cassette": "Cassette"}         # (in big.html)
 EVENTS = {"list": "List", "bubbles": "Bubbles", "blocky": "Blocky", "arrivals": "Arrivals", "receipt": "Receipt", "guestbook": "Guest book",
           "line": "One line", "ticker": "Ticker"}           # of the events list (in queue.html)
+POLL = {"card": "Card", "bar": "One bar", "columns": "Columns", "blocky": "Blocky"}         # (in poll.html)
 SIDES = ("left", "right")
 BACK = range(101)               # of the background, in %
 # page -> {what's in the link: (what it is in "look" of its state, what it can be)}
@@ -24,6 +25,7 @@ WORDS = {"": {"look": ("layout", tuple(SONG)), "side": ("side", SIDES), "back": 
          "big": {"look": ("look", tuple(BIG)), "back": ("back", ("cover", "color", "dark", "none"))},
          "chat": {"look": ("look", ("clean", "bubbles", "panel", "blocky")), "new": ("new", ("bottom", "top"))},
          "chatone": {"look": ("look", ("clean", "bubbles", "panel", "blocky"))},
+         "poll": {"look": ("look", tuple(POLL)), "side": ("side", ("left", "center", "right")), "back": ("back", BACK)},
          "alert": {"side": ("from", ("left", "right", "top", "bottom")), "size": ("size", ("large", "small"))}}
 WORDS["events"] = WORDS["alert"]
 

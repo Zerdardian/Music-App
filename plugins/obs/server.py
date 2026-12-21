@@ -14,7 +14,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PAGES = {"": "overlay.html", "countdown": "countdown.html", "big": "big.html",         # address -> file
          "queue": "queue.html", "alert": "alert.html", "events": "alert.html",      # (events: the alerts of Stream helper)
          "eventlist": "queue.html",                         # (its list, at /events/list)
-         "chat": "chat.html", "chatone": "chat.html"}       # (the last one is at /chat/one)
+         "chat": "chat.html", "chatone": "chat.html",       # (the last one is at /chat/one)
+         "poll": "poll.html"}
 NAMES = {"/events/list": "/eventlist", "/chat/one": "/chatone"}
 FONTS = {"PixelifySans.ttf": "font/ttf"}        # (in fonts: free ones that go with a look)
 SHARED = {"/shared.css": "text/css; charset=utf-8", "/shared.js": "text/javascript; charset=utf-8"}      # (what several pages have)

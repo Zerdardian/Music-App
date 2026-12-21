@@ -398,6 +398,9 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
   the chat (look, new). What isn't in the link follows the settings.
 - Your chat, with Stream helper 0.9.0: http://127.0.0.1:8767/chat in four looks (Clean, Bubbles, Panel and Blocky), and one message, large,
   at http://127.0.0.1:8767/chat/one. It follows your style, and has its own CSS (Styling › Chat).
+- Polls and predictions, with Stream helper 0.9.0: http://127.0.0.1:8767/poll in four looks (Card, One bar, Columns and Blocky). It's only
+  there while there's one, and shows who won. It has its own style and CSS (Styling › Polls); ?look= (card, bar, columns or blocky),
+  ?side= and ?style= work too.
 - A question of a viewer can be that large message, with “Question” above it (.label in your own CSS).
 - Another plugin can toggle a source in OBS: shown becomes hidden, and hidden becomes shown.
 - And a list of what happened on stream, at http://127.0.0.1:8767/events/list: the last 3, 5 or 10 follows, subs, raids and
@@ -483,6 +486,8 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
   the modes of your chat and Shield. Nothing happens until you allow it once, and never in the other channels of a shared chat.
 - Other plugins can show your chat: the colours and badges of names, for how many months somebody is a sub, emotes, and what was deleted. Stream helper uses this.
 - Other plugins hear if a sub is with Prime.
+- Polls and predictions, for other plugins: start and end them, and hear about them, also about one that was started on Twitch itself or that
+  was busy before the player was open. Twitch asks you to allow this once. They're only for Affiliates and Partners.
 - Other plugins can hear about follows, subs, gifted subs, raids, Bits and reached goals, give a shoutout, and ask whether
   AutoMod lets a name through. Twitch asks you to allow this once, only for what's used. Stream helper uses it for its alerts.
 - Power-ups with Bits, for other plugins: Sound effects 1.1.0 uses this for viewers who play a sound with Bits. They're Twitch's

@@ -32,11 +32,13 @@ SHOUTOUTS, AUTOMOD = "moderator:manage:shoutouts", "moderation:read"
 BANS, MESSAGES, WARNINGS = "moderator:manage:banned_users", "moderator:manage:chat_messages", "moderator:manage:warnings"
 HELD, AUTOMOD_LEVEL = "moderator:manage:automod", "moderator:manage:automod_settings"
 CHAT_MODES, SHIELD = "moderator:manage:chat_settings", "moderator:manage:shield_mode"
+POLLS, PREDICTIONS = "channel:manage:polls", "channel:manage:predictions"        # (see polls.py)
 MODERATING = (BANS, MESSAGES, WARNINGS, HELD, AUTOMOD_LEVEL, CHAT_MODES, SHIELD)
 NEEDS = {CLIPS: "clips", FOLLOWERS: "seeing since when somebody follows you", TITLE: "changing your title and game",
          SUBS: "seeing your subs", CHEERS: "seeing Bits in chat", GOALS: "seeing your goals", SHOUTOUTS: "shoutouts",
-         AUTOMOD: "asking AutoMod about a name", **dict.fromkeys(MODERATING, "moderating your chat")}
-ALERT_NEEDS = {"follow": (FOLLOWERS,), "sub": (SUBS,), "gift": (SUBS,), "bits": (CHEERS,), "goal": (GOALS,), "held": (HELD,)}    # (see ALERTS in chat.py)
+         AUTOMOD: "asking AutoMod about a name", POLLS: "polls", PREDICTIONS: "predictions", **dict.fromkeys(MODERATING, "moderating your chat")}
+ALERT_NEEDS = {"follow": (FOLLOWERS,), "sub": (SUBS,), "gift": (SUBS,), "bits": (CHEERS,), "goal": (GOALS,), "held": (HELD,),
+               "poll": (POLLS,), "prediction": (PREDICTIONS,)}    # (see ALERTS in chat.py)
 # Only asked for with a Client secret: answering in the own chat only, during a shared chat (with the app's own login).
 BOT = ("user:bot", "channel:bot")
 

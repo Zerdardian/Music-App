@@ -430,7 +430,7 @@ class OverlayWindow:
             style = plugin.style_of(part)
             page, link = {"song": ("", plugin.link), "countdown": ("countdown", plugin.count_link), "queue": ("queue", plugin.queue_link),
                           "big": ("big", plugin.big_link), "chat": ("chat", plugin.chat_link), "eventlist": ("eventlist", plugin.eventlist_link),
-                          "alert": ("", plugin.alert_link), "events": ("", plugin.events_link)}[part]
+                          "alert": ("", plugin.alert_link), "events": ("", plugin.events_link), "poll": ("poll", plugin.poll_link)}[part]
             look = plugin.server.states[page]["look"]
             # (Each alert has a look, side and size of its own.)
             words = {} if part in ("alert", "events") else {word: look[key] for word, (key, _) in WORDS[page].items()}
@@ -658,7 +658,7 @@ class OverlayWindow:
         self.which = tk.StringVar(self.win, OverlayWindow.last_style)
         self.style_frames = {}
         for key, text in (("song", "The song"), ("countdown", "The countdown"), ("queue", "The queue"), ("big", "The big screen"),
-                          ("alert", "The alerts"), ("events", "Events"), ("eventlist", "Events list"), ("chat", "Chat")):
+                          ("alert", "The alerts"), ("events", "Events"), ("eventlist", "Events list"), ("chat", "Chat"), ("poll", "Polls")):
             ttk.Radiobutton(row, text=text, variable=self.which, value=key, takefocus=0,
                             command=self._show_style).pack(side="left", padx=(0, 14))
             self.style_frames[key] = ttk.Frame(page)
@@ -680,7 +680,9 @@ class OverlayWindow:
             "eventlist": StyleEditor(plugin, frames["eventlist"], self.win, plugin.eventlist_styling, "eventlist_own_style",
                                      (styling.EVENTLIST, "queue.html"), lambda: self._preview(plugin.event_list.page)),
             "chat": StyleEditor(plugin, frames["chat"], self.win, plugin.chat_styling, "chat_own_style",
-                                (styling.CHAT, "chat.html"), lambda: self._preview(plugin.chat_page))}
+                                (styling.CHAT, "chat.html"), lambda: self._preview(plugin.chat_page)),
+            "poll": StyleEditor(plugin, frames["poll"], self.win, plugin.poll_styling, "poll_own_style",
+                                (styling.POLL, "poll.html"), lambda: self._preview(plugin.poll.page))}
         self.variations = VariationPanel(plugin, frames["alert"], self.win, self.editors["alert"])
         left.pack(side="left", fill="both", expand=True)
         self._show_style()

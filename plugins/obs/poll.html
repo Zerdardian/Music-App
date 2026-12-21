@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Poll</title>
+<link rel="stylesheet" href="/shared.css">
+<style>
+/* 1rem = 1/10 of the design's size unit: the script scales it to the size of the source in OBS. */
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: transparent; }
+body { font-family: "Segoe UI", "Yu Gothic UI", "Malgun Gothic", sans-serif; color: var(--text); display: flex; align-items: flex-start;
+       --text: #fff; --soft: #ffffffb8; --accent: #1db954; --back: 18 20 26; --alpha: .9; --track: color-mix(in srgb, var(--text) 13%, #0000); }
+body.right { justify-content: flex-end; }
+body.center { justify-content: center; }
+/* parts */
+#panel { flex: none; width: 38rem; max-width: calc(100vw - 2rem); margin: 1rem; padding: 1.5rem 1.8rem 1.4rem; border-radius: 1.4rem;
+         background: rgb(var(--back) / var(--alpha)); opacity: 0; transform: translateY(-2rem); transition: opacity .5s ease, transform .5s ease; }
+body.shown #panel { opacity: 1; transform: none; }
+body.bare #panel { text-shadow: 0 .1rem .3rem #000, 0 0 .8rem #000c; }
+#head { display: flex; align-items: baseline; gap: 1.4rem; margin-bottom: 1rem; }
+#title { flex: 1; min-width: 0; font-size: 1.8rem; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+#time { flex: none; font-size: 1.7rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--accent); }
+body.ended #time { font-size: 1.3rem; text-transform: uppercase; letter-spacing: .1rem; color: var(--soft); }
+/* each answer: its name, how much of the votes, and a bar. --p is that part (0 to 1), --own its colour */
+.answer { position: relative; display: flex; align-items: center; gap: 1rem; min-height: 3.1rem; padding: .3rem 1.1rem; margin-top: .6rem; border-radius: .7rem;
+          overflow: hidden; background: var(--track); transition: opacity .6s ease; }
+.fill { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--p) * 100%); background: color-mix(in srgb, var(--accent) 48%, #0000); transition: width .8s ease; }
+.name { position: relative; flex: 1; min-width: 0; font-size: 1.5rem; font-weight: 600; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.part { position: relative; flex: none; font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.many { display: none; }
+.answer.win .name::before { content: "✓ "; }
+body.ended.chosen .answer:not(.win) { opacity: .5; }
+body.secret .fill, body.secret .part, body.secret .many { visibility: hidden; }
+#one, #under { display: none; }
+#under { margin-top: .9rem; font-size: 1.3rem; color: var(--soft); }
+body.told #under { display: block; }
+/* a prediction with two answers: one against the other */
+body.duel #answers { display: grid; grid-template-columns: 1fr 1fr; gap: 0 .4rem; }
+body.duel .answer { position: static; display: grid; gap: 0; min-height: 0; padding: 0; margin: 0; border-radius: 0; background: none; overflow: visible; }
+body.duel #panel { width: 46rem; }
+body.duel #answers { position: relative; padding-bottom: 4.6rem; }
+body.duel .name { font-size: 1.6rem; }
+body.duel .part { grid-row: 1; font-size: 2.6rem; line-height: 1.15; color: var(--own); }
+body.duel .many { display: block; position: absolute; bottom: 0; font-size: 1.3rem; color: var(--soft); }
+body.duel .answer + .answer { text-align: right; }
+body.duel .answer + .answer .many { right: 0; }
+body.duel .fill { top: auto; bottom: 2.4rem; height: 1.7rem; width: calc(var(--share) * (100% - .3rem)); background: var(--own); border-radius: .85rem 0 0 .85rem; }
+body.duel .answer + .answer .fill { left: auto; right: 0; border-radius: 0 .85rem .85rem 0; }
+/* who won a prediction */
+body.won #panel { width: auto; min-width: 34rem; padding: 1.8rem 3rem 2rem; text-align: center; border: .25rem solid var(--own); }
+body.won #head, body.won #answers, body.won #under { display: none !important; }
+body.won #one { display: block; }
+#tell { font-size: 1.3rem; font-weight: 700; letter-spacing: .25rem; text-transform: uppercase; color: var(--own); }
+#winner { font-size: 3.6rem; font-weight: 700; line-height: 1.25; max-width: 60rem; }
+#share { font-size: 1.5rem; }
+#top { margin-top: .4rem; font-size: 1.35rem; color: var(--soft); }
+body.won #panel { animation: win .7s cubic-bezier(.2, 1.6, .4, 1); }
+@keyframes win { from { scale: .8; } to { scale: 1; } }
+
+/* The looks (the one above is Card). Each has a class of its own, so in your CSS "body.columns #panel" is only for Columns. */
+/* bar: one bar for all of them, low enough for the edge of the screen */
+body.bar:not(.won) #panel { width: calc(100vw - 2rem); max-width: 70rem; padding: 1.1rem 1.6rem; }
+body.bar #head { margin-bottom: .7rem; }
+body.bar #title { font-size: 1.6rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.bar #time { font-size: 1.5rem; }
+body.bar #answers { display: flex; gap: .3rem; padding: 0; }
+body.bar .answer { display: block; flex: 1 1 0; flex-grow: calc(var(--p) * 100 + 4); min-width: 4.4rem; min-height: 0; padding: 0; margin: 0; border-radius: 0; background: none; overflow: visible; transition: flex-grow .8s ease, opacity .6s ease; }
+body.bar .fill { position: static; width: auto; height: 2.8rem; background: var(--own); }
+body.bar .part { position: absolute; left: .9rem; top: 0; font-size: 1.4rem; line-height: 2.8rem; color: #111; text-shadow: none; }
+body.bar .name { font-size: 1.3rem; padding-top: .3rem; }
+body.bar .many { display: none; }
+body.bar.secret .fill { visibility: visible; }
+/* columns */
+body.columns #panel { width: auto; min-width: 30rem; padding: 1.3rem 2rem 1.2rem; }
+body.columns #head { margin-bottom: .5rem; }
+body.columns #title { font-size: 1.7rem; }
+body.columns #answers { display: flex; justify-content: center; gap: 1.4rem; padding: 0; }
+body.columns .answer { display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; gap: 0; width: 13rem; height: 14.5rem; padding: 0; margin: 0; border-radius: 0; background: none; text-align: center; }
+body.columns.crowd .answer { width: 10.6rem; }
+body.columns .fill { position: static; order: 2; flex: none; width: auto; height: calc(var(--of-most) * 8.6rem + .4rem); background: var(--own); border-radius: .6rem .6rem 0 0; transition: height .8s ease; }
+body.columns.secret .fill { visibility: visible; }
+body.columns .part { order: 1; font-size: 1.6rem; color: var(--text); }
+body.columns .name { order: 3; flex: none; font-size: 1.25rem; padding-top: .4rem; }
+body.columns .many { display: none; }
+/* blocky */
+body.blocky #panel { font-family: "Pixelify Sans", Consolas, "Yu Gothic UI", "Malgun Gothic", monospace; font-variant-ligatures: none; color: #fff; --text: #fff; --soft: #e4e4e4;
+                     background: #7d7d7d; border: .4rem solid #111; border-radius: 0; box-shadow: inset .4rem .4rem #ffffff50, inset -.4rem -.4rem #0006; text-shadow: .2rem .2rem 0 #222; padding: 1.5rem 1.8rem; }
+body.blocky #title, body.blocky .name, body.blocky .part, body.blocky #winner { font-weight: 400; }
+body.blocky #title { font-size: 2rem; }
+body.blocky #time { font-weight: 400; color: #ffff55; }
+body.blocky #answers { display: block; padding: 0; }
+body.blocky .answer { display: flex; justify-content: space-between; text-align: left; min-height: 0; padding: 0 0 1.7rem; margin: .7rem 0 0; border-radius: 0; background: none; overflow: visible; position: relative; }
+body.blocky .answer::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1.3rem; background: #2c2c2c; border: .15rem solid #111; }
+body.blocky .name { font-size: 1.7rem; }
+body.blocky .part { font-size: 1.7rem; line-height: 1.35; color: #fff; }
+body.blocky .many { display: none; }
+body.blocky .answer .fill, body.blocky .answer + .answer .fill { left: 0; right: auto; top: auto; bottom: 0; height: 1.3rem; border-radius: 0; border: .15rem solid #111; border-right-width: 0;
+                     width: calc(round(var(--p) * 100%, 5%)); background: #6fcf3c; box-shadow: inset 0 .3rem #ffffff50, inset 0 -.3rem #0003; }
+body.blocky .answer::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1.3rem; background: repeating-linear-gradient(90deg, #0000 0 calc(5% - .15rem), #111 calc(5% - .15rem) 5%); }
+body.blocky #tell { color: #ffff55; font-weight: 400; }
+[hidden] { display: none !important; }
+
+/* end of parts */
+
+/* ?preview: something behind it, instead of your stream */
+html.preview { background: linear-gradient(120deg, #35506b, #6b4a63 55%, #97724f); }
+</style>
+<style id="colors"></style>
+<style id="own"></style>
+</head>
+<body class="card">
+<div id="panel">
+  <div id="head"><div id="title"></div><div id="time"></div></div>
+  <div id="answers"></div>
+  <div id="under"></div>
+  <div id="one"><div id="tell">And it was…</div><div id="winner"></div><div id="share"></div><div id="top"></div></div>
+</div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const ASK = 400, LOOKS = ["card", "bar", "columns", "blocky"];
+const COLORS = ["#9b7fe0", "#5b8dd6", "#e0b040", "#57c98a", "#ff8a5b", "#e05b9b", "#4fd0d8", "#b0c04a", "#c98a57", "#9aa3b2"];
+const VERSUS = ["#4b8dff", "#f5509b"];          // of a prediction with two answers, as on Twitch
+const preview = new URLSearchParams(location.search).has("preview");
+if (preview) document.documentElement.classList.add("preview");
+let style = 0, look = "card", number = 3, left = null, at = 0, shape = "", sized = "";
+
+// How large the design of a look is: the same as in polls.py.
+function scale() {
+  const n = Math.max(5, number);
+  const [wide, high] = { card: [480, 90 + 37 * n], bar: [500, 112], columns: [number > 3 ? 660 : 500, 226], blocky: [400, 78 + 48 * n] }[look];
+  let size = Math.min(innerWidth / wide, innerHeight / high) * 10;
+  if (preview) size = Math.min(size, 12);
+  const root = document.documentElement.style;
+  root.fontSize = size + "px";
+  for (let i = 0; i < 12; i++) {          // a long question, or a style with more around it
+    const box = $("panel"), high = box.offsetHeight + 2 * size, wide = box.offsetWidth + 2 * size;
+    if (high <= innerHeight + 1 && wide <= innerWidth + 1) break;
+    root.fontSize = (size *= .94) + "px";
+  }
+}
+
+// Without a poll, the preview has an example.
+function example(s) {
+  return { ...s, on: true, kind: "poll", title: "Which game next?", state: "open", left: 72 - Math.floor(Date.now() / 1000) % 60, wins: [], secret: false,
+           answers: [{ title: "Celeste", votes: 31 }, { title: "Mario Kart World", votes: 22 }, { title: "Hollow Knight", votes: 12 }] };
+}
+
+const many = number => Number(number || 0).toLocaleString("en-US");
+const put = (box, text) => { if (box.textContent !== text) box.textContent = text; };
+
+function clock() {
+  if (left === null) return;
+  const now = Math.max(0, Math.ceil(left - (performance.now() - at) / 1000));
+  put($("time"), Math.floor(now / 60) + ":" + String(now % 60).padStart(2, "0"));
+}
+
+function fill(s) {
+  const all = s.answers.reduce((sum, one) => sum + one.votes, 0), most = Math.max(1, ...s.answers.map(one => one.votes)), hide = s.secret && s.state === "open",
+        bet = s.kind === "prediction", two = bet && s.answers.length === 2;
+  const box = $("answers"), now = s.id + "/" + s.answers.length;
+  if (now !== shape) {
+    shape = now;
+    box.replaceChildren(...s.answers.map(() => {
+      const row = document.createElement("div");
+      row.className = "answer";
+      for (const name of ["fill", "name", "part", "many"]) row.append(Object.assign(document.createElement("div"), { className: name }));
+      return row;
+    }));
+  }
+  s.answers.forEach((one, i) => {
+    const row = box.children[i], part = all && !hide ? one.votes / all : 0, tell = name => row.querySelector("." + name);
+    row.style.setProperty("--p", part.toFixed(4));
+    row.style.setProperty("--of-most", hide ? 0 : (one.votes / most).toFixed(4));
+    row.style.setProperty("--share", (all && !hide ? part : .5).toFixed(4));
+    row.style.setProperty("--own", two ? VERSUS[i] : COLORS[i % COLORS.length]);
+    row.classList.toggle("win", s.wins.includes(i));
+    put(tell("name"), one.title);
+    put(tell("part"), Math.round(part * 100) + "%");
+    put(tell("many"), bet ? many(one.votes) + " points" : many(one.votes) + " votes");
+  });
+  put($("title"), s.title);
+  left = s.state === "open" ? s.left : null;
+  at = performance.now();
+  if (left === null) put($("time"), { closed: "Closed", back: "Points back" }[s.state] || (s.wins.length > 1 ? "A tie" : "Result"));
+  clock();
+  const winner = s.state === "won" ? s.answers[s.wins[0]] : null;
+  if (winner) {
+    put($("winner"), winner.title);
+    put($("share"), winner.viewers ? `${many(winner.viewers)} viewer${winner.viewers === 1 ? "" : "s"} share${winner.viewers === 1 ? "s" : ""} ${many(all)} points` : "Nobody chose it");
+    put($("top"), s.top ? "Most points: " + s.top : "");
+    $("panel").style.setProperty("--own", two ? VERSUS[s.wins[0]] : COLORS[s.wins[0] % COLORS.length]);
+  }
+  put($("under"), s.state === "back" ? "Everybody gets their points back." : "");
+  const size = [look, s.title, s.state, s.style, s.answers.length].join("/");
+  if (size !== sized) { sized = size; scale(); }
+}
+
+function dress(s) {
+  const body = document.body.classList, was = look;
+  look = LOOKS.includes(s.look.look) ? s.look.look : "card";
+  for (const one of LOOKS) body.toggle(one, look === one);
+  for (const one of ["left", "center", "right"]) body.toggle(one, s.look.side === one);
+  body.toggle("bare", !s.look.back && look !== "blocky");
+  if (s.on) {
+    body.toggle("poll", s.kind === "poll");
+    body.toggle("prediction", s.kind === "prediction");
+    body.toggle("duel", s.kind === "prediction" && s.answers.length === 2 && look === "card");
+    body.toggle("ended", s.state !== "open");
+    body.toggle("chosen", s.wins.length > 0);
+    body.toggle("crowd", s.answers.length > 3);
+    body.toggle("won", s.state === "won" && s.wins.length > 0);
+    body.toggle("told", s.state === "back");
+    body.toggle("secret", !!s.secret && s.state === "open");
+  }
+  if (was !== look || s.on && number !== s.answers.length) { number = s.on ? s.answers.length : number; scale(); }
+  const set = Object.entries({ ...s.colors, alpha: s.look.back / 100 });
+  const text = "body {" + set.map(([name, value]) => `--${name}: ${value};`).join(" ") + "}";
+  if ($("colors").textContent !== text) $("colors").textContent = text;
+}
+
+async function refresh() {
+  let shown = false;
+  try {
+    let s = await (await fetch("/poll/state" + location.search, { cache: "no-store" })).json();
+    if (preview && !s.on) s = example(s);
+    if (s.style !== style) {
+      $("own").textContent = await (await fetch("/poll/style" + location.search, { cache: "no-store" })).text();
+      style = s.style;
+    }
+    shown = s.on;
+    dress(s);
+    if (shown) fill(s);                 // (otherwise it stays while it fades)
+  } catch { }                           // the player is closed
+  document.body.classList.toggle("shown", shown);
+}
+
+addEventListener("resize", scale);
+scale();
+setInterval(clock, 200);
+(async () => { for (;;) { await refresh(); await new Promise(done => setTimeout(done, ASK)); } })();
+</script>
+</body>
+</html>

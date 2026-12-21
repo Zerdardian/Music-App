@@ -29,6 +29,7 @@ from datetime import datetime
 from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
+from . import polls
 from .account import LoginNeeded, Offline, TwitchError
 
 EVENTS_URL = "wss://eventsub.wss.twitch.tv/ws"
@@ -38,7 +39,9 @@ STREAM_ON, STREAM_OFF = "stream.online", "stream.offline"
 # Alerts that another plugin can want (see alerts() in extras.py): kind -> [(type, version)]
 ALERTS = {"follow": [("channel.follow", "2")], "sub": [("channel.subscribe", "1"), ("channel.subscription.message", "1")],
           "gift": [("channel.subscription.gift", "1")], "raid": [("channel.raid", "1")], "bits": [("channel.cheer", "1")],
-          "goal": [("channel.goal.end", "1")], "held": [("automod.message.hold", "2"), ("automod.message.update", "2")]}
+          "goal": [("channel.goal.end", "1")], "held": [("automod.message.hold", "2"), ("automod.message.update", "2")],
+          "poll": [(f"channel.poll.{what}", "1") for what in ("begin", "progress", "end")],
+          "prediction": [(f"channel.prediction.{what}", "1") for what in ("begin", "progress", "lock", "end")]}
 ALERT_OF = {kind: alert for alert, types in ALERTS.items() for kind, _ in types}
 GONE = ("channel.chat.message_delete", "channel.chat.clear_user_messages", "channel.chat.clear")
 NOTICE = "channel.chat.notification"
@@ -58,7 +61,8 @@ def alert_of(kind, event):
     """What another plugin hears about one of ALERTS: {"kind" (of ALERTS), "user", "user_id", and what that kind has: "months",
     "tier" (1, 2 or 3), "prime" (a sub with Prime: put in by plugin.py), "gift" (this sub was a gift), "number" (of gifted subs, or raiders), "bits", "message", "goal"}. None: nothing.
     AutoMod held a message: {"kind": "held", "id" (of the message), "text", "reason" (automod, blocked_term, blocked_link or unknown),
-    "about" (AutoMod's subject), "level", "at" (time.time())}, and "answered" once somebody did: "approved" or "denied", with "by"."""
+    "about" (AutoMod's subject), "level", "at" (time.time())}, and "answered" once somebody did: "approved" or "denied", with "by".
+    A poll or prediction that starts, changes or ends: see polls.py. With "found": it was there already when we connected (or it's done)."""
     name = lambda prefix="user": event.get(f"{prefix}_name") or event.get(f"{prefix}_login") or ""
     tier = lambda: max(1, int(str(event.get("tier") or "1000")[:1] or 1))
     if kind == "channel.follow":
@@ -83,6 +87,8 @@ def alert_of(kind, event):
     if kind == "channel.goal.end" and event.get("is_achieved"):
         return {"kind": "goal", "user": "", "user_id": "", "goal": event.get("description") or "", "type": event.get("type") or "",
                 "number": int(event.get("target_amount") or 0)}
+    if kind.startswith(("channel.poll.", "channel.prediction.")):
+        return polls.event(kind, event)
     if kind.startswith("automod.message."):
         why = event.get("automod") or {}
         try:
@@ -276,6 +282,8 @@ class Chat:
                             self._subscribe(session, kind, version)
                     except TwitchError as exc:
                         self.events.put((self, "log", f"Twitch doesn't tell about {kind}: {exc}"))
+                if alert in polls.PATHS:
+                    self._find_poll(alert)
             self._connected = True
             self._status("connected")
             silence = (session.get("keepalive_timeout_seconds") or KEEPALIVE) + 10
@@ -303,6 +311,16 @@ class Chat:
                     heard = time.monotonic()
         finally:
             ws.close()
+
+    def _find_poll(self, kind):
+        """One that was started before we connected, or that ended while we weren't."""
+        try:
+            found = polls.newest(self.account, self._channel_id, kind)
+        except (TwitchError, Offline, KeyError, TypeError) as exc:
+            self.events.put((self, "log", f"looking for a {kind} didn't work: {exc}"))
+            return
+        if found:
+            self.events.put((self, "alert", {**found, "found": True}))
 
     def _subscribe(self, session, kind, version="1", **condition):
         condition = {key: value for key, value in {"broadcaster_user_id": self._channel_id, **condition}.items() if value is not None}

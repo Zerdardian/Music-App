@@ -1,6 +1,6 @@
 """Things to do with the channel itself, for other plugins such as Stream helper: make a clip, change the title and the game, and
 look up how old an account is and since when somebody follows, give a shoutout, and ask AutoMod about a text. Moderating is in
-moderation.py. extras.py shares this as `channel`.
+moderation.py, polls and predictions in polls.py. extras.py shares this as `channel`.
 
 Every function asks Twitch in the background and calls done(answer, problem) on the app's thread. problem: "" (it worked), "permission"
 (Twitch has to allow it first, see needs() of a guest), "offline" (the stream isn't live), "refused" or "failed".
@@ -11,6 +11,7 @@ from datetime import datetime
 
 from .account import AUTOMOD, CLIPS, FOLLOWERS, SHOUTOUTS, TITLE, LoginNeeded, TwitchError
 from .moderation import Moderation
+from .polls import Polls
 
 LONGEST_TITLE = 140
 CLIP_WAIT, CLIP_STEP = 45, 3            # seconds: how long Twitch can take to make one, and between looking if it's there
@@ -24,7 +25,7 @@ def moment(text):
     return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
 
 
-class Channel(Moderation):
+class Channel(Moderation, Polls):
     def __init__(self, plugin):
         self.plugin, self.api = plugin, plugin.api
 

@@ -187,6 +187,36 @@ body.clean .msg {
 """
 
 
+POLL = """/* The polls and predictions of Stream helper: a source of its own in OBS (/poll). This comes on top of the look you chose
+   there. The parts:
+
+   #panel     everything together, with the background
+   #head      #title (the question) and #time
+   #answers   the answers. In each .answer:
+     .name    what it is
+     .part    how much of the votes, in %
+     .many    how many points (a prediction with two answers)
+     .fill    its bar
+   #one       who won a prediction: #tell #winner #share #top
+
+   .answer.win                       it won
+   body.card  body.bar  body.columns  body.blocky     the look
+   body.poll  body.prediction        what it is
+   body.duel                         a prediction with two answers, in Card
+   body.ended                        nobody can choose any more
+   body.won                          who won is shown
+   body.shown                        it's visible (opacity of #panel)
+
+   var(--p)  how much of the votes, from 0 to 1;  var(--own)  the colour of an answer
+   var(--accent)  var(--text)  var(--soft)   the colours
+   1rem is 10 pixels, and grows along with the size in OBS */
+
+.answer.win {
+  outline: .2rem solid var(--accent);
+}
+"""
+
+
 BIG = """/* This comes on top of the standard look. The parts:
 
    #back      the background (#back div: the blurred cover)
