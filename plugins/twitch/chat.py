@@ -388,7 +388,7 @@ class Chat:
     def _read(event):
         """id, text, user_id, user (the name as shown) and roles (a set of "broadcaster",
         "moderator", "vip", "subscriber", ...) and reward (its id, if this was typed with channel points), login (their name in small letters),
-        emotes (how many) and plain (the text without those). And for showing it: color ("#rrggbb" or ""), badges ("set/version"),
+        emotes (how many), plain (the text without those) and months (that they're a sub; 0: not, or not known). And for showing it: color ("#rrggbb" or ""), badges ("set/version"),
         pieces ([{"type", "text"}], an emote also has "id" and "moves"), kind (text, channel_points_highlighted, …) and from (the name of
         the other channel, in a shared chat)."""
         source = event.get("source_broadcaster_user_id")
@@ -409,6 +409,7 @@ class Chat:
                 "emotes": sum(piece.get("type") == "emote" for piece in pieces),
                 "plain": " ".join(piece.get("text") or "" for piece in pieces if piece.get("type") != "emote").strip() if pieces else text,
                 "user": event["chatter_user_name"] or event["chatter_user_login"], "roles": roles,
+                "months": next((int(b["info"]) for b in badges if b["set_id"] in ("subscriber", "founder") and str(b.get("info") or "").isdigit()), 0),
                 "reward": event.get("channel_points_custom_reward_id") or "",
                 "color": event.get("color") or "", "badges": [f"{b['set_id']}/{b.get('id', '')}" for b in badges],
                 "pieces": [{"type": piece.get("type") or "text", "text": (piece.get("text") or "").replace("\U000e0000", ""),

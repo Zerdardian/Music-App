@@ -39,7 +39,7 @@ turned on again) and calls join(its id, guest). The guest has:
         keyword(message)        (optional) somebody said something that's no command (message also has "text"). Returns the command that
                                 it's for, or "": then it's as if they typed that, with nothing after it
         worked(word, rest, message, values)     it did what it does, so more can happen. values: what the answer had in it, such as
-                                {"song"}. Other guests call message["worked"](values) for this
+                                {"song", "album"}. Other guests call message["worked"](values) for this
                                 All rewards are in its list too, so our pages about those are hidden as well:
         reward_worked(owner, key, use, values)  a reward of ours, or of another guest, did what it does. key is the one of
                                 standard_rewards(). Other guests call reward_worked() of this object for this
@@ -375,7 +375,7 @@ class Extras:
     def reward_worked(self, owner, key, use, values):
         """values: {"song"} or {"sound"}, or a text of ours with those in it."""
         said = values if isinstance(values, dict) else getattr(values, "values", None) or {}
-        known = {k: v for k, v in said.items() if k in ("song", "sound")}
+        known = {k: v for k, v in said.items() if k in ("song", "album", "sound")}
         self.plugin.points.after(use.get("id") or use.get("use"), lambda: self.manage("reward_worked", owner, key, use, known))
 
     def finish(self, owner, key, use, text="", ok=True):
@@ -507,7 +507,7 @@ class Extras:
     def did(self, key, name, rest, about, said):
         """One of our own commands answered this."""
         if getattr(said, "key", "") in WORKED[key]:
-            self.manage("worked", name.casefold(), rest, about, {k: v for k, v in said.values.items() if k == "song"})
+            self.manage("worked", name.casefold(), rest, about, {k: v for k, v in said.values.items() if k in ("song", "album")})
 
     def typed(self, word, rest, message, mod):
         """Is it a command of another plugin? Returns True if it is."""

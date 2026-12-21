@@ -412,6 +412,20 @@ class PluginAPI:
             app.player.toggle_pause()
             app._update_play_button()
 
+    @property
+    def volume(self):
+        """How loud the user has the music: 0 to 100."""
+        return round(self._app.volume_var.get())
+
+    def set_volume(self, percent):
+        """Change the slider of the volume: 0 to 100. (To make the music softer for a moment, use set_level.)"""
+        self._app.handle("volume", {"set": max(0, min(100, percent))})
+
+    def play_sound(self, path, volume=50):
+        """A very short sound file (at most 5 seconds of it) over the music, on the same output, such as a ding. volume: 0 to 100, apart from
+        that of the music. Returns False if it can't be played."""
+        return self._app.player.play_sound(path, volume / 100)
+
     def set_level(self, part, seconds=2):
         """Make the music softer, on top of the user's own volume: part 1 is as loud as they chose, 0.4 is 40% of
         that. It changes slowly, and goes back when the plugin is turned off. When more plugins do this, it

@@ -61,6 +61,9 @@ body.one .msg { padding: 1.6rem 3rem 2rem 2.4rem; font-size: 3.4rem; line-height
 body.one .by { font-size: 2.1rem; }
 body.one .sep { display: none; }
 body.one .text { display: block; font-weight: 600; }
+.label { font-size: 1.7rem; font-weight: 700; letter-spacing: .25rem; text-transform: uppercase; color: var(--mark); margin-bottom: .2rem; }
+body.one .msg.labelled { display: flex; flex-direction: column; }
+body.one .msg.labelled .by { order: 1; margin-top: .6rem; }       /* (what's asked first, then who) */
 body.one.bubbles .msg { border-radius: 2.4rem; }
 body.one.blocky .msg { background: rgb(0 0 0 / .72); }
 [hidden] { display: none !important; }
@@ -140,14 +143,14 @@ function build(row, about) {
       last = image;
     }
   }
-  row.replaceChildren(who, " ", text);
+  about.label ? row.replaceChildren(make("div", "label", about.label), who, text) : row.replaceChildren(who, " ", text);
   row.style.setProperty("--name", about.color);
 }
 
 function fill(row, about) {
-  const now = JSON.stringify([about.user, about.color, about.badges, about.parts]);
+  const now = JSON.stringify([about.user, about.color, about.badges, about.parts, about.label]);
   if (row.about !== now) { row.about = now; build(row, about); }
-  row.className = "msg" + (about.mark ? " mark" : "") + (about.big ? " big" : "");
+  row.className = "msg" + (about.mark ? " mark" : "") + (about.big ? " big" : "") + (about.label ? " labelled" : "");
   about.mark ? row.style.setProperty("--mark", about.mark) : row.style.removeProperty("--mark");
 }
 

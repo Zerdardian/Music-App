@@ -112,6 +112,8 @@ def deactivate(api):      # optional
 | `api.play_list(id)` / `api.playing_list` | Plays a list, after fading out the song that plays; and the id of the one that plays now (app 1.19.16 or newer). |
 | `api.place()` / `api.go_back(place)` | Remembers where the music is, and goes on there later, at the same spot of the song (app 1.19.16 or newer). |
 | `api.pause()` / `api.resume()` | Pauses the music (`False` if it didn't play), or goes on (app 1.19.16 or newer). |
+| `api.volume` / `api.set_volume(percent)` | How loud the user has the music, 0 to 100, and changing that (app 1.21.1 or newer). |
+| `api.play_sound(path, volume=50)` | A very short sound file (at most 5 seconds of it) over the music, on the same output, such as a ding (app 1.21.1 or newer). |
 | `api.set_level(part, seconds=2)` | Makes the music softer, on top of the user's own volume: 0.4 is 40% of it, 1 is normal again. It goes back when the plugin is turned off, and adds up when more plugins do this (app 1.19.16 or newer). |
 | `api.output` | The name of the output the music plays on, or `None` for the standard one of Windows (app 1.20.0 or newer). |
 | `api.last_song(path=None, fade=8, done=None)` / `api.fade_out(seconds=3, done=None)` | Stops the music after one last song (`None`: the one that plays), or fades it out now. `done()` is only called when it stopped because of this, not when the user stops it or plays something else. `api.keep_playing()` calls it off, and `api.stops_after` is the last song or `None` (app 1.19.16 or newer). |

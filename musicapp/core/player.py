@@ -620,6 +620,15 @@ class Player:
         channel.play(sound, maxtime=int(seconds * 1000))
         self._preview = channel
 
+    def play_sound(self, path, volume):
+        """A very short sound over the music, on the same output. volume: 0 to 1. Returns False if it can't be played."""
+        try:
+            sound = pygame.mixer.Sound(path)
+            sound.set_volume(max(0.0, min(1.0, volume)))
+            return sound.play(maxtime=5000) is not None
+        except (pygame.error, OSError):
+            return False
+
     def stop_preview(self):
         if self._preview is not None:
             try:
