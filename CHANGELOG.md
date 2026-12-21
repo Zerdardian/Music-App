@@ -9,7 +9,7 @@ wasn't kept.
 
 ## Music Player
 
-### 1.21.1 (2026-12-20)
+### 1.21.1 (2026-12-21)
 - Texts with words in {braces}: type { and a list opens with everything you can use there, and what it is. Keep typing to make
   it shorter, choose with ↑ and ↓, and press Enter. Works for Twitch messages, the texts of Sound effects 1.1.0 and the new
   names when you rename files. - 1.21.1
@@ -23,7 +23,7 @@ wasn't kept.
 - The Tools button opens a menu with all your tools and their numbers. Click one to open it, or the button next to it to give it a window
   of its own, or to put it back in the player. With one tool it opens right away, as before. - 1.21.1
 - Plugins can change the volume, and play a short sound such as a ding over the music. - 1.21.1
-- A new plugin to download: Stream helper. Your own commands in chat, timers and rewards for channel points or Bits, in the same
+- A new plugin to download: Stream helper 1.0.0. Your own commands in chat, timers, rewards, alerts, moderation, polls and predictions, in the same
   lists as every command and reward of Twitch and Sound effects. They can do things in OBS too, such as shaking your camera. https://github.com/Zerdardian/Music-App-StreamHelper - 1.21.1
 - A new plugin to download: Sound effects. Your own short sounds on tiles in the Tools panel, next to the music. Viewers can
   play them too, with channel points or a command in chat, and your stream shows an alert with who it was.
@@ -363,7 +363,7 @@ wasn't kept.
 A plugin to download, with a changelog of its own: https://github.com/Zerdardian/Music-App-SoundEffects
 
 ### OBS overlay
-**1.6.0** (2026-12-20)
+**1.6.0** (2026-12-21)
 - A second source just for alerts of your stream, such as follows, subs and raids: http://127.0.0.1:8767/events. It has its own
   place, size, side and CSS (Styling › Events, with body.follow, body.sub, body.raid …), apart from the alerts of Sound effects.
   Stream helper uses it.
@@ -398,9 +398,9 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
   one for you. Every source knows style; also the song (look, side, back), the countdown (look, side, back), the
   queue (look, order, side, back), the big screen (look, back), the alerts (look, side, size), the events list (look, side, back) and
   the chat (look, new). What isn't in the link follows the settings.
-- Your chat, with Stream helper 0.9.0: http://127.0.0.1:8767/chat in four looks (Clean, Bubbles, Panel and Blocky), and one message, large,
+- Your chat, with Stream helper 1.0.0: http://127.0.0.1:8767/chat in four looks (Clean, Bubbles, Panel and Blocky), and one message, large,
   at http://127.0.0.1:8767/chat/one. It follows your style, and has its own CSS (Styling › Chat).
-- Polls and predictions, with Stream helper 0.9.0: http://127.0.0.1:8767/poll in four looks (Card, One bar, Columns and Blocky). It's only
+- Polls and predictions, with Stream helper 1.0.0: http://127.0.0.1:8767/poll in four looks (Card, One bar, Columns and Blocky). It's only
   there while there's one, and shows who won. It has its own style and CSS (Styling › Polls); ?look= (card, bar, columns or blocky),
   ?side= and ?style= work too.
 - A question of a viewer can be that large message, with “Question” above it (.label in your own CSS).
@@ -484,7 +484,7 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 
 ### Twitch
 **1.8.0** (2026-12-21)
-- Other plugins can moderate your chat through this one, such as Stream helper 0.9.0: AutoMod's held messages, timeouts, warnings,
+- Other plugins can moderate your chat through this one, such as Stream helper 1.0.0: AutoMod's held messages, timeouts, warnings,
   the modes of your chat and Shield. Nothing happens until you allow it once, and never in the other channels of a shared chat.
 - Other plugins can show your chat: the colours and badges of names, for how many months somebody is a sub, emotes, and what was deleted. Stream helper uses this.
 - Other plugins hear if a sub is with Prime.
@@ -519,7 +519,7 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - Fixed: a change to a reward that you made without a connection could be undone by what was still on Twitch. One reward
   that Twitch refuses, such as a name that's used already, no longer stops the others.
 
-**1.6.0** (2026-12-20)
+**1.6.0** (2026-12-21)
 - Who requested the songs that are waiting shows in the queue of the OBS overlay 1.4.0. The name of a viewer you
   blocked is never shown.
 - Two more words for your messages: {points} is what your channel points are called, which you type on the Channel
@@ -705,7 +705,7 @@ https://github.com/Zerdardian/Music-App-Youtube
 
 ### 1.7 (2026-12-21)
 - Shield: a key that closes your Twitch chat when a raid goes wrong, and opens it again. It's red while it's on. Needs the
-  plugin Stream helper 0.9.0. - 1.7
+  plugin Stream helper 1.0.0. - 1.7
 
 ### 1.6 (2026-12-20)
 - Sound Effect: a key that plays one of your sounds, or a random one of a group. It shows the name with the colour of its
