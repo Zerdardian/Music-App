@@ -381,6 +381,7 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
   In your own CSS: body.list, .line, .covers, .next, .departures, .blocky, .mixtape and .ticker.
 - The queue stays on your stream while viewers can request songs, also when none are waiting: then it says how to be the first. You can
   write that text yourself (body.empty in your own CSS), or turn it off.
+- The look Covers of the queue says how to request a song too, while requests are open.
 - The song has eight looks: Wide bar, Card and Only text (the ones from before), Cassette (its reels turn with the song), Record, Blocky,
   Departures and Strip (along the edge of your screen: 1920 × 42). Choose one from the pictures in Settings › Plugins › OBS overlay › Overlay.
   In your own CSS: body.cassette, .record, .blocky, .departures and .strip.

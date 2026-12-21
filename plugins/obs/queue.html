@@ -77,6 +77,9 @@ body.line #none div { display: inline; font-size: 1.5rem; margin-right: .7rem; }
 /* The looks (the ones above are List and One line). Each has a class of its own, so in your CSS "body.covers #panel" is only for Covers. */
 /* covers: the pictures next to each other */
 body.covers #panel, body.next #panel { width: auto; min-width: 26rem; max-width: calc(100vw - 2rem); position: relative; }
+body.covers #panel { padding: 1.1rem 1.2rem 1rem; }
+body.covers #head { padding-bottom: .4rem; }
+body.covers #how { padding-top: .3rem; white-space: nowrap; }
 body.covers.right, body.next.right { justify-content: flex-end; }
 body.covers #songs { display: flex; gap: .4rem; }
 body.covers.empty #songs { display: none; }
@@ -264,7 +267,7 @@ const LOOKS = ["list", "covers", "next", "departures", "blocky", "mixtape", "lin
 const EVENTS = { arrivals: "departures", guestbook: "mixtape", blocky: "log" }, TITLES = { arrivals: "Arrivals", guestbook: "Guest book", receipt: "Today's stream" };
 const KINDS = { follow: "#57c98a", sub: "#f2b84b", gift: "#b07cff", raid: "#ff8a5b", bits: "#5bc8ff", goal: "#f2b84b", reward: "#5b9bff", sound: "#ff6ba9", command: "#9aa3b2" };
 const BOARD = PART === "/eventlist" ? [16, 14] : [22, 10];              // letters on a row of the departures: a song, and who it's for
-const ASKED = ["list", "departures"];       // those say how to request a song under their songs
+const ASKED = ["list", "covers", "departures"];       // those say how to request a song under their songs
 let now = null, style = 0, first = true, layout = "list";
 
 // How large the design of a look is: the same as in window.py.
