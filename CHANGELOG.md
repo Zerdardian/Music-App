@@ -9,7 +9,8 @@ wasn't kept.
 
 ## Music Player
 
-### 1.21.3 (2026-12-21)
+### 1.21.4 (2026-12-21)
+- The pages of OBS overlay 1.6.2 in Settings open faster. - 1.21.4
 - Settings opens about twice as fast: the Plugins page is only made when you open it. - 1.21.3
 - The buttons of the player under the sidebar are four equal tiles that fill the row, a bit lower than before: none is cut off any
   more when the sidebar is narrow. - 1.21.2
@@ -372,6 +373,9 @@ wasn't kept.
 A plugin to download, with a changelog of its own: https://github.com/Zerdardian/Music-App-SoundEffects
 
 ### OBS overlay
+**1.6.2** (2026-12-21)
+- Its pages in Settings open more than twice as fast: the one you open first, and the others right after it.
+
 **1.6.1** (2026-12-21)
 - Mute a microphone during “Starting soon…” and a break, and turn it on again when they're over: Settings › OBS overlay ›
   Switches, “Mute this microphone”. If you had muted it yourself already, it stays muted.

@@ -278,6 +278,9 @@ class StyleEditor:
         self.style.edit(self.editor.get("1.0", "end-1c"))
 
 
+LATER = 150             # ms between making a group of pages and the next one, see OverlayWindow
+
+
 class OverlayWindow:
     """The pages, made by Settings (see api.add_settings). The name is from when it was a window of its own."""
     last_page = OVERLAY
@@ -293,21 +296,51 @@ class OverlayWindow:
         self._typing = None
         self.style_boxes = []       # (part, a list of styles for it, their ids): on its page, and on the page Styles
         self.texts = {}             # setting -> what's in its box
+        # The pages are made in three groups, the one that's shown first and the others right after it, a group at a time:
+        # all at once took almost a second. Whatever needs a group that isn't there yet makes it first.
+        self._groups = {"sources": ((OVERLAY, COUNTDOWN, QUEUE, BIG), self._make_sources), "looks": ((STYLING, STYLES), self._make_looks),
+                        "scenes": ((SCENES, SWITCHES), self._make_scenes)}
+        self._made, self._later = set(), None
+
+    def _need(self, group):
+        if group not in self._made:
+            self._made.add(group)
+            self._groups[group][1]()
+
+    def _group_of(self, index):
+        return next((name for name, (pages, _) in self._groups.items() if index in pages), "sources")
+
+    def _make_rest(self):
+        self._later = None
+        left = [name for name in self._groups if name not in self._made]
+        if left and self.win.winfo_exists():
+            self._need(left[0])
+            if len(left) > 1:
+                self._later = self.win.after(LATER, self._make_rest)
+
+    def _make_sources(self):
         self._build_overlay(self.pages[OVERLAY])
         self._build_countdown(self.pages[COUNTDOWN])
         self._build_queue(self.pages[QUEUE])
         self._build_big(self.pages[BIG])
-        self._build_styling(self.pages[STYLING])
-        self.scenes = ScenesPage(plugin, self.pages[SCENES], self.win)
-        self.switches = SwitchesPage(plugin, self.pages[SWITCHES], self.win, lambda: self.show_page(SCENES))
-        self.styles = StylesPage(plugin, self.pages[STYLES], self.win, lambda: self.show_page(STYLING), self)
         self.refresh()
+
+    def _make_looks(self):
+        self._build_styling(self.pages[STYLING])
+        self.styles = StylesPage(self.plugin, self.pages[STYLES], self.win, lambda: self.show_page(STYLING), self)
         self.refresh_styling()
+
+    def _make_scenes(self):
+        self.scenes = ScenesPage(self.plugin, self.pages[SCENES], self.win)
+        self.switches = SwitchesPage(self.plugin, self.pages[SWITCHES], self.win, lambda: self.show_page(SCENES))
 
     def show_page(self, index):
         self.host.show(index)
 
     def shown(self, index):
+        self._need(self._group_of(index))
+        if self._later is None and len(self._made) < len(self._groups):
+            self._later = self.win.after(LATER, self._make_rest)       # (first the page is drawn)
         OverlayWindow.last_page = index
         self.fill_styles()
         if index == SWITCHES:
@@ -408,6 +441,7 @@ class OverlayWindow:
             self.plugin.change(**{part + "_style": ids[box.current()]})
             box.selection_clear()
             self.fill_styles()
+            self._need("looks")
             self.variations.fill()
         box.bind("<<ComboboxSelected>>", choose)
         self.style_boxes.append((part, box, ids))
@@ -448,6 +482,8 @@ class OverlayWindow:
         return label
 
     def refresh(self):
+        if "sources" not in self._made:         # (made with it)
+            return
         look = self._refresh_look(self.song_looks, "layout", SONG_FOR)
         self._refresh_look(self.big_looks, "big_look", {})
         width, height = SIZES[look]
@@ -694,6 +730,7 @@ class OverlayWindow:
 
     def edit_alert(self, name="", part="alert"):
         """The CSS of the alerts, for a sound with this name. (Also from the Sound effects plugin; part "events": Stream helper.)"""
+        self._need("looks")
         self.which.set(part)
         self._show_style()
         editor, found = self.editors[part], sound_class(name)
@@ -701,22 +738,30 @@ class OverlayWindow:
             editor.add(f"/* Only “{name.replace('*/', '')}” */\nbody.{found} #title {{\n  color: #ffd84a;\n}}\n")
 
     def refresh_styling(self):
+        if "looks" not in self._made:
+            return
         for editor in self.editors.values():
             editor.refresh()
 
     def refresh_scenes(self):
+        if "scenes" not in self._made:
+            return
         self.scenes.refresh()
         self.switches.refresh()
 
     def show_ticks(self):
         """“Use my own styling” was changed on the Styles page."""
+        if "looks" not in self._made:
+            return
         for editor in self.editors.values():
             editor.own_var.set(self.plugin.settings[editor.setting])
             editor.refresh()
 
     # ------------------------------------------------------------ Settings is closed
     def closed(self):
-        for editor in self.editors.values():
+        if self._later is not None:
+            self.win.after_cancel(self._later)
+        for editor in getattr(self, "editors", {}).values():
             editor.keep()
         if self._typing is not None:
             self.win.after_cancel(self._typing)
