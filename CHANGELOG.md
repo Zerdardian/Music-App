@@ -9,7 +9,8 @@ wasn't kept.
 
 ## Music Player
 
-### 1.21.2 (2026-12-21)
+### 1.21.3 (2026-12-21)
+- Settings opens about twice as fast: the Plugins page is only made when you open it. - 1.21.3
 - The buttons of the player under the sidebar are four equal tiles that fill the row, a bit lower than before: none is cut off any
   more when the sidebar is narrow. - 1.21.2
 - Fixed: Settings stayed on top of the player's window. Now you can switch between them, and Settings has its own place in the

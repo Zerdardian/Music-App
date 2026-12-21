@@ -199,9 +199,14 @@ class SettingsWindow:
                     "history": self._build_history, "window": self._build_window,
                     "controls": self._build_controls, "about": self._build_about, "updates": self._build_updates, "backup": self._build_backup,
                     "appearance": self._build_appearance, "layout": self._build_layout, "plugins": self._build_plugins}
+        self.zip_drop = None
+        self._later = {}                    # pages that are made the first time they're shown (the Plugins page takes long)
         for page_id, _label, _title in PAGES:
             frame = ttk.Frame(holder)
-            builders[page_id](frame, panel, fg, track_bg)
+            if page_id == "plugins":
+                self._later[page_id] = lambda frame=frame: self._build_plugins(frame, panel, fg, track_bg)
+            else:
+                builders[page_id](frame, panel, fg, track_bg)
             self.pages[page_id] = frame
         self.page = None
         self._fill_plugin_nav()
@@ -308,6 +313,8 @@ class SettingsWindow:
         if not isinstance(page_id, str):
             return None
         if not page_id.startswith(PLUGIN):
+            if page_id in self._later:
+                self._later.pop(page_id)()
             return self.pages.get(page_id)
         pid, index = self._plugin_page(page_id)
         if pid not in self._plugin_titles or index >= len(self._plugin_titles[pid][1]):
@@ -1091,7 +1098,6 @@ class SettingsWindow:
 
     # ------------------------------------------------------------ adding a plugin
     def _listen_for_zips(self):
-        self.zip_drop = None
         self.win.bind("<FocusIn>", self._came_back, add="+")
         try:
             self.win.update_idletasks()
@@ -1376,7 +1382,8 @@ class SettingsWindow:
         self._style_nav()
         self._draw_layouts()
         self._draw_appearance()
-        self._draw_plugin_tabs()
+        if hasattr(self, "plugin_tabs"):
+            self._draw_plugin_tabs()
 
     def _save_and_refresh(self):
         self.app._save_state()
