@@ -333,11 +333,12 @@ class Arranger:
         app.show_notes()
 
         # The buttons
-        narrow = under and layout["sidebar_width"] < 210 or one_line
+        # (Under the sidebar they're equal tiles that fill the row, so none is cut off when it's narrow.)
         for part in ("previous", "play", "next", "stop"):
             style = "Play.TButton" if part == "play" else "Control.TButton"
-            p[part].configure(style="Narrow." + style if narrow else style)
-        button = {"side": "left", "padx": 4 if not under and not one_line else 1 if narrow else 2}
+            p[part].configure(style="Under." + style if under else "Narrow." + style if one_line else style)
+        button = {"side": "left", "padx": 4} if not under and not one_line else \
+            {"side": "left", "padx": 2, "expand": True, "fill": "x"} if under else {"side": "left", "padx": 1}
         self._row(("skip", p["previous"], button), (None, p["play"], button), ("skip", p["next"], button),
                   ("stop", p["stop"], button))
         # (The equalizer only where the volume keeps enough room; it's in Settings › Playback too)
@@ -370,7 +371,10 @@ class Arranger:
             if any_option:
                 p["options"].pack(side="left" if place == "right" else "right")
         else:
-            p["controls"].pack(anchor={"left": "w", "center": "center", "right": "e"}[place])
+            if under:
+                p["controls"].pack(fill="x")
+            else:
+                p["controls"].pack(anchor={"left": "w", "center": "center", "right": "e"}[place])
             if any_option:
                 p["options"].pack(fill="x", pady=(6 if under else 10, 0))
 

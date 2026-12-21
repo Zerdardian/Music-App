@@ -893,6 +893,8 @@ class MusicApp:
         style.configure("Control.TButton", font=("Segoe MDL2 Assets", 15), padding=(12, 9))     # previous, next, stop
         style.configure("Narrow.Control.TButton", padding=(8, 9))       # (under a narrow sidebar)
         style.configure("Narrow.Play.TButton", padding=(12, 9))
+        for kind in ("Control", "Play"):        # (under the sidebar: equal tiles that fill the row, see layout.py)
+            style.configure(f"Under.{kind}.TButton", padding=(2, 6))
         for kind in ("TCheckbutton", "TRadiobutton"):
             style.configure(kind, background=BG, foreground=FG)
             style.map(kind, background=[("active", BG)], foreground=[("disabled", MUTED)])

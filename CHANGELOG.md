@@ -10,6 +10,8 @@ wasn't kept.
 ## Music Player
 
 ### 1.21.2 (2026-12-21)
+- The buttons of the player under the sidebar are four equal tiles that fill the row, a bit lower than before: none is cut off any
+  more when the sidebar is narrow. - 1.21.2
 - Fixed: Settings stayed on top of the player's window. Now you can switch between them, and Settings has its own place in the
   taskbar. - 1.21.2
 - Fixed: closing Settings made the player stand still for more than a second. It's gone right away now. - 1.21.2
