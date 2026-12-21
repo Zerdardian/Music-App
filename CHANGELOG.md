@@ -497,6 +497,7 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 
 ### Twitch
 **1.8.1** (2026-12-21)
+- Other plugins can choose how long a clip is, from 5 to 60 seconds.
 - A reply in chat no longer starts with the @name of who it answers, so “@name !show” is the command !show. Other plugins also get
   the message it answers.
 

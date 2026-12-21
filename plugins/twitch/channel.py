@@ -56,10 +56,10 @@ class Channel(Moderation, Polls):
             done(None, problem)
         self.api.run_in_background(lambda: work(account, channel), over)
 
-    def clip(self, title, done):
-        """A clip of the last 30 seconds. The answer, once Twitch has made it: {"link", "title"}. title: "" for that of the stream."""
+    def clip(self, title, done, seconds=30):
+        """A clip of the last seconds (5 to 60). The answer, once Twitch has made it: {"link", "title"}. title: "" for that of the stream."""
         def work(account, channel):
-            asked = {"broadcaster_id": channel}
+            asked = {"broadcaster_id": channel, **({"duration": max(5, min(60, seconds))} if seconds != 30 else {})}
             try:
                 try:
                     made = account.api("POST", "clips", {**asked, **({"title": title[:LONGEST_TITLE]} if title else {})})
