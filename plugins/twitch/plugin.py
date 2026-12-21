@@ -549,6 +549,10 @@ class Twitch:
                 self._new_status(*values)
             elif kind == "chat":
                 self._chat_message(*values)
+            elif kind == "seen":
+                self.extras.seen(values[0], self._said_it(values[0]))
+            elif kind == "gone":
+                self.extras.gone(values[0])
             elif kind == "announced":
                 if values[0] and values[0] != self.announce_problem:
                     self.api.log(f"an announcement was sent as a normal message: {values[0]}")
@@ -704,12 +708,17 @@ class Twitch:
                 return key
         return None
 
+    def _said_it(self, message):
+        """Is this what the player said itself?"""
+        return message["user_id"] == self.account.user_id and any(message["text"].endswith(said) for said in self._said)
+
     def _chat_message(self, message):
         self.badges.saw(message)
+        self.extras.seen(message, self._said_it(message))
         typed = message["text"].split(None, 1)
         if not typed or message.get("reward") and message["reward"] in (self.points.reward(k)["id"] for k in self.points.keys()):
             return                              # (with channel points: see Points.used)
-        if message["user_id"] == self.account.user_id and any(message["text"].endswith(said) for said in self._said):
+        if self._said_it(message):
             return                              # (a text can start with a command, or look like a question)
         self.extras.heard(message, bool(message["roles"] & MODS))
         if self.extras.silent:

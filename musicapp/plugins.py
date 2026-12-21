@@ -50,6 +50,11 @@ def version_tuple(text):
     return tuple(int(n) for n in re.findall(r"\d+", str(text))[:3]) or (0,)
 
 
+def tool_id(plugin, key):
+    """What a tool is known by in the Tools panel: the id of its plugin, with the key if it has one (see add_tool)."""
+    return f"{plugin}/{key}" if key else plugin
+
+
 class PluginInfo:
     """A plugin found on disk (whether it's running or not)."""
 
@@ -125,7 +130,7 @@ class PluginAPI:
         self._song_menus = []     # the same with a menu of their own: (label, build)
         self._hidden = set()      # the numbers of those that aren't shown now, see hide_pages()
         self._settings = None     # its pages in Settings: {"pages", "build", "sidebar"}, see add_settings()
-        self._tool = None         # its tab in the Tools panel: (name, build), see add_tool()
+        self._tools = {}          # its tabs in the Tools panel: key -> (name, build), see add_tool()
         self._soon_choice = None  # see add_soon_choice()
         self._rule_fields = {}    # label -> test(path): yes-or-no rules for smart playlists, see add_rule_field()
         self._artist_lookup = None    # lookup(name, parent, use), see add_artist_lookup()
@@ -176,7 +181,7 @@ class PluginAPI:
         if self._settings is not None:
             self._app.open_settings(f"plugin/{self.id}/{index}")
 
-    def add_tool(self, name, build):
+    def add_tool(self, name, build, key=""):
         """A tool of this plugin: a tab in the Tools panel, which the button next to Settings opens on top of the
         player's window. build(host) makes it, the first time it's shown: put its contents in host.frame (a
         ttk.Frame). It stays made while the panel is closed, until the plugin is turned off. host.show() opens
@@ -184,18 +189,19 @@ class PluginAPI:
         its name and on the button (0: none), such as how many downloads are running. build can return an
         object with shown() (it's on screen now), hidden() (the panel was closed, or another tool is shown),
         closed() (it's taken away: the plugin is turned off) and drop_files(paths) (music files or folders from
-        Explorer were dropped on it; without it, they go to the library)."""
-        self._tool = (" ".join(str(name).split()) or self.name, build)
+        Explorer were dropped on it; without it, they go to the library).
+        A plugin can have more tools: give each its own key (a short word), also for open_tool() and tool()."""
+        self._tools[str(key)] = (" ".join(str(name).split()) or self.name, build)
         self._manager.changed()
 
-    def open_tool(self):
+    def open_tool(self, key=""):
         """Open the Tools panel on this plugin's tool (see add_tool)."""
-        if self._tool is not None:
-            self._app.tools.show(self.id)
+        if key in self._tools:
+            self._app.tools.show(tool_id(self.id, key))
 
-    def tool(self):
+    def tool(self, key=""):
         """The host of this plugin's tool (see add_tool), or None while there's none."""
-        return self._app.tools.host(self.id) if self._tool is not None else None
+        return self._app.tools.host(tool_id(self.id, key)) if key in self._tools else None
 
     def add_rule_field(self, label, test):
         """Something a rule of a smart playlist can look at, under OTHER LISTS: yes or no for each song.
@@ -1052,7 +1058,7 @@ class PluginManager:
         api._song_menus.clear()
         api._blocks.clear()
         api._settings = None
-        api._tool = None
+        api._tools = {}
         api._rule_fields.clear()
         api._soon_choice = None
         api.mark_requested({})
@@ -1164,9 +1170,9 @@ class PluginManager:
                 if info.running and info.api._soon_choice is not None]
 
     def tools(self):
-        """[(plugin info, name, build)] of the running plugins that have a tool."""
-        return [(info, *info.api._tool) for info in self.plugins.values()
-                if info.running and info.api._tool is not None]
+        """[(plugin info, name, build, its id)] of the tools of the running plugins."""
+        return [(info, *tool, tool_id(info.id, key)) for info in self.plugins.values() if info.running
+                for key, tool in info.api._tools.items()]
 
     def artist_lookup(self):
         """(name of the plugin, its lookup) of a running plugin that looks up artist info, or None."""

@@ -79,6 +79,17 @@ class Channel(Moderation):
             raise Problem("failed")
         self._ask(work, done, CLIPS)
 
+    def badge_pictures(self, done):
+        """The pictures of the badges in chat, also the channel's own: {"set/version": a link}."""
+        def work(account, channel):
+            found = {}
+            for path, asked in (("chat/badges/global", {}), ("chat/badges", {"broadcaster_id": channel})):
+                for group in account.api("GET", path, asked)["data"]:
+                    for one in group["versions"]:
+                        found[f"{group['set_id']}/{one['id']}"] = one.get("image_url_4x") or one.get("image_url_2x") or one["image_url_1x"]
+            return found
+        self._ask(work, done)
+
     def about(self, done):
         """{"title", "game"} as they are now."""
         def work(account, channel):

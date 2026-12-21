@@ -28,19 +28,19 @@ class ToolShell(tk.Frame, tk.Wm):
 class ToolHost:
     """What a plugin gets to make its tool with, see PluginAPI.add_tool()."""
 
-    def __init__(self, panel, info, name, build):
+    def __init__(self, panel, info, name, build, pid):
         self.shell = None       # what the frame is in
         self.bar = None         # the row at the top of its own window
         self.outside = False    # is the shell a window now? (also while that's hidden)
         self.drop = None        # files from Explorer on that window
-        self._panel, self.info, self.name, self._build = panel, info, name, build
+        self._panel, self.info, self.name, self._build, self.pid = panel, info, name, build, pid
         self.frame = None       # made the first time the tool is shown
         self.made = None        # what the plugin's build() returned
         self.count = 0
 
     def show(self):
         """Open the panel on this tool."""
-        self._panel.show(self.info.id)
+        self._panel.show(self.pid)
 
     def set_count(self, n):
         """A number next to the tool's name and on the Tools button, such as running downloads. 0: none."""
@@ -54,7 +54,7 @@ class ToolHost:
         """Is it on screen, in the panel or in its own window?"""
         if self.outside:
             return self.shell.wm_state() in ("normal", "zoomed")
-        return self._panel.is_open and self._panel.current == self.info.id
+        return self._panel.is_open and self._panel.current == self.pid
 
     def call(self, name, *args):
         method = getattr(self.made, name, None)
@@ -75,27 +75,27 @@ class ToolHost:
 class ToolsPanel:
     def __init__(self, app):
         self.app = app
-        self.hosts = {}         # plugin id -> ToolHost, in the order of the tabs
-        self.current = None     # the plugin id of the tool that's shown (or was, last time)
+        self.hosts = {}         # id of the tool (see tool_id() in plugins.py) -> ToolHost, in the order of the tabs
+        self.current = None     # the id of the tool that's shown (or was, last time)
         self.is_open = False
         self.width = 0          # chosen by dragging the left edge; 0: the standard width
         self.frame = None
-        self._tabs = {}         # plugin id -> (tab frame, label, line)
+        self._tabs = {}         # its id -> (tab frame, label, line)
         self._drag = None
-        # plugin id -> {"window": does the user want it in its own window?, "open": is that open?, "at": its place}
+        # its id -> {"window": does the user want it in its own window?, "open": is that open?, "at": its place}
         self.windows = {}
         self._starting = True   # until the windows of last time are open again, see windows_back()
 
     # ------------------------------------------------------------ the tools
     def plugins_changed(self):
         """Plugins were turned on or off: the tabs, and the button next to Settings."""
-        wanted = {info.id: (info, name, build) for info, name, build in self.app.plugins.tools()}
+        wanted = {pid: (info, name, build) for info, name, build, pid in self.app.plugins.tools()}
         for pid in [p for p in self.hosts if p not in wanted or self.hosts[p].info is not wanted[p][0]
                     or self.hosts[p]._build is not wanted[p][2]]:
             self.hosts.pop(pid).destroy()
         for pid, (info, name, build) in wanted.items():
             if pid not in self.hosts:
-                self.hosts[pid] = ToolHost(self, info, name, build)
+                self.hosts[pid] = ToolHost(self, info, name, build, pid)
             else:
                 self.hosts[pid].name = name
         if self.current not in self._inside_ones():
@@ -308,7 +308,7 @@ class ToolsPanel:
             host.frame = ttk.Frame(host.shell)
             host.frame.pack(side="bottom", fill="both", expand=True)
             host.made = self.app.plugins.guard(host.info, host._build, host)
-        return self.hosts.get(host.info.id) is host         # (else its plugin stopped after an error)
+        return self.hosts.get(host.pid) is host         # (else its plugin stopped after an error)
 
     # ------------------------------------------------------------ windows of their own
     def in_window(self, pid):
@@ -417,7 +417,7 @@ class ToolsPanel:
         self.app._save_state()
 
     def _window_moved(self, host):
-        window = self.windows.get(host.info.id)
+        window = self.windows.get(host.pid)
         if host.outside and window is not None and host.shell.wm_state() == "normal":
             window["at"] = host.shell.wm_geometry()
 

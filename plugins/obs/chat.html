@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Chat</title>
+<style>
+@font-face { font-family: "Pixelify Sans"; src: url("/fonts/PixelifySans.ttf"); font-weight: 400 700; }
+/* 1rem = 1/10 of the design's size unit: the script scales it to the size of the source in OBS. */
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: transparent; }
+body { font-family: "Segoe UI", "Yu Gothic UI", "Malgun Gothic", sans-serif; color: var(--text); display: flex; align-items: flex-end;
+       --text: #fff; --soft: #ffffffb8; --accent: #1db954; --back: 18 20 26; --alpha: .9; --mark: #ffbf3f; }
+body.down { align-items: flex-start; }
+/* parts */
+/* The box around everything is #panel in the look Panel, so it gets the style of the overlay, and #chat in the others. */
+#chat, #panel { width: 100%; max-height: 100%; padding: 1rem; display: flex; flex-direction: column; opacity: 0; transition: opacity .8s ease; }
+body.shown #chat, body.shown #panel { opacity: 1; }
+#head { display: none; }
+#rows { display: flex; flex-direction: column; justify-content: flex-end; min-height: 0; overflow: hidden; }
+body.down #rows { flex-direction: column-reverse; }
+.msg { flex: none; max-width: 100%; padding: .35rem .8rem; font-size: calc(1.8rem * var(--zoom, 1)); line-height: 1.4; overflow-wrap: anywhere; }
+.badge { height: 1.05em; width: 1.05em; margin-right: .22em; border-radius: .12em; vertical-align: -.17em; }
+.user { font-weight: 700; color: var(--name); }
+.emote { height: calc(1.55em * var(--emotes, 1)); vertical-align: middle; margin: -.2em .05em; }
+.stack { position: relative; display: inline-block; }
+.stack .over { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); margin: 0; }
+.msg.big .emote { height: calc(3.4em * var(--emotes, 1)); margin: .1em .05em; }
+.msg.mark { border: .2rem solid var(--mark); border-radius: .4rem; background: color-mix(in srgb, var(--mark) 24%, #100c02ee);
+            box-shadow: 0 0 1.2rem color-mix(in srgb, var(--mark) 45%, transparent); margin: .5rem .3rem; padding: .6rem 1rem; align-self: flex-start; }
+/* clean: nothing behind it, a shadow keeps it readable */
+body.clean .msg:not(.mark) { text-shadow: 0 .1rem .25rem #000, 0 0 .7rem #000c; }
+body.clean .msg { color: #fff; }
+/* bubbles */
+body.bubbles .msg { align-self: flex-start; margin: .35rem 0; padding: .6rem 1.4rem .7rem; color: #fff; background: rgb(18 20 26 / .86);
+                    border: 0 solid var(--name); border-left-width: .3rem; border-radius: 1.4rem; }
+body.bubbles .user { display: inline-block; margin-bottom: .1rem; }
+body.bubbles .sep { display: none; }
+body.bubbles .text { display: block; }
+body.bubbles .msg.mark { border: .22rem solid var(--mark); border-left-width: .45rem; background: color-mix(in srgb, var(--mark) 24%, #100c02ee); }
+/* panel */
+#panel { margin: 1rem; width: calc(100% - 2rem); max-height: calc(100% - 2rem); padding: 1.1rem 1rem; border-radius: 0;
+         border-top: .3rem solid var(--accent); background: rgb(var(--back) / var(--alpha)); }
+#panel #head { display: block; padding: 0 .8rem .4rem; }
+#title { font-size: 1.4rem; font-weight: 700; letter-spacing: .12rem; color: var(--soft); }
+/* blocky */
+body.blocky { font-family: "Pixelify Sans", Consolas, monospace; font-variant-ligatures: none; }      /* ("fi" of this font looks like an A) */
+body.blocky .msg { align-self: stretch; color: #fff; background: rgb(0 0 0 / .5); margin: .1rem 0; padding: .2rem .8rem; font-size: calc(2rem * var(--zoom, 1));
+                   text-shadow: .15rem .15rem 0 #0009; }
+body.blocky .user { font-weight: 400; }
+body.blocky .user::before { content: "<"; color: #fff; }
+body.blocky .user::after { content: ">"; color: #fff; }
+body.blocky .sep { display: none; }
+body.blocky .badge { border-radius: 0; image-rendering: pixelated; }
+body.blocky .msg.mark { border: .3rem solid var(--mark); border-radius: 0; background: color-mix(in srgb, var(--mark) 28%, #100c02ee); box-shadow: none; margin: .4rem 0; }
+/* one message, large: a source of its own (/chat/one) */
+body.one { align-items: center; justify-content: center; }
+body.one #chat { width: auto; max-width: 100%; padding: 2rem; transform: translateY(3rem); transition: opacity .4s ease, transform .4s ease; }
+body.one.shown #chat { transform: none; }
+body.one .msg { padding: 1.6rem 3rem 2rem 2.4rem; font-size: 3.4rem; line-height: 1.35; color: #fff; background: rgb(18 20 26 / .94);
+                border: 0 solid var(--name); border-left-width: .6rem; border-radius: 0; margin: 0; box-shadow: none; }
+body.one .by { font-size: 2.1rem; }
+body.one .sep { display: none; }
+body.one .text { display: block; font-weight: 600; }
+body.one.bubbles .msg { border-radius: 2.4rem; }
+body.one.blocky .msg { background: rgb(0 0 0 / .72); }
+[hidden] { display: none !important; }
+
+/* end of parts */
+
+/* ?preview: something behind it, instead of your stream */
+html.preview { background: linear-gradient(120deg, #35506b, #6b4a63 55%, #97724f); }
+</style>
+<style id="colors"></style>
+<style id="own"></style>
+</head>
+<body class="clean">
+<div id="chat"><div id="head"><div id="title">CHAT</div></div><div id="rows"></div></div>
+<script>
+"use strict";
+const ASK = 250, MOVE = 300, FADE = 900;        // milliseconds
+const preview = new URLSearchParams(location.search).has("preview");
+const ONE = /\/chat\/one\/?$|\/chatone\/?$/.test(location.pathname), PART = ONE ? "/chatone" : "/chat";
+if (preview) document.documentElement.classList.add("preview");
+const box = document.body.firstElementChild, rows = document.getElementById("rows"), there = new Map();     // id -> its element
+let style = 0, first = true, now = null;
+
+function scale() {
+  let size = ONE ? Math.min(innerWidth / 900, innerHeight / 260) * 10 : innerWidth / 400 * 10;
+  if (preview) size = Math.min(size, 12);
+  document.documentElement.style.fontSize = size + "px";
+}
+
+// Without anything to show, the preview has an example.
+function example(s) {
+  const star = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18"><rect width="18" height="18" fill="#8205b4"/>' +
+    '<path fill="#fff" d="M9 2l2 5 5 .5-4 3.4 1.3 5.1L9 13.2 4.7 16 6 10.9 2 7.5 7 7z"/></svg>');
+  const made = [["PixelFox", "#ff7f50", "that jump was so close", [star], ""], ["Zed", "#5b9bff", "again!", [], ""], ["Ann", "#ff69b4", "is this the final boss??", [], "#ffbf3f"]];
+  const all = made.map(([user, color, text, badges, mark], i) => ({ id: "x" + i, user, color, badges, parts: [{ t: text }], mark: ONE ? "" : mark, big: false }));
+  return { ...s, on: true, rows: ONE ? all.slice(-1) : all, cut: [] };
+}
+
+const make = (tag, name, text) => {
+  const one = document.createElement(tag);
+  one.className = name;
+  if (text !== undefined) one.textContent = text;
+  return one;
+};
+
+function picture(src, name, text) {
+  const image = make("img", name);
+  image.alt = image.title = text;
+  image.onerror = () => name === "badge" ? image.remove() : image.replaceWith(text);     // (its name instead)
+  image.src = src;
+  return image;
+}
+
+function build(row, about) {
+  const who = make("span", "by"), text = make("span", "text"), name = make("span", "user", about.user);
+  for (const src of about.badges) who.append(picture(src, "badge", ""));
+  who.append(name, make("span", "sep", ":"));
+  let last = null;                              // the emote that one without a width of its own is put over
+  for (const part of about.parts) {
+    if (part.e === undefined) {
+      text.append(part.t);
+      if (part.t.trim()) last = null;
+      continue;
+    }
+    const image = picture(part.e, "emote", part.n);
+    if (part.o && last) {
+      if (!last.classList.contains("stack")) {
+        const stack = make("span", "stack");
+        last.replaceWith(stack);
+        stack.append(last);
+        last = stack;
+      }
+      image.classList.add("over");
+      last.append(image);
+    } else {
+      text.append(image);
+      last = image;
+    }
+  }
+  row.replaceChildren(who, " ", text);
+  row.style.setProperty("--name", about.color);
+}
+
+function fill(row, about) {
+  const now = JSON.stringify([about.user, about.color, about.badges, about.parts]);
+  if (row.about !== now) { row.about = now; build(row, about); }
+  row.className = "msg" + (about.mark ? " mark" : "") + (about.big ? " big" : "");
+  about.mark ? row.style.setProperty("--mark", about.mark) : row.style.removeProperty("--mark");
+}
+
+function list(s) {
+  const moving = !first && document.body.classList.contains("shown"), down = document.body.classList.contains("down") && !ONE;
+  const at = new Map([...there].map(([id, row]) => [id, row.getBoundingClientRect().top]));
+  const stay = new Set(s.rows.map(one => one.id)), cut = new Set(s.cut);
+  for (const [id, row] of [...there]) {
+    if (stay.has(id)) continue;
+    there.delete(id);
+    if (cut.has(id) || !moving || ONE) { row.remove(); continue; }      // (deleted: right away)
+    row.leaving = id;
+    row.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE, fill: "forwards", easing: "ease" }).onfinish = () => {
+      const before = new Map([...rows.children].map(one => [one, one.getBoundingClientRect().top]));
+      row.remove();
+      slide(before);
+    };
+  }
+  for (const row of [...rows.children]) if (row.leaving && cut.has(row.leaving)) row.remove();
+  const fresh = [];
+  for (const about of s.rows) {
+    let row = there.get(about.id);
+    if (!row) { there.set(about.id, row = make("div", "msg")); fresh.push(row); }
+    fill(row, about);
+    if (fresh.includes(row) || row.place !== about.place) rows.append(row);     // (one that comes back goes to the end)
+    row.place = about.place;
+  }
+  if (moving) {
+    slide(new Map([...there].filter(([id]) => at.has(id)).map(([id, row]) => [row, at.get(id)])));
+    for (const row of fresh) row.animate([{ opacity: 0, transform: `translateY(${down ? -1.5 : 1.5}rem)` }, { opacity: 1, transform: "none" }], { duration: MOVE, easing: "ease-out" });
+  }
+  first = false;
+}
+
+function slide(before) {
+  for (const [row, top] of before) {
+    const by = row.isConnected ? top - row.getBoundingClientRect().top : 0;
+    if (Math.abs(by) > 1) row.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: MOVE, easing: "ease-out" });
+  }
+}
+
+function dress(s) {
+  const body = document.body.classList, look = s.look;
+  for (const one of ["clean", "bubbles", "panel", "blocky"]) body.toggle(one, look.look === one);
+  body.toggle("one", ONE);
+  body.toggle("down", look.new === "top" && !ONE);
+  box.id = look.look === "panel" && !ONE ? "panel" : "chat";
+  const set = Object.entries({ ...s.colors, zoom: ONE ? 1 : look.zoom, emotes: look.emotes });
+  const text = "body {" + set.map(([name, value]) => `--${name}: ${value};`).join(" ") + "}";
+  const colors = document.getElementById("colors");
+  if (colors.textContent !== text) colors.textContent = text;
+}
+
+async function refresh() {
+  let shown = false;
+  try {
+    let s = await (await fetch(PART + "/state" + (preview ? "?preview" : ""), { cache: "no-store" })).json();
+    if (preview && !s.rows.length) s = example(s);
+    if (s.style !== style) {
+      const own = await (await fetch(PART + "/style", { cache: "no-store" })).text();
+      document.getElementById("own").textContent = own;
+      style = s.style;
+    }
+    shown = s.on;
+    dress(s);
+    if (shown || !ONE) list(s);         // (one message: it stays while it fades)
+    now = s;
+  } catch { now = null; }               // the player is closed
+  document.body.classList.toggle("shown", shown);
+}
+
+addEventListener("resize", scale);
+scale();
+(async () => { for (;;) { await refresh(); await new Promise(done => setTimeout(done, ASK)); } })();
+</script>
+</body>
+</html>

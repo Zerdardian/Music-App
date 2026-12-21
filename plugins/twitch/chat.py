@@ -4,6 +4,8 @@ Two threads do the work; what happens is put in `events` as (this Chat, ...), fo
     "status", state, text     state: "connecting", "connected", "waiting" (tries again by
                               itself), "login" (log in again) or "error"
     "chat", message           a dict, see _message()
+    "seen", message           the same for what's only to be seen: from another channel of a shared chat, or an announcement
+    "gone", what              messages were taken away: {"id"} (one of them), {"user_id"} (all of somebody), or {} (the whole chat)
     "problem", text           a message couldn't be sent
     "announced", text         an announcement was sent (text: ""), or why it became a normal message
     "points_ready"            from now on Twitch tells when channel points are used
@@ -38,6 +40,8 @@ ALERTS = {"follow": [("channel.follow", "2")], "sub": [("channel.subscribe", "1"
           "gift": [("channel.subscription.gift", "1")], "raid": [("channel.raid", "1")], "bits": [("channel.cheer", "1")],
           "goal": [("channel.goal.end", "1")], "held": [("automod.message.hold", "2"), ("automod.message.update", "2")]}
 ALERT_OF = {kind: alert for alert, types in ALERTS.items() for kind, _ in types}
+GONE = ("channel.chat.message_delete", "channel.chat.clear_user_messages", "channel.chat.clear")
+NOTICE = "channel.chat.notification"
 SHARED = ("channel.shared_chat.begin", "channel.shared_chat.update", "channel.shared_chat.end")
 CHECK_SHARED = 60         # seconds between asking Twitch if there's a shared chat (it also tells, if it may)
 KEEPALIVE = 30            # Twitch sends something at least this often (seconds)
@@ -244,6 +248,11 @@ class Chat:
                     except TwitchError as exc:
                         self.events.put((self, "log", f"Twitch doesn't tell when a shared chat starts: {exc}"))
                         break
+                for kind in (*GONE, NOTICE):        # (for those who show the chat)
+                    try:
+                        self._subscribe(session, kind, user_id=self.account.user_id)
+                    except TwitchError as exc:
+                        self.events.put((self, "log", f"Twitch doesn't tell about {kind}: {exc}"))
                 self._shared_check = 0.0
             if points:
                 self._subscribe_points(session)
@@ -340,9 +349,16 @@ class Chat:
                 source = payload["event"].get("source_broadcaster_user_id")
                 if source and source != payload["event"]["broadcaster_user_id"] and self.shared is None:
                     self._shared_check = 0.0     # from another channel: a shared chat we didn't hear about
-                chat = self._message(payload["event"])
-                if chat is not None and not self._stop.is_set():
-                    self.events.put((self, "chat", chat))
+                chat = self._read(payload["event"])
+                if not self._stop.is_set():
+                    self.events.put((self, "seen" if chat["from"] else "chat", chat))
+            elif about.get("subscription_type") in GONE and not self._stop.is_set():
+                event = payload["event"]
+                self.events.put((self, "gone", {"id": event["message_id"]} if event.get("message_id") else
+                                 {"user_id": event["target_user_id"]} if event.get("target_user_id") else {}))
+            elif about.get("subscription_type") == NOTICE:
+                if payload["event"].get("notice_type") == "announcement" and not self._stop.is_set():
+                    self.events.put((self, "seen", {**self._read(payload["event"]), "kind": "announcement"}))
             elif about.get("subscription_type") in (STREAM_ON, STREAM_OFF) and not self._stop.is_set():
                 self.events.put((self, "stream", about["subscription_type"] == STREAM_ON))
             elif about.get("subscription_type") == REWARD_USED and not self._stop.is_set():
@@ -362,28 +378,44 @@ class Chat:
                 self._set_shared(None)
         return None
 
+    @classmethod
+    def _message(cls, event):
+        """What _read() gives, or None if it's from another channel (shared chat)."""
+        message = cls._read(event)
+        return None if message["from"] else message
+
     @staticmethod
-    def _message(event):
+    def _read(event):
         """id, text, user_id, user (the name as shown) and roles (a set of "broadcaster",
         "moderator", "vip", "subscriber", ...) and reward (its id, if this was typed with channel points), login (their name in small letters),
-        emotes (how many) and plain (the text without those), or None if it's from another channel (shared chat)."""
+        emotes (how many) and plain (the text without those). And for showing it: color ("#rrggbb" or ""), badges ("set/version"),
+        pieces ([{"type", "text"}], an emote also has "id" and "moves"), kind (text, channel_points_highlighted, …) and from (the name of
+        the other channel, in a shared chat)."""
         source = event.get("source_broadcaster_user_id")
-        if source and source != event["broadcaster_user_id"]:
-            return None
-        roles = {b["set_id"] for b in event.get("badges") or []}
+        other = source and source != event["broadcaster_user_id"]
+        badges = (event.get("source_badges") if other else event.get("badges")) or []
+        roles = {b["set_id"] for b in badges}
         if "founder" in roles:
             roles.add("subscriber")
         if "lead_moderator" in roles:
             roles.add("moderator")
         # (Some chat add-ons put an invisible character at the end.)
         text = event["message"]["text"].replace("\U000e0000", "").strip()
+        if text.startswith("\x01ACTION "):       # (/me)
+            text = text[8:].rstrip("\x01").strip()
         pieces = event["message"].get("fragments") or []
         return {"id": event["message_id"], "text": text, "user_id": event["chatter_user_id"],
                 "login": event.get("chatter_user_login") or event["chatter_user_name"].casefold(),
                 "emotes": sum(piece.get("type") == "emote" for piece in pieces),
                 "plain": " ".join(piece.get("text") or "" for piece in pieces if piece.get("type") != "emote").strip() if pieces else text,
                 "user": event["chatter_user_name"] or event["chatter_user_login"], "roles": roles,
-                "reward": event.get("channel_points_custom_reward_id") or ""}
+                "reward": event.get("channel_points_custom_reward_id") or "",
+                "color": event.get("color") or "", "badges": [f"{b['set_id']}/{b.get('id', '')}" for b in badges],
+                "pieces": [{"type": piece.get("type") or "text", "text": (piece.get("text") or "").replace("\U000e0000", ""),
+                            **({"id": piece["emote"].get("id") or "", "moves": "animated" in (piece["emote"].get("format") or ())}
+                               if piece.get("emote") else {})} for piece in pieces] or [{"type": "text", "text": text}],
+                "kind": event.get("message_type") or "text",
+                "from": (event.get("source_broadcaster_user_name") or event.get("source_broadcaster_user_login") or "another channel") if other else ""}
 
     # ------------------------------------------------------------ shared chat
     def _set_shared(self, names):

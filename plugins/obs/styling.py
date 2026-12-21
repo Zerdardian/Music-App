@@ -143,6 +143,31 @@ EVENTLIST = """/* The list of what happened on stream, of Stream helper: a sourc
 """
 
 
+CHAT = """/* The chat of Stream helper: a source of its own in OBS (/chat), and one with a single message, large (/chat/one). This comes
+   on top of the look you chose there. The parts:
+
+   #chat      everything together (in the look Panel it's #panel, with #title)
+   #rows      the messages. In each .msg:
+     .by      .badge (a picture) and .user
+     .text    what they said, with .emote for each emote
+
+   .msg.mark                         it's highlighted
+   .msg.big                          only emotes
+   body.clean  body.bubbles  body.panel  body.blocky     the look
+   body.down                         new ones come in at the top
+   body.one                          the source with one message
+   body.shown                        it's visible (opacity of #chat)
+
+   var(--name)  the colour of who said it;  var(--mark)  that of the highlight
+   var(--accent)  var(--text)  var(--soft)   the colours of the overlay
+   1rem is 10 pixels, and grows along with the size in OBS */
+
+body.clean .msg {
+  font-weight: 600;
+}
+"""
+
+
 BIG = """/* This comes on top of the standard look. The parts:
 
    #back      the background (#back div: the blurred cover)

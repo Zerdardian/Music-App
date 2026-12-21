@@ -4,6 +4,7 @@
     overlay.html  the page: how it looks, and when it shows
     countdown.html  the same for the countdown to the start of the stream, or a break: a source of its own
     big.html      the same for the big screen: the song and the countdown on a whole screen
+    chat.html     the chat, and one message of it, large, for Stream helper; see chat.py
     queue.html    the same for the songs that come next; queue.py has what's in it
     alert.html    the same for alerts of other plugins, such as a sound; see alerts.py. variations.py has the ways it can look, and
                   alertdraw.py draws them for Settings
@@ -21,6 +22,7 @@ import pathlib
 import time
 
 from .alerts import Alerts
+from .chat import ChatBox
 from .effects import Effects
 from .golive import GoLive
 from .eventlist import EventList
@@ -76,6 +78,7 @@ DEFAULTS = {"port": 8767,
             "alert_own_style": True,    # (its choices are those of the plugin that shows it)
             "events_own_style": True,   # the same for the alerts of Stream helper (follows, subs, …)
             "eventlist_own_style": True,    # and for its list of what happened (/events/list)
+            "chat_own_style": True,     # for the chat of Stream helper
             "variations": [],       # the user's own ones of an alert, see variations.py
             "style": "standard",    # for all of them, see styles.py
             # The music follows the scenes in OBS, see scenes.py
@@ -88,10 +91,12 @@ DEFAULTS = {"port": 8767,
             "scenes": {},           # name -> what it does
             "undo": []}             # what effects.py still has to put back in OBS
 # part of a style -> page of the server, and the setting that turns the user's own CSS on
-PAGE_OF = {"song": "", "countdown": "countdown", "queue": "queue", "big": "big", "alert": "alert", "events": "events", "eventlist": "eventlist"}
+PAGE_OF = {"song": "", "countdown": "countdown", "queue": "queue", "big": "big", "alert": "alert", "events": "events", "eventlist": "eventlist",
+           "chat": "chat"}                      # (the page with one message, "chatone", has the CSS of "chat")
 OWN = {"song": "own_style", "countdown": "countdown_own_style", "queue": "queue_own_style", "big": "big_own_style",
        "alert": "alert_own_style", "events": "events_own_style",
-       "eventlist": "eventlist_own_style"}
+       "eventlist": "eventlist_own_style", "chat": "chat_own_style"}
+LOOKS_LIKE = {"events": "alert", "eventlist": "queue", "chat": "queue"}     # which part of a style those get
 OVER = 30                           # seconds that the text at the end shows
 LOOK = ("layout", "side", "opacity", "seconds", "paused", "progress", "picture", "example")
 DARK = {"text": "#ffffff", "soft": "#ffffffb8", "accent": "#1db954", "back": "18 20 26"}
@@ -135,7 +140,7 @@ class Overlay:
         start = int(time.time())
         self._number = start        # of the song
         self._picture = start       # of the profile picture
-        self._styles = dict.fromkeys((*PARTS, "events", "eventlist"), start)      # of the styling of each page
+        self._styles = dict.fromkeys((*PARTS, "events", "eventlist", "chat"), start)      # of the styling of each page
         self._started = 0.0
         self._counted = None        # the last countdown: {"left", "end", "began"}
         self._cover = 0             # 0 = no cover (yet), else it goes up when there's a new one
@@ -147,6 +152,7 @@ class Overlay:
         self.alert_styling = Styling(api, self._styled, "alert.scss")
         self.events_styling = Styling(api, self._styled, "events.scss")
         self.eventlist_styling = Styling(api, self._styled, "eventlist.scss")
+        self.chat_styling = Styling(api, self._styled, "chat.scss")
         self.queue = Queue(self)
         self.colors = DARK
         self.alerts = Alerts(self)
@@ -157,6 +163,8 @@ class Overlay:
         api.share("alerts", self.alerts)
         api.share("events", self.events)
         self.event_list = EventList(self)
+        self.chat = ChatBox(self)
+        api.share("chat", self.chat)
         api.share("event_list", self.event_list)
         api.on("song_started", self._song_started)
         self.effects = Effects(self)
@@ -184,6 +192,10 @@ class Overlay:
     def queue_page(self):
         return self.page + "queue"
 
+    @property
+    def chat_page(self):
+        return self.page + "chat"
+
     def _make_link(self):
         """The links for OBS: to the files that wait for the player, or else to the pages themselves."""
         self.link = self._link("overlay.html", self.page, "Now playing")
@@ -193,6 +205,8 @@ class Overlay:
         self.alert_link = self._link("alert.html", self.page + "alert", "Alerts")
         self.events_link = self._link("events.html", self.page + "events", "Alerts of Stream helper")
         self.eventlist_link = self._link("eventlist.html", self.page + "events/list", "Events of Stream helper")
+        self.chat_link = self._link("chat.html", self.chat_page, "Chat")
+        self.chatone_link = self._link("chatone.html", self.chat_page + "/one", "One message of the chat")
 
     def style_number(self, part):
         return self._styles[part]
@@ -225,7 +239,7 @@ class Overlay:
         """The user's own CSS for each page."""
         return {"song": self.styling, "countdown": self.count_styling, "queue": self.queue_styling,
                 "big": self.big_styling, "alert": self.alert_styling, "events": self.events_styling,
-                "eventlist": self.eventlist_styling}
+                "eventlist": self.eventlist_styling, "chat": self.chat_styling}
 
     @property
     def own_variations(self):
@@ -248,9 +262,11 @@ class Overlay:
                 style.again()
         for part, page in PAGE_OF.items():
             own = self.stylings[part].css if self.settings[OWN[part]] else ""
-            css = with_own(self.styles.css(self.settings["style"], {"events": "alert", "eventlist": "queue"}.get(part, part)), own)
+            css = with_own(self.styles.css(self.settings["style"], LOOKS_LIKE.get(part, part)), own)
             if css != self.server.styles[page]:
                 self.server.styles[page] = css
+                if part == "chat":
+                    self.server.styles["chatone"] = css
                 self._styles[part] += 1
         if self.window is not None:
             self.window.refresh_styling()
@@ -350,11 +366,17 @@ class Overlay:
             "count": count if self.settings["big_count"] else None,
             "look": {"album": self.settings["big_album"], "back": self.settings["big_back"]}}
 
+        self.chat_changed()
         self.server.states["eventlist"] = {**self.event_list.state(), "style": self._styles["eventlist"], "colors": colors}
         self.server.states["queue"] = {
             **self.queue.state(), "style": self._styles["queue"], "colors": colors,
             "look": {key: self.settings["queue_" + key]
                      for key in ("layout", "order", "songs", "side", "back", "title", "covers", "who", "how")}}
+
+    def chat_changed(self):
+        same = {"style": self._styles["chat"], "colors": self.colors}
+        self.server.states["chat"] = {**self.chat.state(), **same}
+        self.server.states["chatone"] = {**self.chat.one_state(), **same}
 
     def _count(self, colors):
         """What the countdown shows: until the stream starts (after it, the other text for a while; nothing when it was

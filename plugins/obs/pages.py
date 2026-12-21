@@ -13,7 +13,7 @@ from .styles import PARTS, READY, with_own
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OWN = ("own_style", "countdown_own_style", "queue_own_style", "big_own_style",      # settings
-       "alert_own_style", "events_own_style", "eventlist_own_style")
+       "alert_own_style", "events_own_style", "eventlist_own_style", "chat_own_style")
 WIDTH = 570                     # of longer texts
 VOLUMES = (None, 100, 90, 80, 70, 60, 50, 40, 30, 20, 10, 0)
 FADES = {0: "None: to the very end", 3: "The last 3 seconds", 5: "The last 5 seconds", 8: "The last 8 seconds",

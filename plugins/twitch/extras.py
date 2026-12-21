@@ -27,6 +27,9 @@ turned on again) and calls join(its id, guest). The guest has:
     heard(message)              (optional) somebody said something in chat, also if it's a command: {"user", "user_id", "roles",
                                 "mod", "blocked", "text", "id", "login", "emotes" (how many), "plain" (the text without those)}. Not
                                 what this plugin said itself
+    seen(message, ours)         (optional) every message in chat, to show it: also what this plugin said itself (ours), announcements, what was typed
+                                with a reward, and from other channels in a shared chat ("from"). See _read() in chat.py for what's in it
+    gone(what)                  (optional) messages were taken away: {"id"}, {"user_id"} (all of somebody), or {} (the whole chat)
     manages                     (optional) True: it has all commands in its own list, ours too, so our page Commands is hidden. Then it also
                                 has these. A word is the name of a command, such as "!sr"; message as for command_typed:
         paused                  no command does anything now
@@ -180,6 +183,24 @@ class Extras:
         said = Said.made(text, "")
         said.way = way
         return self.plugin.send(said, user)
+
+    def type(self, text, reply_to="", announce=False):
+        """Say what the user typed, so a command in it works too. reply_to: the id of a message. Returns False if that can't now."""
+        chat, text = self.plugin.chat, " ".join(text.split())
+        if chat is None or not self.connected() or not text:
+            return False
+        chat.send(text, reply_to or None, self.plugin.settings["announce_color"] if announce else "")
+        return True
+
+    @property
+    def channel_id(self):
+        """Twitch's id of the channel, or "" (not known yet)."""
+        return str(getattr(self.plugin.chat, "_channel_id", None) or "")
+
+    def reward_key(self, owner, twitch_id):
+        """The key of the reward of this plugin with that id on Twitch, or ""."""
+        return next((full.partition(":")[2] for full, kept in self._kept().items()
+                     if full.startswith(owner + ":") and kept.get("id") == twitch_id), "") if twitch_id else ""
 
     def about(self, name, done):
         """Ask Twitch about another channel: done({"name", "link", "game"}), or done(None)."""
@@ -462,6 +483,16 @@ class Extras:
             if hasattr(guest, "heard"):
                 self.call(owner, "heard", {**{k: message[k] for k in ("id", "user", "user_id", "login", "roles", "text", "emotes", "plain")}, "mod": mod,
                                            "blocked": self.plugin.blocked.refuses_viewer(message["user_id"])})
+
+    def seen(self, message, ours=False):
+        for owner in list(self.guests):
+            if hasattr(self.guests[owner], "seen"):
+                self.call(owner, "seen", message, ours)
+
+    def gone(self, what):
+        for owner in list(self.guests):
+            if hasattr(self.guests[owner], "gone"):
+                self.call(owner, "gone", what)
 
     def about_message(self, message, mod, answer):
         return {"id": message["id"], "user": message["user"], "user_id": message["user_id"], "roles": message["roles"], "mod": mod,

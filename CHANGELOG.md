@@ -19,6 +19,7 @@ wasn't kept.
 - Viewers can play a sound with Bits too, next to channel points: Twitch calls these Custom Power-ups. Needs Twitch 1.8.0 (it
   comes with the player) and Sound effects 1.1.0. - 1.21.1
 - Backups have the styles for OBS that you saved yourself. - 1.21.1
+- A plugin can have more than one tool in the Tools panel. - 1.21.1
 - A new plugin to download: Stream helper. Your own commands in chat, timers and rewards for channel points or Bits, in the same
   lists as every command and reward of Twitch and Sound effects. They can do things in OBS too, such as shaking your camera. https://github.com/Zerdardian/Music-App-StreamHelper - 1.21.1
 - A new plugin to download: Sound effects. Your own short sounds on tiles in the Tools panel, next to the music. Viewers can
@@ -372,6 +373,8 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
   shape by itself: a yellow line for a follow (“Ann joined the game”), a toast for a sub, gift or goal, a purple one for a raid and
   for gifts from 10 and Bits from 1000, a slot with a gem for Bits, and a big title for a sound. Profile pictures become 8 × 8 blocks.
   In your own CSS: body.blocky with .joined, .toast, .challenge, .slot or .headline.
+- Your chat, with Stream helper 0.9.0: http://127.0.0.1:8767/chat in four looks (Clean, Bubbles, Panel and Blocky), and one message, large,
+  at http://127.0.0.1:8767/chat/one. It follows your style, and has its own CSS (Styling › Chat).
 - Another plugin can toggle a source in OBS: shown becomes hidden, and hidden becomes shown.
 - And a list of what happened on stream, at http://127.0.0.1:8767/events/list: the last 3, 5 or 10 follows, subs, raids and
   so on. It looks like the queue, so every style fits it, and it has its own CSS too (Styling › Events list).
@@ -453,6 +456,7 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 **1.8.0** (2026-12-21)
 - Other plugins can moderate your chat through this one, such as Stream helper 0.9.0: AutoMod's held messages, timeouts, warnings,
   the modes of your chat and Shield. Nothing happens until you allow it once, and never in the other channels of a shared chat.
+- Other plugins can show your chat: the colours and badges of names, emotes, and what was deleted. Stream helper uses this.
 - Other plugins can hear about follows, subs, gifted subs, raids, Bits and reached goals, give a shoutout, and ask whether
   AutoMod lets a name through. Twitch asks you to allow this once, only for what's used. Stream helper uses it for its alerts.
 - Power-ups with Bits, for other plugins: Sound effects 1.1.0 uses this for viewers who play a sound with Bits. They're Twitch's

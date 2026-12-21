@@ -499,7 +499,7 @@ class OverlayWindow:
         self.which = tk.StringVar(self.win, OverlayWindow.last_style)
         self.style_frames = {}
         for key, text in (("song", "The song"), ("countdown", "The countdown"), ("queue", "The queue"), ("big", "The big screen"),
-                          ("alert", "The alerts"), ("events", "Events"), ("eventlist", "Events list")):
+                          ("alert", "The alerts"), ("events", "Events"), ("eventlist", "Events list"), ("chat", "Chat")):
             ttk.Radiobutton(row, text=text, variable=self.which, value=key, takefocus=0,
                             command=self._show_style).pack(side="left", padx=(0, 14))
             self.style_frames[key] = ttk.Frame(page)
@@ -519,7 +519,9 @@ class OverlayWindow:
             "events": StyleEditor(plugin, frames["events"], self.win, plugin.events_styling, "events_own_style",
                                   (styling.EVENTS, "alert.html"), lambda: self._preview(plugin.events.page)),
             "eventlist": StyleEditor(plugin, frames["eventlist"], self.win, plugin.eventlist_styling, "eventlist_own_style",
-                                     (styling.EVENTLIST, "queue.html"), lambda: self._preview(plugin.event_list.page))}
+                                     (styling.EVENTLIST, "queue.html"), lambda: self._preview(plugin.event_list.page)),
+            "chat": StyleEditor(plugin, frames["chat"], self.win, plugin.chat_styling, "chat_own_style",
+                                (styling.CHAT, "chat.html"), lambda: self._preview(plugin.chat_page))}
         self.variations = VariationPanel(plugin, frames["alert"], self.win, self.editors["alert"])
         left.pack(side="left", fill="both", expand=True)
         self._show_style()
