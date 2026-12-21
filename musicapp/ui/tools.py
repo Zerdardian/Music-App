@@ -1,5 +1,5 @@
-"""The Tools panel: the button next to Settings opens it on top of the window, with a tab for each tool of a
-plugin (see PluginAPI.add_tool). Nothing underneath moves. A click outside it, Esc or ✕ closes it again.
+"""The Tools panel: the button next to Settings has a menu with each tool of a plugin (toolmenu.py), and opens it in a panel on top
+of the window, with a tab for each (see PluginAPI.add_tool). Nothing underneath moves. A click outside it, Esc or ✕ closes it again.
 
 The tools stay made while the panel is closed, so what you found or typed is still there when it opens
 again. They're taken away when their plugin is turned off.
@@ -13,6 +13,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from ..core.themes import THEMES, set_title_bar
+from .toolmenu import ToolMenu
 
 ICON = "⚒"
 OUT, OUT_FONT = "\uE8A7", ("Segoe MDL2 Assets", 11)     # the button that gives a tool its own window
@@ -84,6 +85,9 @@ class ToolsPanel:
         self._drag = None
         # its id -> {"window": does the user want it in its own window?, "open": is that open?, "at": its place}
         self.windows = {}
+        self.menu = ToolMenu(self)
+        app.root.bind_all("<ButtonPress-1>", self._click_anywhere, add="+")
+        app.root.bind_all("<Escape>", self._escape, add="+")
         self._starting = True   # until the windows of last time are open again, see windows_back()
 
     # ------------------------------------------------------------ the tools
@@ -132,10 +136,14 @@ class ToolsPanel:
             if host.outside:
                 host.shell.wm_title(f"{host.name} ({host.count})" if host.count else host.name)
         self._update_scroll()
+        self.menu.refresh()
 
     # ------------------------------------------------------------ opening and closing
     def toggle(self):
-        if self.is_open:
+        """The button: a menu with the tools. (With only one there's nothing to choose.)"""
+        if len(self.hosts) > 1:
+            self.menu.toggle()
+        elif self.is_open:
             self.close()
         else:
             self.show()
@@ -180,7 +188,7 @@ class ToolsPanel:
     def _mark_button(self):
         button = self.app.arranger.parts.get("tools")
         if button is not None:
-            button.state(["pressed"] if self.is_open else ["!pressed"])
+            button.state(["pressed"] if self.is_open or self.menu.is_open else ["!pressed"])
 
     # ------------------------------------------------------------ the panel
     def _colors(self):
@@ -226,8 +234,6 @@ class ToolsPanel:
         self.body.pack(fill="both", expand=True)
 
         root.bind("<Configure>", self._root_moved, add="+")
-        root.bind_all("<ButtonPress-1>", self._click_anywhere, add="+")
-        root.bind_all("<Escape>", self._escape, add="+")
 
     def _fill_tabs(self):
         if self.frame is None:
@@ -272,6 +278,7 @@ class ToolsPanel:
         if not host.shell.winfo_manager():
             host.shell.pack(in_=self.body, fill="both", expand=True)
         host.shell.lift()               # (the panel may have come on top of it)
+        self.menu.lift()
         self._mark_tabs()
         self._see_tab(self.current)
         host.call("shown")
@@ -481,9 +488,10 @@ class ToolsPanel:
             tip.place(x=button.winfo_rootx() - root.winfo_rootx() + button.winfo_width(),
                       y=button.winfo_rooty() - root.winfo_rooty() + button.winfo_height() + 4, anchor="ne")
             tip.lift()
-        button.bind("<Enter>", show)
+        button.bind("<Enter>", show, add="+")
         for event in ("<Leave>", "<ButtonPress-1>", "<Unmap>"):
-            button.bind(event, lambda e: tip.place_forget(), add="+")
+            button.bind(event, lambda e: tip.winfo_exists() and tip.place_forget(), add="+")
+        button.bind("<Destroy>", lambda e: tip.destroy(), add="+")
 
     def _see_tab(self, pid):
         if pid not in self._tabs or self.tab_row.winfo_reqwidth() <= self.canvas.winfo_width():
@@ -526,6 +534,7 @@ class ToolsPanel:
         host = self.hosts.get(self.current)
         if host is not None and host.shell is not None and not host.outside:
             host.shell.lift()
+        self.menu.lift()
 
     def _root_moved(self, event):
         if event.widget is self.app.root and self.is_open:
@@ -549,13 +558,15 @@ class ToolsPanel:
 
     # ------------------------------------------------------------ closing by itself
     def _inside(self, widget):
-        places = [str(self.frame)] + [str(h.shell) for h in self.hosts.values() if h.shell is not None]
+        places = [str(self.frame), *([str(self.menu.frame)] if self.menu.is_open else [])] + [str(h.shell) for h in self.hosts.values() if h.shell is not None]
         return isinstance(widget, tk.Misc) and any(str(widget) == p or str(widget).startswith(p + ".") for p in places)
 
     def _click_anywhere(self, event):
-        """A click in the window outside the panel closes it. (Clicks in other windows, such as a dialog of a
+        """A click outside the menu closes it, and a click in the window outside the panel closes that. (Clicks in other windows, such as a dialog of a
         tool, or in menus, don't.)"""
         widget = event.widget
+        if self.menu.is_open and widget is not self.app.arranger.parts.get("tools") and not str(widget).startswith(str(self.menu.frame)):
+            self.menu.close()
         if not self.is_open or not isinstance(widget, tk.Misc):
             return
         try:
@@ -568,6 +579,9 @@ class ToolsPanel:
         self.close()
 
     def _escape(self, event):
+        if self.menu.is_open:
+            self.menu.close()
+            return
         if not self.is_open or not isinstance(event.widget, tk.Misc):
             return
         try:

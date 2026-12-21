@@ -20,6 +20,8 @@ wasn't kept.
   comes with the player) and Sound effects 1.1.0. - 1.21.1
 - Backups have the styles for OBS that you saved yourself. - 1.21.1
 - A plugin can have more than one tool in the Tools panel. - 1.21.1
+- The Tools button opens a menu with all your tools and their numbers. Click one to open it, or the button next to it to give it a window
+  of its own, or to put it back in the player. With one tool it opens right away, as before. - 1.21.1
 - Plugins can change the volume, and play a short sound such as a ding over the music. - 1.21.1
 - A new plugin to download: Stream helper. Your own commands in chat, timers and rewards for channel points or Bits, in the same
   lists as every command and reward of Twitch and Sound effects. They can do things in OBS too, such as shaking your camera. https://github.com/Zerdardian/Music-App-StreamHelper - 1.21.1
