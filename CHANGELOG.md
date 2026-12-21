@@ -381,16 +381,24 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
   In your own CSS: body.list, .line, .covers, .next, .departures, .blocky, .mixtape and .ticker.
 - The queue stays on your stream while viewers can request songs, also when none are waiting: then it says how to be the first. You can
   write that text yourself (body.empty in your own CSS), or turn it off.
-- The song, the countdown, the queue and the big screen can each have a style of their own, or the one for all of them.
+- The song has eight looks: Wide bar, Card and Only text (the ones from before), Cassette (its reels turn with the song), Record, Blocky,
+  Departures and Strip (along the edge of your screen: 1920 × 42). Choose one from the pictures in Settings › Plugins › OBS overlay › Overlay.
+  In your own CSS: body.cassette, .record, .blocky, .departures and .strip.
+- The big screen has eight looks too: Side by side (the one from before), In the middle, Record player (its arm moves along with the song),
+  Blocky, Departures (with the songs that come next), Big countdown, Whole cover and Cassette.
+  In your own CSS: body.middle, .turntable, .blocky, .departures, .count, .full and .cassette.
+- Every source can have a style of its own, or the one for all of them: the song, the countdown, the queue, the big screen, the chat, both
+  kinds of alerts and the events list. They're together on the page Styles.
 - A look in the link, so you can have more than one of the same source: ?look=ring&style=neon. “Copy a link that's always like this” makes
-  one for you. Every source knows style; also the song (look: bar, card or words; side, back), the countdown (look, side, back), the
-  queue (look, order, side, back), the big screen (back), the alerts (look, side, size), the events list (side, back) and
+  one for you. Every source knows style; also the song (look, side, back), the countdown (look, side, back), the
+  queue (look, order, side, back), the big screen (look, back), the alerts (look, side, size), the events list (look, side, back) and
   the chat (look, new). What isn't in the link follows the settings.
 - Your chat, with Stream helper 0.9.0: http://127.0.0.1:8767/chat in four looks (Clean, Bubbles, Panel and Blocky), and one message, large,
   at http://127.0.0.1:8767/chat/one. It follows your style, and has its own CSS (Styling › Chat).
 - Another plugin can toggle a source in OBS: shown becomes hidden, and hidden becomes shown.
 - And a list of what happened on stream, at http://127.0.0.1:8767/events/list: the last 3, 5 or 10 follows, subs, raids and
-  so on. It looks like the queue, so every style fits it, and it has its own CSS too (Styling › Events list).
+  so on. It has eight looks: List, Bubbles, Blocky, Arrivals, Receipt, Guest book, One line and Ticker. Every style fits it, and it has its
+  own CSS too (Styling › Events list).
 - Alerts have six variations, each with its own way to come in: Card (the one from before), Unlocked, Speech bubble,
   Banner, Big letters and News line. They use the same source in OBS, and go with every style, size and side.
   Sound effects 1.1.0 lets you choose one for each kind of sound, or a different one each time.

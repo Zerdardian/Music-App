@@ -22,7 +22,7 @@ WAITS = {3: "3 seconds", 5: "5 seconds", 10: "10 seconds", 20: "20 seconds", 30:
 STATES = {"connecting": "Connecting…", "connected": "●  Connected to OBS",
           "waiting": "OBS isn't open, or its WebSocket server is off. It connects by itself.",
           "password": "OBS says the password is wrong. Copy it from OBS again.", "off": "Off"}
-TILE = (278, 92)                # pixels of a picture on the Styles page
+TILE = (148, 49)                # pixels of a picture on the Styles page
 
 
 class Scroller(ttk.Frame):
@@ -403,14 +403,19 @@ class SwitchesPage:
             box.current(names.index(chosen) + 1 if chosen else 0)
 
 
+# The sources that can have a style of their own, see styles.STYLE_OF.
+SOURCES = {"song": "The song", "countdown": "The countdown", "queue": "The queue", "big": "The big screen", "chat": "The chat",
+           "alert": "Alerts of sounds", "events": "Alerts of the stream", "eventlist": "The events list"}
+
+
 class StylesPage:
-    def __init__(self, plugin, page, win, show_styling):
-        self.plugin, self.styles, self.win, self.show_styling = plugin, plugin.styles, win, show_styling
+    def __init__(self, plugin, page, win, show_styling, window):
+        self.plugin, self.styles, self.win, self.show_styling, self.window = plugin, plugin.styles, win, show_styling, window
         self.colors = plugin.api.colors()
         self.tiles, self.pictures = {}, {}
         ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH + 40, justify="left",
-                  text="Click a style to use it. It's for the song, the countdown, the queue, the big screen and the alerts "
-                       "together, and shows in OBS right away. The first four can also have one of their own, on their page. Your own CSS on the Styling page always comes on top.").pack(anchor="w", pady=(0, 8))
+                  text="Click a style to use it for everything, or give a source one of its own under it. It shows in OBS right away. "
+                       "Your own CSS on the Styling page always comes on top.").pack(anchor="w", pady=(0, 8))
         row = ttk.Frame(page)
         row.pack(side="bottom", fill="x", pady=(8, 0))
         ttk.Button(row, text="Save my CSS as a style…", style="Accent.TButton", takefocus=0, command=self._save).pack(
@@ -428,9 +433,16 @@ class StylesPage:
         for child in box.winfo_children():
             child.destroy()
         self.tiles.clear()
-        self._group(box, "READY-MADE", [(sid, name, about) for sid, (name, about, _css) in READY.items()])
+        self._group(box, "FOR EVERYTHING", [(sid, name, about) for sid, (name, about, _css) in READY.items()])
         if self.styles.mine:
             self._group(box, "MY STYLES", [(sid, style["name"], style["made"]) for sid, style in self.styles.mine.items()])
+        ttk.Label(box, text="OR ONE OF ITS OWN", style="Section.TLabel").pack(anchor="w", pady=(4, 6))
+        for part, name in SOURCES.items():
+            row = ttk.Frame(box)
+            row.pack(fill="x", pady=(0, 5))
+            ttk.Label(row, text=name, width=19).pack(side="left")
+            self.window.style_box(row, part, 27).pack(side="left")
+            self.window._always_button(row, part).pack(side="right", padx=(12, 10))
         self.list.wheel(box)
         self.refresh()
 
@@ -439,7 +451,7 @@ class StylesPage:
         grid = ttk.Frame(box)
         grid.pack(anchor="w", pady=(0, 8))
         for i, (sid, name, about) in enumerate(styles):
-            self._tile(grid, sid, name, about).grid(row=i // 2, column=i % 2, padx=(0, 10), pady=(0, 10))
+            self._tile(grid, sid, name, about).grid(row=i // 4, column=i % 4, padx=(0, 6), pady=(0, 6))
 
     def _picture(self, sid):
         if sid in READY:
@@ -454,13 +466,11 @@ class StylesPage:
         picture = tk.Label(tile, image=self.pictures[sid], bd=0)
         picture.pack()
         text = tk.Frame(tile, bg=c["PANEL"])
-        text.pack(fill="x", padx=8, pady=4)
-        title = tk.Label(text, text=name if len(name) < 26 else name[:24] + "…", bg=c["PANEL"], fg=c["FG"],
-                         font=("Segoe UI Semibold", 10))
+        text.pack(fill="x", padx=6, pady=(1, 2))
+        title = tk.Label(text, text=name if len(name) < 20 else name[:18] + "…", bg=c["PANEL"], fg=c["FG"],
+                         font=("Segoe UI", 9))
         title.pack(side="left")
-        more = tk.Label(text, text=about, bg=c["PANEL"], fg=c["MUTED"], font=("Segoe UI", 9))
-        more.pack(side="left", padx=6)
-        for part in (tile, picture, text, title, more):
+        for part in (tile, picture, text, title):
             part.bind("<Button-1>", lambda e: self._use(sid))
             if sid not in READY:
                 part.bind("<Button-3>", lambda e: self._menu(e, sid))
@@ -477,7 +487,8 @@ class StylesPage:
     def _use(self, sid):
         self.plugin.change(style=sid)
         self.refresh()
-        self.plugin.window.variations.fill()
+        self.window.fill_styles()
+        self.window.variations.fill()
 
     def _failed(self, what, exc):
         self.plugin.api.log(f"{what}: {exc!r}")

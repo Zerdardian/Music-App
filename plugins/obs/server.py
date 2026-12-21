@@ -17,6 +17,7 @@ PAGES = {"": "overlay.html", "countdown": "countdown.html", "big": "big.html",  
          "chat": "chat.html", "chatone": "chat.html"}       # (the last one is at /chat/one)
 NAMES = {"/events/list": "/eventlist", "/chat/one": "/chatone"}
 FONTS = {"PixelifySans.ttf": "font/ttf"}        # (in fonts: free ones that go with a look)
+SHARED = {"/shared.css": "text/css; charset=utf-8", "/shared.js": "text/javascript; charset=utf-8"}      # (what several pages have)
 LOCAL = {"127.0.0.1", "localhost"}
 
 
@@ -80,6 +81,9 @@ class Server:
                     number = path.rpartition("/")[2]
                     cover = owner.covers.get(int(number)) if number.isdecimal() and len(number) < 20 else None
                     return self.answer(200, cover, "image/jpeg") if cover else self.answer(404)
+                if path in SHARED:
+                    with open(os.path.join(HERE, path[1:]), "rb") as f:
+                        return self.answer(200, f.read(), SHARED[path])
                 if path.startswith("/fonts/") and path[7:] in FONTS:
                     with open(os.path.join(HERE, "fonts", path[7:]), "rb") as f:
                         return self.answer(200, f.read(), FONTS[path[7:]])

@@ -10,7 +10,7 @@ import time
 from .variations import clean
 
 PARTS = ("song", "countdown", "queue", "big", "alert")
-STYLE_OF = ("song_style", "countdown_style", "queue_style", "big_style")      # the settings with a style for one part ("": as the rest)
+STYLE_OF = ("song_style", "countdown_style", "queue_style", "big_style", "chat_style", "alert_style", "events_style", "eventlist_style")      # the settings with a style for one part ("": as the rest)
 MOST = 300_000              # characters in the file of a style
 KIND = "music-player-obs-style"
 _IMPORT = re.compile(r"@import\s+(?:url\([^)]*\)|\"[^\"]*\"|'[^']*')[^;]*;")
@@ -288,7 +288,7 @@ body { --text: #fff; --soft: #bfefff; --accent: #ff4fd8; }
         "song": _COMIC + "#panel { margin: 1rem 1.6rem 1.6rem 1rem; }\n#cover { border: .35rem solid #16130c; border-radius: .2rem; }\n" + _WORDS,
         "countdown": _COMIC + "body { --track: #16130c; --leaf: #fff; --leaf-ink: #16130c; }\n.leaf { box-shadow: 0 0 0 .35rem #16130c, .7rem .7rem 0 #16130c; }\n"
                      "body.ring #panel { background: #fff2b8; box-shadow: .6rem .6rem 0 .5rem #16130c; }\nbody.flip #time { gap: 1rem; }\n#panel { margin: 1rem 1.6rem 1.6rem 1rem; }\n#time { font-weight: 800; }\n",
-        "queue": _COMIC + "#panel { margin: 1rem 1.6rem 1.6rem 1rem; width: calc(100vw - 2.6rem); }\n"
+        "queue": _COMIC + "body { --bubble: #fff2b8; }\n#panel { margin: 1rem 1.6rem 1.6rem 1rem; width: calc(100vw - 2.6rem); }\n"
                           ".cover { border: .25rem solid #16130c; border-radius: .2rem; }\n.song { border-radius: 0; }\n",
         "big": """
 body { font-family: "Comic Sans MS", "Segoe UI", sans-serif; --text: #16130c; --soft: #16130cc8; --accent: #e8402f; }
@@ -306,7 +306,7 @@ body.none #panel { text-shadow: none; }
 """,
         "alert": _ALERT["comic"]}),
     "handheld": ("Handheld", "Four greens, like an old handheld", {
-        "song": _HANDHELD + "#cover { border-radius: 0; " + _GREEN + " }\n#title { font-size: 2.5rem; }\n#likes::before, #liker span::before { "
+        "song": _HANDHELD + "body.record { --accent: #9bbc0f; }\n#cover { border-radius: 0; " + _GREEN + " }\n#title { font-size: 2.5rem; }\n#likes::before, #liker span::before { "
                             "color: #0f380f; }\n" + _WORDS + "body.words { --text: #c6de4a; --soft: #9bbc0f; --accent: #9bbc0f; }\n"
                             "body.words #likes::before, body.words #liker span::before { color: #9bbc0f; }\n"
                             "body.words #bar { background: #0f380f; }\nbody.words #done { background: #9bbc0f; }\n",
@@ -314,7 +314,7 @@ body.none #panel { text-shadow: none; }
                      "body.thin #done { background: #9bbc0f; }\n#left { stroke: #0f380f; stroke-linecap: butt; }\n.leaf, .leaf .top, .leaf .low { border-radius: 0; }\nbody.ring #panel { box-shadow: none; }\n"
                      "body.digital #panel { background: #9bbc0f; border-color: #0f380f; border-radius: 0; box-shadow: none; }\n"
                      ".seg polygon { fill: #8bac0f; }\n.seg .on { fill: #0f380f; }\n.seg { filter: none; }\n",
-        "queue": _HANDHELD + ".cover { border-radius: 0; " + _GREEN + " }\n.song { border-radius: 0; }\n",
+        "queue": _HANDHELD + "body { --bubble: #9bbc0f; }\n.cover { border-radius: 0; " + _GREEN + " }\n.song { border-radius: 0; }\n",
         "big": """
 body { font-family: "Consolas", "Lucida Console", monospace; --text: #0f380f; --soft: #306230; --accent: #306230; }
 #back, body.color #back { background: #8bac0f; }
@@ -348,7 +348,7 @@ body.shown #back::after { content: ""; position: absolute; inset: 86% 0 0; borde
                         "#title { font-size: 2.3rem; }\n#artist { font-size: 1.6rem; }\n" + _WORDS,
         "countdown": _COZY + "body { --track: #ecd9c8; --leaf: #fdf3e7; --leaf-ink: #5a4036; }\n#ring circle { stroke-width: 9; }\n"
                      "body.digits #time, body.flip #time, body.ring #time, body.thin #time { line-height: 1.2; }\n#panel { margin: 1rem 1rem 1.7rem; }\n#time { line-height: 1.3; font-size: 6.2rem; }\n",
-        "queue": _COZY + "#panel { margin: 1rem 1rem 1.7rem; }\n.cover { border-radius: 1.2rem; }\n.song { border-radius: 1.8rem; padding-top: .3rem; "
+        "queue": _COZY + "body { --bubble: #fdf3e7; }\n#panel { margin: 1rem 1rem 1.7rem; }\n.cover { border-radius: 1.2rem; }\n.song { border-radius: 1.8rem; padding-top: .3rem; "
                          "padding-bottom: .3rem; }\n.name { font-size: 1.6rem; }\n.who { font-size: 1.2rem; }\n",
         "big": """
 body { font-family: "Segoe Print", "Segoe UI", sans-serif; --text: #5a4036; --soft: #5a4036c8; --accent: #e08a74; }

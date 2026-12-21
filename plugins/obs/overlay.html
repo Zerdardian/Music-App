@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Now playing</title>
+<link rel="stylesheet" href="/shared.css">
 <style>
 /* 1rem = 1/10 of the design's size unit: the script scales it to the size of the source in OBS. */
 * { box-sizing: border-box; margin: 0; }
@@ -67,6 +68,66 @@ body.words #artist { max-width: 28rem; }        /* who requested it goes next to
 body.words #artist:has(+ [hidden]) { max-width: 100%; }
 body.words #requester, body.words #liker { max-width: 30rem; }
 
+/* The looks below can have parts of their own: #tape, #disc, #board and #tag. */
+#tape, #disc, #board, #tag { display: none; }
+#requester .for { display: none; }
+#requester i { font-style: normal; }
+/* cassette */
+body.cassette #panel, body.record #panel, body.departures #panel, body.blocky #panel, body.strip #panel { border: none; border-radius: 0; box-shadow: none; text-shadow: none; }
+body.cassette #panel { padding: 0; background: none; }
+body.cassette #tape { display: block; }
+body.cassette #cover, body.cassette #words, body.departures #cover, body.departures #words { display: none; }
+body.cassette.changing #panel { opacity: 0; transform: translateY(-3rem) rotate(-3deg); transition-duration: .25s; }
+/* record: it comes out of its cover */
+body.record #panel { position: relative; gap: 7.6rem; padding: 0; background: none; --text: var(--loose, #fff); --soft: var(--loose-soft, #ffffffd8); color: var(--text); text-shadow: 0 .1rem .3rem #000, 0 0 .8rem #000c; }
+body.record #cover { position: relative; z-index: 1; width: 11.8rem; height: 11.8rem; border: none; border-radius: .4rem; box-shadow: .2rem 0 .8rem #0007; animation: none; mask: none; }
+body.record #disc { display: block; position: absolute; left: 5.8rem; top: calc(50% - 5.7rem); transition: left .7s ease, right .7s ease; }
+body.record.right #disc { left: auto; right: 5.8rem; }
+body.record.changing #disc { left: .2rem; transition-duration: .25s; }
+body.record.right.changing #disc { left: auto; right: .2rem; }
+body.record.changing #cover { opacity: 1; }
+body.record #words { width: 24rem; }
+body.record #title { font-size: 2.4rem; }
+body.record #artist { font-size: 1.7rem; }
+body.record #requester .by, body.strip #requester .by { display: none; }
+body.record #requester .for, body.strip #requester .for { display: inline; }
+/* blocky */
+body.blocky #panel { gap: 1.3rem; padding: .9rem 1.6rem .9rem 1.1rem; margin: 1.3rem; border: .4rem solid; border-color: #555 #111 #111 #555; background: rgb(33 33 33 / var(--alpha)); box-shadow: 0 0 0 .3rem #000;
+         font-family: "Pixelify Sans", Consolas, "Yu Gothic UI", "Malgun Gothic", monospace; font-variant-ligatures: none; font-style: normal; }
+body.blocky.right #panel { padding: .9rem 1.1rem .9rem 1.6rem; }
+body.blocky #cover { width: 7.4rem; height: 7.4rem; padding: 1rem; border: none; border-radius: 0; animation: none; mask: none; filter: none; background: #8b8b8b; box-shadow: inset .3rem .3rem 0 #373737, inset -.3rem -.3rem 0 #fff; }
+body.blocky #words { width: 25rem; }
+body.blocky #tag { display: block; font-size: 1.6rem; line-height: 1.25; color: #ffff55; }
+body.blocky #title { font-size: 2.2rem; font-weight: 400; font-style: normal; line-height: 1.25; color: #fff; text-shadow: .2rem .2rem 0 #3f3f3f; }
+body.blocky #artist, body.blocky #requester, body.blocky #liker { font-size: 1.5rem; line-height: 1.3; color: #aaa; }
+body.blocky #requester b, body.blocky #liker b { font-weight: 400; color: #55ffff; }
+body.blocky #avatar { border-radius: 0; image-rendering: pixelated; }
+body.blocky #likes { font-size: 1.6rem; font-weight: 400; color: #fff; }
+body.blocky #likes::before, body.blocky #liker span::before { color: #ff5555; }
+body.blocky #bar { width: 24.8rem; height: .8rem; margin-top: .6rem; border: none; border-radius: 0; background: #454545;
+         mask: repeating-linear-gradient(90deg, #000 0 1.2rem, #0000 1.2rem 1.4rem); }
+body.blocky.right #bar { margin-left: auto; }
+body.blocky #done { border-radius: 0; background: #7bd44a; box-shadow: none; }
+/* departures */
+body.departures #panel { display: block; padding: 1.1rem 1.3rem .8rem; border: .35rem solid #2a2c31; border-radius: .9rem; background: rgb(16 17 20 / var(--alpha)); box-shadow: 0 .4rem 1rem #0006; text-align: left; }
+body.departures #board { display: block; }
+/* strip: along the edge of the screen */
+body.strip { align-items: flex-end; }
+body.strip #panel, body.strip.right #panel { flex-direction: row; width: 100%; max-width: none; height: 4.2rem; margin: 0; padding: 0; gap: 1.2rem; text-align: left; overflow: hidden; transform: translateY(3rem); }
+body.strip.shown #panel { transform: none; }
+body.strip #cover { width: 4.2rem; height: 4.2rem; border: none; border-radius: 0; animation: none; mask: none; }
+body.strip #words { display: flex; align-items: center; gap: 1.2rem; height: 4.2rem; padding-right: 1.4rem; }
+body.strip #cover[hidden] + #words { padding-left: 1.4rem; }
+body.strip #top { display: contents; }
+body.strip #top #title { flex: 0 1 auto; font-size: 1.7rem; line-height: 1.5; }
+body.strip #artist { flex: 0 1 auto; min-width: 0; font-size: 1.5rem; line-height: 1.5; }
+body.strip #likes { order: 2; margin-left: auto; font-size: 1.5rem; }
+body.strip #requester, body.strip #liker { order: 3; flex: none; font-size: 1.5rem; }
+body.strip #likes[hidden] ~ #requester { margin-left: auto; }
+body.strip #top:has(#likes[hidden]) ~ #requester { margin-left: auto; }
+body.strip #bar { position: absolute; left: 0; right: 0; bottom: 0; width: auto; height: .4rem; margin: 0; border: none; border-radius: 0; background: #0006; }
+body.strip #done { border-radius: 0; }
+
 /* end of parts */
 
 /* ?preview: something behind it, instead of your stream */
@@ -77,20 +138,24 @@ html.preview { background: linear-gradient(120deg, #35506b, #6b4a63 55%, #97724f
 </head>
 <body>
 <div id="panel">
+  <div id="tape"></div><div id="board"></div><div id="disc" class="disc"></div>
   <img id="cover" alt="" hidden>
   <div id="words">
+    <div id="tag">Now playing</div>
     <div id="top"><div id="title" class="line"><span></span></div><div id="likes" hidden></div></div>
     <div id="artist" class="line"><span></span></div>
-    <div id="requester" class="line" hidden><span><img id="avatar" alt="" hidden>Requested by <b></b></span></div>
+    <div id="requester" class="line" hidden><span><img id="avatar" alt="" hidden><i class="by">Requested by </i><i class="for">for </i><b></b></span></div>
     <div id="liker" class="line" hidden><span><b></b> likes this song</span></div>
     <div id="bar"><div id="done"></div></div>
   </div>
 </div>
+<script src="/shared.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
 const LIKER = 5;                     // seconds that it says who liked it
-const SIZES = { bar: [640, 140], card: [300, 410], words: [640, 100] };
+const SIZES = { bar: [640, 140], card: [300, 410], words: [640, 100], cassette: [290, 190], record: [460, 144], blocky: [410, 150], departures: [382, 142] };
+const LETTERS = 22, STRIP = 42;
 const SOMEBODY = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">' +
   '<path fill="#8b93a7" d="M0 0h20v20H0z"/><g fill="#fff"><circle cx="10" cy="7.5" r="3.6"/><circle cx="10" cy="20" r="7"/></g></svg>');
 const preview = new URLSearchParams(location.search).has("preview");
@@ -100,6 +165,7 @@ let now = null, shownId = null, look = "", got = 0, changing = false, style = 0;
 function scale() {
   const [w, h] = SIZES[look] || SIZES.bar;
   let size = Math.min(innerWidth / w, innerHeight / h) * 10;
+  if (look === "strip") size = Math.min(innerHeight / STRIP, innerWidth / 480) * 10;
   if (preview) size = Math.min(size, 12);
   document.documentElement.style.fontSize = size + "px";
   glide();
@@ -119,9 +185,11 @@ function glide() {
 function dress(s) {
   const body = document.body;
   if (look !== s.look.layout || body.classList.contains("right") !== (s.look.side === "right")) {
-    look = s.look.layout;
-    body.classList.remove("bar", "card", "words");
+    if (look) body.classList.remove(look);
+    look = s.look.layout in SIZES || s.look.layout === "strip" ? s.look.layout : "bar";
     body.classList.add(look);
+    board.clear();
+    picture(s);
     body.classList.toggle("right", s.look.side === "right");
     scale();
   }
@@ -143,6 +211,37 @@ function dress(s) {
     glide();
   }
   likes(s);
+  if (look === "cassette" && tape.set({ named: s.title, by: s.artist, for: $("liker").hidden ? who && "for " + who : "♥ " + $("liker").querySelector("b").textContent, hearts: s.likes ? "♥ " + s.likes : "" }))
+    glide();
+}
+
+// The looks with a cassette, a board or a record of their own.
+const tape = new Cassette($("tape")), board = new Board($("board"));
+const PLAIN = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path fill="#3a3f4d" d="M0 0h20v20H0z"/>' +
+  '<path fill="#fff" opacity=".6" d="M14 4v8.5a2 2 0 1 1-1-1.7V6.6l-5 1v6.4a2 2 0 1 1-1-1.7V5.4z"/></svg>');
+function picture(s) {
+  const src = s.cover ? `/cover?${s.id}-${s.cover}` : look === "record" || look === "blocky" ? PLAIN : "";
+  $("cover").hidden = !src;
+  if (src && $("cover").getAttribute("src") !== src) $("cover").src = src;
+}
+
+function clock(seconds) {
+  seconds = Math.max(0, Math.round(seconds));
+  const two = n => String(n).padStart(2, "0"), h = Math.floor(seconds / 3600), m = Math.floor(seconds / 60) % 60;
+  return (h ? h + ":" + two(m) : m) + ":" + two(seconds % 60);
+}
+
+let written = "";
+function departures(s, at) {
+  const liker = $("liker").hidden ? "" : $("liker").querySelector("b").textContent, who = liker || $("requester").querySelector("b").textContent;
+  const rows = [["Now", s.title], ["By", s.artist]].map(([tell, text]) => ({ parts: [{ name: "tell", text: tell }, { name: "name", size: LETTERS, text }] }));
+  if (s.look.requester || who) rows.push({ lit: !!liker, parts: [{ name: "tell", text: liker ? "Liked" : "For" }, { name: "for", size: LETTERS, text: who }] });
+  if (s.look.progress || s.likes) rows.push({ parts: [{ name: "tell", text: s.look.progress ? "Left" : "" }, { name: "time", size: 8, text: s.look.progress && s.length ? clock(s.length - at) : "" },
+    { name: "for", size: LETTERS - 9, text: s.likes ? "♥ " + s.likes : "" }] });
+  const about = JSON.stringify(rows);
+  if (about === written && board.shape) return;
+  written = about;
+  board.set(rows, document.body.classList.contains("shown"));
 }
 
 // A viewer used !like: hearts float up, and for a few seconds it says who it was.
@@ -189,18 +288,18 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
 async function change(s) {
   changing = true;
   const body = document.body, first = !body.classList.contains("shown");
-  const picture = new Image();
+  const loading = new Image();
   if (s.cover) {
-    picture.src = "/cover?" + s.id + "-" + s.cover;
-    await Promise.race([picture.decode().catch(() => {}), pause(1500)]);
+    loading.src = "/cover?" + s.id + "-" + s.cover;
+    await Promise.race([loading.decode().catch(() => {}), pause(1500)]);
   }
-  if (!first) { body.classList.add("changing"); await pause(260); }
+  const other = !(shownId || "").startsWith(s.id + "-");          // (only its cover came: the same cassette stays)
+  if (!first && (other || look !== "cassette")) { body.classList.add("changing"); await pause(260); }
   $("title").firstElementChild.textContent = s.title;
   $("artist").firstElementChild.textContent = s.artist;
   $("artist").hidden = !s.artist;
-  $("cover").hidden = !s.cover;
-  if (s.cover) $("cover").src = picture.src;
   dress(s);
+  picture(s);
   glide();
   shownId = s.id + "-" + s.cover;
   body.classList.remove("changing");
@@ -238,6 +337,8 @@ function progress() {
   if (now && now.song && now.length) {
     const at = now.position + (now.playing ? (performance.now() - got) / 1000 : 0);
     $("done").style.width = Math.min(100, at / now.length * 100) + "%";
+    if (look === "cassette") tape.far(now.look.progress ? Math.min(1, at / now.length) : .4);
+    if (look === "departures" && !changing) departures(now, at);
   } else $("done").style.width = "0";
 }
 

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <title>Queue</title>
+<link rel="stylesheet" href="/shared.css">
 <style>
-@font-face { font-family: "Pixelify Sans"; src: url("/fonts/PixelifySans.ttf"); font-weight: 400 700; }
 /* 1rem = 1/10 of the design's size unit: the script scales it to the size of the source in OBS. */
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; overflow: hidden; background: transparent; }
@@ -133,21 +133,6 @@ body.departures #for { width: auto; }
 body.departures.names #for { display: block; }
 body.departures #more { display: none; }
 body.departures #songs, body.departures.empty #songs { display: block; }
-.row { display: flex; margin-bottom: .35rem; }
-.row span { display: flex; flex: none; margin-right: 1rem; }
-.row span:last-child { margin-right: 0; }
-.cell { position: relative; flex: none; width: 1.2rem; height: 2.1rem; margin-right: .1rem; perspective: 8rem; font: 700 1.45rem/2.1rem Consolas, "Yu Gothic UI", "Malgun Gothic", monospace; text-align: center;
-        color: var(--board-ink, #f5e9c8); }
-.cell.wide { font-size: 1.1rem; }
-.cell b { position: absolute; left: 0; right: 0; height: 50%; overflow: hidden; font-weight: inherit; background: #26282e; backface-visibility: hidden; white-space: pre; }
-.cell .top { top: 0; border-radius: .2rem .2rem 0 0; background: #2b2d33; border-bottom: .1rem solid #0b0c0f; transform-origin: bottom; }
-.cell .low { bottom: 0; border-radius: 0 0 .2rem .2rem; background: #222429; transform-origin: top; }
-.cell i { font-style: normal; }
-.cell .low i { display: block; margin-top: -1.05rem; }
-.row .place .cell { color: var(--board-head, #ffb45c); }
-.row .for .cell { color: #9fe0b0; }
-.row.new .name .cell { color: #fff; }
-.row.new .cell b { background: #54481f; }
 body.departures .row .name { overflow: visible; }
 body.departures #how { padding: .4rem 0 0; font-size: 1.25rem; text-align: left; color: #ffffffa8; }
 body.departures #how b { color: var(--board-head, #ffb45c); }
@@ -199,6 +184,51 @@ body.ticker #strip { display: block; flex: 1; min-width: 0; overflow: hidden; }
 #belt .name { font-size: inherit; line-height: inherit; }
 #belt b { font-weight: 600; color: var(--accent); }
 #belt .new { color: var(--accent); }
+/* The list of events has some looks of its own; Arrivals is .departures.arrivals, and Guest book is .mixtape.guestbook. */
+/* bubbles: loose lines with a label */
+body.bubbles #panel, body.log #panel, body.receipt #panel { border: none; border-radius: 0; box-shadow: none; background: none; text-shadow: none; }
+body.bubbles #panel { padding: 0; font-style: normal; }
+body.bubbles #head { display: none; }
+body.bubbles #songs { display: flex; flex-direction: column; align-items: flex-start; gap: .8rem; }
+body.bubbles.right #songs { align-items: flex-end; }
+body.bubbles .song { width: auto; max-width: 100%; gap: 1rem; padding: .5rem 1.8rem .5rem .6rem; border-radius: 3rem; background: var(--bubble, rgb(var(--back) / var(--alpha))); }
+body.bubbles .song.new { animation: none; }
+body.bubbles .song:not(.gone):first-child { box-shadow: 0 0 0 .2rem var(--kind, var(--accent)); }
+body.bubbles .song .number { min-width: 0; padding: .3rem 1rem; border-radius: 2rem; font-size: 1.15rem; font-weight: 800; line-height: 1.6; letter-spacing: .03rem; background: var(--kind, var(--accent)); color: #111; }
+body.bubbles .words { display: flex; align-items: baseline; gap: .9rem; }
+body.bubbles .name { font-size: 1.7rem; }
+body.bubbles .who { flex: none; font-size: 1.4rem; }
+/* log: like the messages in a block game (Blocky) */
+body.log #panel { width: auto; max-width: calc(100vw - 2rem); padding: .8rem 1.2rem; background: rgb(0 0 0 / calc(var(--alpha) * .6)); font-family: "Pixelify Sans", Consolas, "Yu Gothic UI", "Malgun Gothic", monospace; font-variant-ligatures: none; }
+body.log.right { justify-content: flex-end; }
+body.log #head, body.log .number { display: none; }
+body.log .song { padding: 0; border-radius: 0; }
+body.log .words { display: flex; gap: .7rem; text-align: left; font-size: 1.9rem; line-height: 1.5; text-shadow: .2rem .2rem 0 #222; }
+body.log .name { flex: none; max-width: 60%; font-size: inherit; font-weight: 400; line-height: inherit; color: var(--kind); }
+body.log .who { font-size: inherit; line-height: inherit; color: #ffff55; }
+/* receipt: from a till */
+body.receipt #panel { width: 27rem; margin: 0 1rem; padding: 1.2rem 1.7rem 2.2rem; background: #fdfcf6; color: #222; font: 1.6rem/1.5 Consolas, "Yu Gothic UI", "Malgun Gothic", monospace;
+         clip-path: polygon(0 0, 100% 0, 100% calc(100% - 1rem), 95% 100%, 90% calc(100% - 1rem), 85% 100%, 80% calc(100% - 1rem), 75% 100%, 70% calc(100% - 1rem), 65% 100%, 60% calc(100% - 1rem), 55% 100%, 50% calc(100% - 1rem),
+           45% 100%, 40% calc(100% - 1rem), 35% 100%, 30% calc(100% - 1rem), 25% 100%, 20% calc(100% - 1rem), 15% 100%, 10% calc(100% - 1rem), 5% 100%, 0 calc(100% - 1rem)); transform: translateY(-3rem); }
+body.receipt.shown #panel { transform: none; }
+body.receipt.right { justify-content: flex-end; }
+body.receipt #head { padding: 0 0 .4rem; margin-bottom: .5rem; border-bottom: .1rem dashed #888; }
+body.receipt #title { font-size: 1.6rem; font-style: normal; text-align: center; text-transform: uppercase; text-shadow: none; color: inherit; }
+body.receipt #songs::after { content: "thank you!"; display: block; margin-top: .6rem; padding-top: .4rem; border-top: .1rem dashed #888; text-align: center; }
+body.receipt .song, body.receipt.right .song { flex-direction: row; padding: 0; border-radius: 0; }
+body.receipt .number { display: none; }
+body.receipt .words { display: flex; justify-content: space-between; gap: 1rem; text-align: left; }
+body.receipt .name { font-size: inherit; font-weight: 400; line-height: inherit; }
+body.receipt .who { flex: none; max-width: 55%; font-size: inherit; line-height: inherit; color: inherit; }
+body.arrivals.names #for { width: auto; }
+body.arrivals #title { width: calc(1.3rem * 16 + 1rem); }
+body.arrivals #head { padding-left: 0; }
+body.guestbook #head { background: var(--tape, #4b9a6a); }
+body.guestbook .number { display: none; }
+body.guestbook .who.artist { display: block; color: #c0392b; }
+.song.follow { --kind: #57c98a; } .song.sub { --kind: #f2b84b; } .song.gift { --kind: #b07cff; } .song.raid { --kind: #ff8a5b; } .song.bits { --kind: #5bc8ff; }
+.song.reward { --kind: #5b9bff; } .song.sound { --kind: #ff6ba9; } .song.command { --kind: #9aa3b2; } .song.goal { --kind: #f2b84b; }
+#belt .kind { font-size: .82em; font-weight: 700; letter-spacing: .04em; }
 [hidden] { display: none !important; }
 
 /* end of parts */
@@ -219,25 +249,29 @@ html.preview { background: linear-gradient(120deg, #35506b, #6b4a63 55%, #97724f
   <div id="strip"><div id="belt"></div></div>
   <div id="how" hidden>Request a song: <b></b> and its name</div>
 </div>
+<script src="/shared.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
 const SLIDE = 450, LIGHT = 4000, ASK = 800;     // milliseconds
 const preview = new URLSearchParams(location.search).has("preview");
-// The same page shows what happened on stream (Stream helper), at /events/list.
-const PART = /\/events\/list\/?$/.test(location.pathname) || /\/eventlist\/?$/.test(location.pathname) ? "/eventlist" : "/queue";
 if (preview) document.documentElement.classList.add("preview");
 const rows = new Map();              // id of a song -> its element
-const LOOKS = ["list", "covers", "next", "departures", "blocky", "mixtape", "line", "ticker"];
-const BOARD = [22, 10];              // letters on a row of the departures: a song, and who it's for
+// The same page shows what happened on stream (Stream helper), at /events/list.
+const PART = /\/events\/list\/?$/.test(location.pathname) || /\/eventlist\/?$/.test(location.pathname) ? "/eventlist" : "/queue";
+const LOOKS = ["list", "covers", "next", "departures", "blocky", "mixtape", "line", "ticker", "bubbles", "log", "receipt"];
+// Looks of the list of events that are made with one of the queue, or have another name here; and the title when the user has none of their own.
+const EVENTS = { arrivals: "departures", guestbook: "mixtape", blocky: "log" }, TITLES = { arrivals: "Arrivals", guestbook: "Guest book", receipt: "Today's stream" };
+const KINDS = { follow: "#57c98a", sub: "#f2b84b", gift: "#b07cff", raid: "#ff8a5b", bits: "#5bc8ff", goal: "#f2b84b", reward: "#5b9bff", sound: "#ff6ba9", command: "#9aa3b2" };
+const BOARD = PART === "/eventlist" ? [16, 14] : [22, 10];              // letters on a row of the departures: a song, and who it's for
 const ASKED = ["list", "departures"];       // those say how to request a song under their songs
 let now = null, style = 0, first = true, layout = "list";
 
 // How large the design of a look is: the same as in window.py.
 function design() {
   const songs = now ? now.look.songs : 5;
-  return { covers: [Math.max(440, 66 + 122 * songs), 250], next: [440, 160], departures: [482, 100 + 25 * songs], mixtape: [350, 86 + 26 * Math.max(4, songs)],
-           blocky: [Math.max(300, 40 + 50 * songs), 140] }[layout];
+  return { covers: [Math.max(440, 66 + 122 * songs), 250], next: [440, 160], departures: [PART === "/eventlist" ? 452 : 482, 100 + 25 * songs], mixtape: [350, 86 + 26 * Math.max(4, songs)],
+           blocky: [Math.max(300, 40 + 50 * songs), 140], bubbles: [400, 30 + 46 * songs], log: [420, 50 + 29 * songs], receipt: [290, 150 + 24 * songs] }[layout];
 }
 
 function scale() {
@@ -276,21 +310,24 @@ function example(s) {
 }
 
 function dress(s) {
-  const body = document.body, look = s.look, other = LOOKS.includes(look.layout) ? look.layout : "list";
+  const body = document.body, look = s.look, events = PART === "/eventlist", named = events && EVENTS[look.layout] || look.layout;
+  const other = LOOKS.includes(named) ? named : "list";
   const changed = other + look.songs !== dressed, empty = !s.songs.length;
   dressed = other + look.songs;
   if (other !== layout) {                       // another look: everything new
     layout = other;
     rows.clear();
     for (const id of ["songs", "hotbar", "belt"]) $(id).replaceChildren();
-    board = [];
+    board.clear();
     belted = "";
     first = true;
   }
   for (const one of LOOKS) body.classList.toggle(one, layout === one);
+  for (const one of ["arrivals", "guestbook"]) body.classList.toggle(one, events && look.layout === one);
   body.classList.toggle("empty", empty);
   body.classList.toggle("bald", !look.covers);
-  body.classList.toggle("names", !!look.who);
+  body.classList.toggle("names", !!look.who || events);
+  $("for").textContent = events ? "What" : "For";
   body.classList.toggle("up", layout === "list" && look.order === "up");
   body.classList.toggle("right", look.side === "right");
   body.classList.toggle("bare", !look.back);
@@ -300,7 +337,7 @@ function dress(s) {
   const text = "body {" + colors.map(([name, value]) => `--${name}: ${value};`).join(" ") + "}";
   if ($("colors").textContent !== text) $("colors").textContent = text;
   const set = (box, value) => { if (box.textContent !== value) box.textContent = value; };
-  set($("title"), look.title);
+  set($("title"), events && look.title === "Events" && TITLES[look.layout] || look.title);
   set($("more"), s.more ? "+ " + s.more + " more" : "");
   $("head").hidden = !look.title && (!s.more || layout !== "list" && layout !== "covers");
   if (s.command) for (const id of ["how", "none"]) set($(id).querySelector("b"), s.command);      // (while it leaves, it still says it)
@@ -341,6 +378,17 @@ function ask(on) {
   move.onfinish = () => { how.hidden = !on; askMove = null; };
 }
 
+// What happened, in the words of a look.
+function phrase(song, way) {
+  const text = song.artist || "", n = (text.match(/\d+/) || [""])[0], many = `${n || 1} sub${n > 1 ? "s" : ""}`;
+  const found = {
+    log: { raid: `raided with ${n} viewers`, sub: n ? `subscribed for ${n} months` : "subscribed", gift: "gave " + many, bits: `dropped ${n} Bits`, follow: "joined the game",
+           goal: "reached a goal: " + text, reward: "used " + text, sound: "played " + text },
+    mixtape: { raid: "came with " + n, sub: n ? `♥ ${n} months` : "♥ subscribed", gift: "gave " + many, bits: n + " Bits", follow: "is new here", goal: "goal: " + text },
+    short: { raid: "raid " + n, sub: n ? "sub " + n : "sub", gift: "gift " + (n || 1), bits: "bits " + n, follow: "follow", goal: "goal" } }[way];
+  return found && song.kind in found ? found[song.kind] : text;
+}
+
 const EMPTY = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">' +
   '<path fill="#fff" opacity=".55" d="M14 4v8.5a2 2 0 1 1-1-1.7V6.6l-5 1v6.4a2 2 0 1 1-1-1.7V5.4z"/></svg>');
 
@@ -361,7 +409,7 @@ function fill(row, song, number, look) {
   part("name").textContent = song.title;
   row.classList.toggle("asked", !!song.who);
   who.classList.toggle("artist", !song.who);
-  who.textContent = song.who ? "" : song.artist;
+  who.textContent = song.who ? "" : song.kind ? phrase(song, layout === "receipt" ? "short" : layout) : song.artist;
   if (song.who) {
     const text = document.createElement("i"), name = document.createElement("b");
     text.textContent = "Requested by ";
@@ -375,59 +423,17 @@ function fill(row, song, number, look) {
 }
 
 // ------------------------------------------------ departures: a board with a fixed number of rows, whose letters turn over
-let board = [];
-function half(name, text) {
-  const one = document.createElement("b"), inside = document.createElement("i");
-  one.className = name;
-  inside.textContent = text;
-  one.append(inside);
-  return one;
-}
-
-function turn(cell, was, text, wait) {
-  const top = half("top", was), low = half("low", text);
-  cell.replaceChildren(half("top", text), half("low", was), top, low);
-  top.animate([{ transform: "rotateX(0)" }, { transform: "rotateX(-90deg)" }], { duration: 130, delay: wait, easing: "ease-in", fill: "both" });
-  low.animate([{ transform: "rotateX(90deg)" }, { transform: "rotateX(0)" }], { duration: 130, delay: wait + 130, easing: "ease-out", fill: "both" })
-    .onfinish = () => { if (low.isConnected) cell.replaceChildren(half("top", text), half("low", text)); };
-}
-
+const board = new Board(document.createElement("div"));
 function departures(s) {
-  const box = $("songs"), look = s.look, size = look.who ? [1, ...BOARD] : [1, BOARD[0] + BOARD[1]], moving = document.body.classList.contains("shown") && !first;
-  if (board.length !== look.songs || board.wide !== size.length) {
-    board = Array.from({ length: look.songs }, (_, i) => {
-      const row = document.createElement("div");
-      row.className = "row";
-      const cells = size.map((many, part) => {
-        const span = document.createElement("span");
-        span.className = ["place", "name", "for"][part];
-        const all = Array.from({ length: look.songs > 9 && !part ? 2 : many }, () => document.createElement("div"));
-        for (const cell of all) { cell.className = "cell"; cell.append(half("top", " "), half("low", " ")); }
-        span.append(...all);
-        row.append(span);
-        return all;
-      });
-      return { row, cells, text: cells.map(all => all.map(() => " ")) };
-    });
-    board.wide = size.length;
-    box.replaceChildren(...board.map(one => one.row));
-  }
-  board.forEach((one, i) => {
+  const look = s.look, wide = look.songs > 9 ? 2 : 1;
+  if (board.box !== $("songs")) board.box = $("songs");
+  board.set(Array.from({ length: look.songs }, (_, i) => {
     const song = s.songs[i], empty = !s.songs.length && i === 0;
-    const words = [String(i + 1), song ? song.title : empty ? nothing(s) : "", song ? song.who : empty ? s.command : ""];
-    one.row.classList.toggle("new", !!(song && song.fresh));
-    one.cells.forEach((all, part) => {
-      let text = Array.from((words[part] || "").toUpperCase());
-      if (text.length > all.length) text = [...text.slice(0, all.length - 1), "…"];
-      all.forEach((cell, n) => {
-        const fresh = text[n] || " ", was = one.text[part][n];
-        if (fresh === was) return;
-        one.text[part][n] = fresh;
-        cell.classList.toggle("wide", fresh.codePointAt(0) > 0x2e7f);
-        if (moving) turn(cell, was, fresh, i * 90 + n * 22); else cell.replaceChildren(half("top", fresh), half("low", fresh));
-      });
-    });
-  });
+    const parts = [{ name: "place", size: wide, text: i + 1 }, { name: "name", size: look.who || PART === "/eventlist" ? BOARD[0] : BOARD[0] + BOARD[1], text: song ? song.title : empty ? nothing(s) : "" }];
+    if (look.who || song && song.kind) parts.push({ name: "for", size: BOARD[1], text: song ? song.kind ? phrase(song, "short") : song.who : empty ? s.command : "" });
+    return { lit: song && song.fresh, parts };
+  }).map(row => PART === "/eventlist" ? { lit: row.lit, parts: [row.parts[1], row.parts[2] || { name: "for", size: BOARD[1], text: "" }] } : row),
+    document.body.classList.contains("shown") && !first);
 }
 
 // ------------------------------------------------ blocky: slots; the first song is in the hand, or the one that just came in
@@ -464,13 +470,14 @@ function blocky(s) {
 const SPEED = 7;                     // rem per second
 let belted = "", beltMove = null, piece = 0;
 function ticker(s) {
-  const about = JSON.stringify([s.songs.map(song => [song.title, song.who, song.fresh]), s.command, nothing(s), innerWidth, innerHeight]);
+  const about = JSON.stringify([s.songs.map(song => [song.id, song.title, song.who, song.fresh]), s.command, nothing(s), innerWidth, innerHeight]);
   if (about === belted) return;
   belted = about;
   const add = (box, tag, name, text) => { const one = document.createElement(tag); one.className = name; one.textContent = text; box.append(one); return one; };
   const one = document.createElement("div"), dot = () => add(one, "span", "dot", "   •   ");
   one.className = "piece";
   for (const song of s.songs) {
+    if (song.kind) { add(one, "span", "kind", song.label.toUpperCase()).style.color = KINDS[song.kind] || ""; add(one, "span", "", " "); }
     add(one, "span", song.fresh ? "name new" : "name", song.title);
     if (song.who) { add(one, "span", "", "  for "); add(one, "b", "", song.who); }
     dot();

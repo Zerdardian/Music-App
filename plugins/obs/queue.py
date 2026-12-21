@@ -9,6 +9,7 @@ KEPT = 60                   # covers in memory
 AGAIN = 5                   # seconds before looking for a cover again
 TRIES = 4
 EVERY = 0.5                 # seconds
+NEXT = 3                    # songs on the big screen
 FRESH = 3                   # seconds: so long a song in Up next is new
 
 
@@ -21,6 +22,7 @@ class Queue:
         self._looked = 0.0
         self._looking = False
         self._state = {"on": False, "songs": [], "more": 0, "command": ""}
+        self.next = []                  # what comes after this song, for the big screen: [{"title", "who"}]
 
     def _requests(self):
         """({path: who requested it}, how to request a song or ""), from the Twitch plugin."""
@@ -43,8 +45,9 @@ class Queue:
     def _make(self):
         settings = self.plugin.settings
         asked, command = self._requests()
-        songs = self.api.coming_up(settings["queue_songs"])
-        waiting = [s for s in songs if s["queued"]]
+        everything = self.api.coming_up(max(NEXT, settings["queue_songs"]))
+        waiting = [s for s in everything if s["queued"]]
+        songs = everything[:max(len(waiting), settings["queue_songs"])]
         requested = [s for s in waiting if s["path"] in asked]
         now, since = time.monotonic(), self._since
         self._since = {s["path"]: -FRESH if since is None else since.get(s["path"], now) for s in waiting}
@@ -55,6 +58,8 @@ class Queue:
             songs = waiting
         elif settings["queue_only"] and not requested:
             songs = waiting = []
+        after = everything if songs and settings["queue_what"] == "all" else songs
+        self.next = [{"title": s["title"], "who": asked.get(s["path"], "") if settings["queue_who"] else ""} for s in after[:NEXT]]
         shown = songs[:settings["queue_songs"]]
         about = [(song, self._about(song["path"])) for song in shown]
         on = bool(shown) or bool(command) and settings["queue_open"]      # (open for requests: it stays, also without songs)

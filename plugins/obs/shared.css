@@ -1,0 +1,42 @@
+/* What several pages have: the letters of a station board, a cassette and a record. They're drawn in --u, so a page can make them larger. */
+@font-face { font-family: "Pixelify Sans"; src: url("/fonts/PixelifySans.ttf"); font-weight: 400 700; }
+body { --u: 1rem; }
+/* a board: rows of letters that turn over */
+.row { display: flex; align-items: center; margin-bottom: calc(var(--u) * .35); }
+.row > span { display: flex; flex: none; margin-right: var(--u); }
+.row > span:last-child { margin-right: 0; }
+.row > .tell { display: block; width: calc(var(--u) * 5.4); margin: 0; font: 700 calc(var(--u) * 1.1) "Segoe UI", sans-serif; letter-spacing: .1em; text-transform: uppercase; color: var(--board-head, #ffb45c); }
+.cell { position: relative; flex: none; width: calc(var(--u) * 1.2); height: calc(var(--u) * 2.1); margin-right: calc(var(--u) * .1); perspective: calc(var(--u) * 8);
+        font: 700 calc(var(--u) * 1.45)/calc(var(--u) * 2.1) Consolas, "Yu Gothic UI", "Malgun Gothic", monospace; text-align: center; color: var(--board-ink, #f5e9c8); }
+.cell.wide { font-size: calc(var(--u) * 1.1); }
+.cell b { position: absolute; left: 0; right: 0; height: 50%; overflow: hidden; font-weight: inherit; background: #26282e; backface-visibility: hidden; white-space: pre; }
+.cell .top { top: 0; border-radius: calc(var(--u) * .2) calc(var(--u) * .2) 0 0; background: #2b2d33; border-bottom: calc(var(--u) * .1) solid #0b0c0f; transform-origin: bottom; }
+.cell .low { bottom: 0; border-radius: 0 0 calc(var(--u) * .2) calc(var(--u) * .2); background: #222429; transform-origin: top; }
+.cell i { font-style: normal; }
+.cell .low i { display: block; margin-top: calc(var(--u) * -1.05); }
+.row .place .cell, .row .time .cell { color: var(--board-head, #ffb45c); }
+.row .for .cell { color: #9fe0b0; }
+.row.new .name .cell { color: #fff; }
+.row.new .cell b { background: #54481f; }
+/* a cassette: the reels turn, and the tape goes from one to the other */
+.tape { position: relative; width: calc(var(--u) * 26.2); height: calc(var(--u) * 16.6); flex: none; text-align: left; text-shadow: none; filter: drop-shadow(0 calc(var(--u) * .5) calc(var(--u) * .7) #0007); }
+.tape svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tape .turn { animation: reel 4s linear infinite; }
+body.paused .tape .turn, body.paused .disc { animation-play-state: paused; }
+@keyframes reel { to { transform: rotate(-1turn); } }
+.tape .sheet { fill: var(--tape-paper, #fbf6e6); } .tape .one { fill: var(--tape-one, #5b8dd6); } .tape .two { fill: var(--tape-two, #8fe0d0); }
+.tape .ink { position: absolute; left: calc(var(--u) * 2.3); right: calc(var(--u) * 2.3); top: calc(var(--u) * 1.15); height: calc(var(--u) * 2.4); display: flex; align-items: baseline; gap: calc(var(--u) * 1);
+             font: calc(var(--u) * 1.45)/1.6 "Segoe Print", "Comic Sans MS", "Yu Gothic UI", "Malgun Gothic", cursive; color: #26324f; }
+.tape .ink div { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tape .named { flex: 1; min-width: 0; }
+.tape .by { flex: none; max-width: 45%; font-size: .76em; color: #5a6684; }
+.tape .stripe { position: absolute; left: calc(var(--u) * 2.3); right: calc(var(--u) * 2.3); top: calc(var(--u) * 8.7); display: flex; justify-content: center; gap: calc(var(--u) * 1.4);
+                font: 600 calc(var(--u) * 1.25)/calc(var(--u) * 2.2) "Segoe UI", sans-serif; color: #fff; white-space: nowrap; }
+.tape .stripe .for { overflow: hidden; text-overflow: ellipsis; }
+.tape .stripe .hearts { flex: none; }
+/* a record, with the cover in the middle */
+.disc { position: relative; width: calc(var(--u) * 11.4); height: calc(var(--u) * 11.4); flex: none; border-radius: 50%; box-shadow: 0 calc(var(--u) * .4) calc(var(--u) * 1.2) #0007; animation: disc 3.6s linear infinite;
+        background: conic-gradient(#fff0 0 10%, #fff3 14%, #fff0 20% 60%, #fff2 65%, #fff0 71%), repeating-radial-gradient(circle, #17181c 0 1.8%, #26282f 1.8% 3%); }
+.disc::before { content: ""; position: absolute; inset: 32%; border-radius: 50%; background: var(--cover) center / cover, var(--accent); }
+.disc::after { content: ""; position: absolute; inset: 48%; border-radius: 50%; background: #111; }
+@keyframes disc { to { transform: rotate(1turn); } }

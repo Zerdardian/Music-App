@@ -81,6 +81,7 @@ DEFAULTS = {"port": 8767,
             "queue_own_style": True,
             # The big screen
             "big_count": True, "big_album": True, "big_likes": True,
+            "big_look": "side",     # one of links.BIG
             "big_back": "cover",    # cover (blurred), color (of the cover), dark or none
             "big_own_style": True,
             "alert_own_style": True,    # (its choices are those of the plugin that shows it)
@@ -89,7 +90,7 @@ DEFAULTS = {"port": 8767,
             "chat_own_style": True,     # for the chat of Stream helper
             "variations": [],       # the user's own ones of an alert, see variations.py
             "style": "standard",    # for all of them, see styles.py
-            **dict.fromkeys(STYLE_OF, ""),      # one for only the song, the countdown, the queue or the big screen
+            **dict.fromkeys(STYLE_OF, ""),      # one for only the song, the countdown, …
             # The music follows the scenes in OBS, see scenes.py
             "soon_stream": "no",    # “Starting soon” also starts the stream: no, now or end, see golive.py
             "switch_soon": "", "switch_start": "", "switch_break": "",      # scenes to go to, see switching.py
@@ -272,7 +273,8 @@ class Overlay:
         """The variations of an alert that the user made, and those of the style in use."""
         mine = self.settings["variations"]
         known = {one["id"] for one in mine}
-        return mine + [one for one in self.styles.variations(self.settings["style"]) if one["id"] not in known]
+        return mine + [one for style in dict.fromkeys(self.style_of(part) for part in ("alert", "events"))
+                       for one in self.styles.variations(style) if one["id"] not in known]
 
     def edit_alert(self, name="", part="alert"):
         """Open the CSS of the alerts (part "events": those of Stream helper), with something to start from for a sound with this name."""
@@ -389,7 +391,8 @@ class Overlay:
             **big, "style": self._styles["big"], "album": song["album"] if song else "",
             "likes": likes.get("count", 0) if self.settings["big_likes"] else 0,
             "count": count if self.settings["big_count"] else None,
-            "look": {"album": self.settings["big_album"], "back": self.settings["big_back"]}}
+            "requester": request["user"] if self.settings["requester"] else "", "next": self.queue.next,
+            "look": {"look": self.settings["big_look"], "album": self.settings["big_album"], "back": self.settings["big_back"]}}
 
         self.chat_changed()
         self.server.states["eventlist"] = {**self.event_list.state(), "style": self._styles["eventlist"], "colors": colors}

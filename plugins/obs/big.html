@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Big screen</title>
+<link rel="stylesheet" href="/shared.css">
 <style>
 /* 1rem = 1/10 of the design's size unit: the script scales it to the size of the source in OBS. */
 * { box-sizing: border-box; margin: 0; }
@@ -42,6 +43,94 @@ body.over #time { font-size: 11rem; line-height: 1.4; color: var(--accent); }
 body.alone #words { text-align: center; }
 /* no background: a shadow keeps it readable */
 body.none #panel { text-shadow: 0 .3rem .8rem #000, 0 0 2rem #000c; }
+/* The looks (the one above is Side by side). Each has a class of its own. #deck, #tape, #board and #next are only in some of them. */
+#deck, #tape, #board, #next { display: none; }
+/* middle: everything under each other */
+body.middle #panel { inset: 3rem 11rem; padding: 0 6rem; flex-direction: column; justify-content: center; gap: 2.2rem; }
+body.middle #cover { width: 44rem; height: 44rem; }
+body.middle:not(.counting) #cover { width: 60rem; height: 60rem; }
+body.middle #words { flex: none; display: flex; flex-direction: column; align-items: center; width: 100%; max-width: 150rem; text-align: center; }
+body.middle #words, body.count #words { border: none; padding: 0; }
+body.middle #count { order: 2; margin: 1.4rem 0 0; }
+body.middle #label { font-size: 3.4rem; }
+body.middle #time { font-size: 12rem; line-height: 1.05; color: var(--accent); }
+body.middle #title { font-size: 7rem; line-height: 1.2; -webkit-line-clamp: 1; }
+body.middle #artist { font-size: 4rem; -webkit-line-clamp: 1; }
+body.middle #likes { font-size: 3.2rem; margin-top: .4rem; }
+body.middle #bar, body.middle #times, body.turntable #bar, body.turntable #times, body.blocky #bar, body.blocky #times, body.count #bar, body.count #times,
+body.full #bar, body.full #times, body.cassette #bar, body.cassette #times { display: none; }
+/* turntable: a record player */
+body.turntable #cover, body.blocky #cover, body.departures #cover, body.count #cover, body.full #cover, body.cassette #cover { display: none; }
+body.turntable, body.full { --u: 6.9rem; }
+body.turntable:not(.none) #back { background: linear-gradient(#2e2420, #1b1512); }
+body.turntable #back div, body.blocky #back div { display: none; }
+body.turntable #panel, body.blocky #panel, body.full #panel, body.departures #panel { inset: 0; margin: 0; padding: 0 12rem; border: none; border-radius: 0; background: none; box-shadow: none; --text: #fff; --soft: #ffffffb8; color: var(--text); }
+body.turntable #deck { display: block; position: relative; flex: none; width: 100rem; height: 87rem; border-radius: 4rem; background: linear-gradient(#8a5a38, #6b4228); box-shadow: 0 3rem 8rem #000a; }
+#deck .disc { position: absolute; left: 4rem; top: 4.2rem; }
+body.turntable.over #time { font-size: 8rem; }
+body.cassette.over #time { font-size: 9.6rem; }
+#arm { position: absolute; left: 74rem; top: 2rem; width: 24rem; height: 70rem; overflow: visible; transform-origin: 16.5rem 10rem; transform: rotate(calc(var(--far, 0) * 17deg)); transition: transform 1.2s ease; }
+body.alone #deck .disc { animation: none; }
+/* blocky: a night of blocks */
+body.blocky:not(.none) #back { background:
+    linear-gradient(#f3f0d8, #f3f0d8) 172rem 6rem / 12rem 12rem no-repeat,
+    radial-gradient(circle, #fff9 0 .5rem, #0000 .6rem) 12rem 6rem / 43rem 31rem, radial-gradient(circle, #fff6 0 .4rem, #0000 .5rem) 31rem 21rem / 59rem 37rem, linear-gradient(#141a3a, #3a3f78 80%); }
+#ground { position: absolute; left: 0; bottom: 0; width: 100%; height: 30rem; display: none; }
+body.blocky #ground { display: block; }
+body.blocky #panel { padding: 0 12rem 22rem; font-family: "Pixelify Sans", Consolas, "Yu Gothic UI", "Malgun Gothic", monospace; font-variant-ligatures: none; }
+body.blocky #words { max-width: 146rem; text-align: center; }
+body.blocky #label { font-size: 7rem; color: #ddd; text-shadow: .8rem .8rem 0 #222; }
+body.blocky #time { font-size: 26rem; font-weight: 400; font-style: normal; line-height: 1; color: #ffff55; text-shadow: 1.8rem 1.8rem 0 #3f3f15; }
+body.blocky.over #time { font-size: 14rem; line-height: 1.4; }
+body.blocky #title { font-size: 8.6rem; font-weight: 400; font-style: normal; text-shadow: .9rem .9rem 0 #222; -webkit-line-clamp: 1; }
+body.blocky #artist { font-size: 5.4rem; color: #55ffff; text-shadow: .6rem .6rem 0 #222; -webkit-line-clamp: 1; padding-bottom: .6rem; }
+body.blocky:not(.counting) #title { font-size: 14rem; -webkit-line-clamp: 2; }
+body.blocky:not(.counting) #artist { font-size: 8rem; }
+body.blocky #likes { font-weight: 400; font-size: 5rem; }
+/* departures: a board with the songs that come next */
+body.departures { --u: 3.7rem; }
+body.departures #words { display: none; }
+body.departures #board { display: block; padding: 4.4rem 5rem 2.8rem; border: 1.2rem solid #2a2c31; border-radius: 3rem; background: #101114; box-shadow: 0 3rem 8rem #0009; }
+body.departures .row { margin-bottom: 1.8rem; }
+body.departures .row:first-child { margin-bottom: 4rem; justify-content: space-between; }
+body.departures .row:first-child .tell { width: auto; flex: 1; font-size: 4.8rem; text-shadow: none; }
+body.departures .row > .tell { width: 17rem; font-size: 3.2rem; color: #ffffffa0; text-shadow: none; }
+body.departures .row:first-child > .tell { color: var(--board-head, #ffb45c); }
+/* count: the time, large */
+body.count #panel { flex-direction: column; justify-content: center; gap: 0; }
+body.count #words { flex: none; display: flex; flex-direction: column; align-items: center; max-width: none; width: 100%; text-align: center; }
+body.count #label { font-size: 8rem; }
+body.count #time { font-size: 44rem; font-weight: 800; line-height: 1; }
+body.count.long #time { font-size: 34rem; }
+body.count.over #time { font-size: 18rem; line-height: 1.5; }
+body.count #count { margin-bottom: 5rem; }
+body.count #song { display: flex; align-items: center; gap: 2.4rem; max-width: 130rem; padding: 1.4rem 5rem 1.4rem 1.4rem; border-radius: 9rem; background: #0007; --text: #fff; --soft: #ffffffb8; color: var(--text); }
+body.count #song[hidden] { display: none; }
+body.count #song::before { content: ""; flex: none; width: 10rem; height: 10rem; border-radius: 50%; background: var(--cover) center / cover, var(--accent); }
+body.count #title { font-size: 4.8rem; -webkit-line-clamp: 1; }
+body.count #artist { font-size: 4rem; margin: 0; -webkit-line-clamp: 1; flex-shrink: 2; }
+body.count #likes { margin: 0; flex: none; }
+/* full: the cover fills the screen */
+body.full #back div { display: block; inset: 0; filter: none; }
+body.full.none #back { display: block; background: none; }
+body.full #back::after { content: ""; position: absolute; inset: 45% 0 0; border: none; background: linear-gradient(#0000, #000d); }
+body.full #panel { align-items: flex-end; padding: 0 9rem 7rem; text-shadow: 0 .3rem 1.4rem #000a; }
+body.full #words { display: flex; align-items: flex-end; gap: 8rem; max-width: none; text-align: left; }
+body.full #song { flex: 1; min-width: 0; }
+body.full #count { order: 2; flex: none; margin: 0 0 0 auto; text-align: right; }
+body.full #label { font-size: 4rem; }
+body.full #time { font-size: 16rem; line-height: 1; }
+body.full.over #time { font-size: 9rem; }
+body.full #title { font-size: 10rem; line-height: 1.15; }
+body.full #artist { font-size: 5rem; }
+/* cassette */
+body.cassette { --u: 3.5rem; }
+body.cassette #tape { display: block; }
+body.cassette #panel { gap: 8rem; padding: 0 11rem; }
+body.cassette #words { flex: 0 1 70rem; }
+body.cassette.counting #title, body.cassette.counting #artist { display: none; }
+body.cassette #next { display: -webkit-box; margin-top: 3rem; font-size: 4rem; line-height: 1.4; color: var(--soft); }
+#next[hidden] { display: none !important; }
 [hidden] { display: none !important; }
 
 /* end of parts */
@@ -53,8 +142,11 @@ html.preview { background: linear-gradient(120deg, #35506b, #6b4a63 55%, #97724f
 <style id="own"></style>
 </head>
 <body>
-<div id="back"><div></div><div></div></div>
+<div id="back"><div></div><div></div><svg id="ground" viewBox="0 0 1920 300" preserveAspectRatio="none" shape-rendering="crispEdges"><path fill="#7a5638" d="M0 80h128v220h-128z"/><path fill="#5f9e3c" d="M0 80h128v40h-128z"/><path fill="#7a5638" d="M128 80h128v220h-128z"/><path fill="#5f9e3c" d="M128 80h128v40h-128z"/><path fill="#7a5638" d="M256 150h128v150h-128z"/><path fill="#5f9e3c" d="M256 150h128v40h-128z"/><path fill="#7a5638" d="M384 150h128v150h-128z"/><path fill="#5f9e3c" d="M384 150h128v40h-128z"/><path fill="#7a5638" d="M512 190h128v110h-128z"/><path fill="#5f9e3c" d="M512 190h128v40h-128z"/><path fill="#7a5638" d="M640 190h128v110h-128z"/><path fill="#5f9e3c" d="M640 190h128v40h-128z"/><path fill="#7a5638" d="M768 190h128v110h-128z"/><path fill="#5f9e3c" d="M768 190h128v40h-128z"/><path fill="#7a5638" d="M896 190h128v110h-128z"/><path fill="#5f9e3c" d="M896 190h128v40h-128z"/><path fill="#7a5638" d="M1024 190h128v110h-128z"/><path fill="#5f9e3c" d="M1024 190h128v40h-128z"/><path fill="#7a5638" d="M1152 190h128v110h-128z"/><path fill="#5f9e3c" d="M1152 190h128v40h-128z"/><path fill="#7a5638" d="M1280 150h128v150h-128z"/><path fill="#5f9e3c" d="M1280 150h128v40h-128z"/><path fill="#7a5638" d="M1408 150h128v150h-128z"/><path fill="#5f9e3c" d="M1408 150h128v40h-128z"/><path fill="#7a5638" d="M1536 80h128v220h-128z"/><path fill="#5f9e3c" d="M1536 80h128v40h-128z"/><path fill="#7a5638" d="M1664 40h128v260h-128z"/><path fill="#5f9e3c" d="M1664 40h128v40h-128z"/><path fill="#7a5638" d="M1792 40h128v260h-128z"/><path fill="#5f9e3c" d="M1792 40h128v40h-128z"/></svg></div>
 <div id="panel">
+  <div id="deck"><div class="disc"></div><svg id="arm" viewBox="0 0 240 700"><circle cx="165" cy="100" r="52" fill="#d8d3c8"/><path d="M165 100L132 470L20 570" stroke="#e8e4da" stroke-width="20" stroke-linejoin="round" fill="none"/>
+    <rect x="-22" y="545" width="72" height="44" fill="#33363f" transform="rotate(-41 14 567)"/></svg></div>
+  <div id="tape"></div><div id="board"></div>
   <img id="cover" alt="" hidden>
   <div id="words">
     <div id="count" hidden><div id="label"></div><div id="time"></div></div>
@@ -65,14 +157,18 @@ html.preview { background: linear-gradient(120deg, #35506b, #6b4a63 55%, #97724f
       <div id="bar"><div id="done"></div></div>
       <div id="times"><span id="at"></span><span id="length"></span></div>
     </div>
+    <div id="next" class="line" hidden></div>
   </div>
 </div>
+<script src="/shared.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
 const preview = new URLSearchParams(location.search).has("preview");
 if (preview) document.documentElement.classList.add("preview");
 let now = null, got = 0, style = 0, shownId = null, changing = false, layer = 0;
+const LOOKS = ["side", "middle", "turntable", "blocky", "departures", "count", "full", "cassette"], WIDE = [20, 10];
+const tape = new Cassette($("tape")), board = new Board($("board"));
 const pause = ms => new Promise(done => setTimeout(done, ms));
 
 function scale() {
@@ -116,7 +212,7 @@ async function refresh() {
   try {
     const answer = await fetch("/big/state" + location.search, { cache: "no-store" });
     now = await answer.json();
-    if (preview && !now.song) now = { ...now, song: true, id: 0, cover: 0, title: "Song title", artist: "Artist", album: "Album",
+    if (preview && !now.song) now = { ...now, song: true, id: 0, cover: 0, title: "Song title", artist: "Artist", album: "Album", next: now.next.length ? now.next : [{ title: "The next song", who: "Viewer" }],
                                       position: 70, length: 180, playing: false };
     got = performance.now();
     if (now.style !== style) {
@@ -138,6 +234,11 @@ function draw() {
   const text = "body {" + Object.entries({ ...now.colors, cover: now.cover ? `url("/cover?${now.id}-${now.cover}")` : "none" })
     .map(([name, value]) => `--${name}: ${value};`).join(" ") + "}";
   if ($("colors").textContent !== text) $("colors").textContent = text;
+  // (Big countdown without one: the song in the middle.)
+  const wanted = LOOKS.includes(now.look.look) ? now.look.look : "side", look = wanted === "count" && !count ? "middle" : wanted;
+  if (!body.classList.contains(look)) board.clear();
+  for (const one of LOOKS) body.classList.toggle(one, one === look);
+  body.classList.toggle("counting", !!count);
   for (const back of ["cover", "color", "dark", "none"]) body.classList.toggle(back, now.look.back === back);
   body.classList.toggle("over", over);
   body.classList.toggle("away", !!count && !!count.away);
@@ -149,11 +250,26 @@ function draw() {
     $("label").hidden = over || !count.text;
     const time = over ? count.end : clock(left, true);
     if ($("time").textContent !== time) $("time").textContent = time;
+    body.classList.toggle("long", !over && time.length > 5);
+  }
+  const at = now.song && now.length ? Math.min(now.length, now.position + (now.playing ? since : 0)) : 0, far = now.length ? at / now.length : 0;
+  const next = now.next || [];
+  $("next").hidden = look !== "cassette" || !next.length;
+  if (next.length) $("next").textContent = "Next: " + next[0].title;
+  if (look === "turntable") $("arm").style.setProperty("--far", far.toFixed(3));
+  if (look === "cassette") {
+    tape.far(now.length ? far : .4);
+    if (!changing) tape.set({ named: now.title || "", by: now.artist || "", for: now.requester ? "for " + now.requester : "", hearts: "" });
+  }
+  if (look === "departures") {
+    const head = count ? [over ? count.end : count.text, over ? "" : $("time").textContent] : ["Now playing", now.length ? "-" + clock(now.length - at) : ""];
+    const row = (tell, song) => ({ parts: [{ name: "tell", text: tell }, { name: "name", size: WIDE[0], text: song ? song.title : "" }, { name: "for", size: WIDE[1], text: song ? song.who : "" }] });
+    board.set([{ parts: [{ name: "tell", text: head[0] }, { name: "time", size: 8, text: head[1].padStart(8) }] },
+      row("Now", now.song && { title: now.title, who: now.requester || "" }), row("Next", next[0]), row("", next[1]), row("", next[2])], body.classList.contains("shown"));
   }
   $("likes").hidden = !now.likes;
   if (now.likes) $("likes").textContent = now.likes;
   if (now.song && now.length) {
-    const at = Math.min(now.length, now.position + (now.playing ? since : 0));
     $("done").style.width = at / now.length * 100 + "%";
     $("at").textContent = clock(at);
     $("length").textContent = clock(now.length);

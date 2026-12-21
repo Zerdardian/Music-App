@@ -46,7 +46,13 @@ OVERVIEW = """/* This comes on top of the standard look. The parts:
    #bar       the progress bar
    #done      the part of it that has played
 
-   body.bar  body.card  body.words   the chosen layout
+   #tape  #disc  #board  #tag        parts of only some looks: the
+                                     cassette, the record, the station
+                                     board and "Now playing"
+
+   body.bar  .card  .words  .cassette  .record  .blocky
+   .departures  .strip               the chosen look. Some need it in
+                                     front: body.record #panel { … }
    body.right                        on the right side
    body.paused                       the music is paused
    body.shown                        the overlay is visible
@@ -143,6 +149,8 @@ EVENTLIST = """/* The list of what happened on stream, of Stream helper: a sourc
    .song.reward  .song.sound  .song.command   the kind
    .song.event                       every row
    body.shown                        it's visible (opacity of #panel)
+   body.list  .bubbles  .log (Blocky)  .arrivals  .receipt
+   .guestbook  .line  .ticker        the chosen look
 
    var(--accent)  var(--text)  var(--soft)   the colours
    1rem is 10 pixels, and grows along with the size in OBS */

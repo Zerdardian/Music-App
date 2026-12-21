@@ -8,14 +8,20 @@ COUNTDOWN = {"card": "Card", "digits": "Big digits", "ring": "Ring", "flip": "Fl
              "thin": "Thin bar"}          # (each is a class of body in countdown.html)
 QUEUE = {"list": "List", "covers": "Covers", "next": "Next song", "departures": "Departures", "blocky": "Blocky", "mixtape": "Mixtape",
          "line": "One line", "ticker": "Ticker"}      # (the same in queue.html)
+SONG = {"bar": "Wide bar", "card": "Card", "words": "Only text", "cassette": "Cassette", "record": "Record", "blocky": "Blocky",
+        "departures": "Departures", "strip": "Strip"}       # (in overlay.html)
+BIG = {"side": "Side by side", "middle": "In the middle", "turntable": "Record player", "blocky": "Blocky", "departures": "Departures",
+       "count": "Big countdown", "full": "Whole cover", "cassette": "Cassette"}         # (in big.html)
+EVENTS = {"list": "List", "bubbles": "Bubbles", "blocky": "Blocky", "arrivals": "Arrivals", "receipt": "Receipt", "guestbook": "Guest book",
+          "line": "One line", "ticker": "Ticker"}           # of the events list (in queue.html)
 SIDES = ("left", "right")
 BACK = range(101)               # of the background, in %
 # page -> {what's in the link: (what it is in "look" of its state, what it can be)}
-WORDS = {"": {"look": ("layout", ("bar", "card", "words")), "side": ("side", SIDES), "back": ("opacity", BACK)},
+WORDS = {"": {"look": ("layout", tuple(SONG)), "side": ("side", SIDES), "back": ("opacity", BACK)},
          "countdown": {"look": ("look", tuple(COUNTDOWN)), "side": ("side", ("left", "center", "right")), "back": ("back", BACK)},
          "queue": {"look": ("layout", tuple(QUEUE)), "order": ("order", ("down", "up")), "side": ("side", SIDES), "back": ("back", BACK)},
-         "eventlist": {"side": ("side", SIDES), "back": ("back", BACK)},
-         "big": {"back": ("back", ("cover", "color", "dark", "none"))},
+         "eventlist": {"look": ("layout", tuple(EVENTS)), "side": ("side", SIDES), "back": ("back", BACK)},
+         "big": {"look": ("look", tuple(BIG)), "back": ("back", ("cover", "color", "dark", "none"))},
          "chat": {"look": ("look", ("clean", "bubbles", "panel", "blocky")), "new": ("new", ("bottom", "top"))},
          "chatone": {"look": ("look", ("clean", "bubbles", "panel", "blocky"))},
          "alert": {"side": ("from", ("left", "right", "top", "bottom")), "size": ("size", ("large", "small"))}}
