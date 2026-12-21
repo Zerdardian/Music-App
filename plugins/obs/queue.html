@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>Queue</title>
 <style>
+@font-face { font-family: "Pixelify Sans"; src: url("/fonts/PixelifySans.ttf"); font-weight: 400 700; }
 /* 1rem = 1/10 of the design's size unit: the script scales it to the size of the source in OBS. */
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; overflow: hidden; background: transparent; }
@@ -60,6 +61,144 @@ body.bare #panel { text-shadow: 0 .1rem .3rem #000, 0 0 .8rem #000c; }
 .song.follow .number { color: #57c98a; } .song.sub .number { color: #f2b84b; } .song.gift .number { color: #b07cff; }
 .song.raid .number { color: #ff8a5b; } .song.bits .number { color: #5bc8ff; } .song.reward .number { color: #5b9bff; }
 .song.sound .number { color: #ff6ba9; } .song.command .number { color: #9aa3b2; }
+
+/* requests are open, but no song is waiting */
+#none { display: none; padding: .4rem 1rem .2rem; font-size: 1.6rem; line-height: 1.4; }
+body.empty #none { display: block; }
+body.empty #songs { display: none; }
+#none .text { font-weight: 600; }
+#none .ask { font-size: 1.4rem; color: var(--soft); }
+#none .ask b { font-weight: 600; color: var(--accent); }
+body.right #none { text-align: right; }
+body.line #none { padding: 0; }
+body.line #none div { display: inline; font-size: 1.5rem; margin-right: .7rem; }
+#then, .hole, #slots, #strip { display: none; }
+
+/* The looks (the ones above are List and One line). Each has a class of its own, so in your CSS "body.covers #panel" is only for Covers. */
+/* covers: the pictures next to each other */
+body.covers #panel, body.next #panel { width: auto; min-width: 26rem; max-width: calc(100vw - 2rem); position: relative; }
+body.covers.right, body.next.right { justify-content: flex-end; }
+body.covers #songs { display: flex; gap: .4rem; }
+body.covers.empty #songs { display: none; }
+body.covers.right #songs { flex-direction: row-reverse; }
+body.covers .song { display: block; flex: none; width: 11.8rem; padding: .4rem; position: relative; }
+body.covers .cover { display: block; width: 100%; height: 11rem; border-radius: 1rem; }
+body.covers .number { position: absolute; left: 1rem; top: 1rem; z-index: 1; min-width: 0; padding: 0 .8rem; border-radius: .6rem; line-height: 1.5; font-size: 1.4rem;
+         font-weight: 700; text-shadow: none; color: #fff; background: #000a; }
+body.covers .song:first-child .number { background: var(--accent); color: var(--on-accent, #111); }
+body.covers .words { margin-top: .5rem; }
+body.covers .name { font-size: 1.5rem; }
+body.covers .who { font-size: 1.3rem; }
+body.covers .who i { display: none; }
+body.covers.empty .hole { display: inline-flex; vertical-align: top; }
+body.covers.empty #none { white-space: nowrap; }
+.hole { width: 9rem; height: 9rem; margin: 0 1.2rem .8rem 0; border: .25rem dashed #ffffff60; border-color: color-mix(in srgb, var(--text) 38%, #0000); border-radius: 1rem;
+        align-items: center; justify-content: center; font-size: 3.4rem; color: color-mix(in srgb, var(--text) 50%, #0000); }
+.hole:last-of-type { margin-right: 0; }
+/* next: one song, large, and in small what comes after it */
+body.next #panel { min-width: 38rem; min-height: 12.6rem; display: flex; align-items: center; }
+body.next #head { position: absolute; left: 12.6rem; right: 1.4rem; top: 2rem; padding: 0; }
+body.next #title { font-size: 1.35rem; letter-spacing: .18rem; text-transform: uppercase; color: var(--accent); }
+body.next #songs { flex: 1; min-width: 0; }
+body.next .song { padding: 0; gap: 1.6rem; }
+body.next .number, body.next #more { display: none; }
+body.next .cover { width: 9.8rem; height: 9.8rem; border-radius: 1.2rem; }
+body.next .words { padding: 1.9rem 0 1.8rem; }
+body.next .name { font-size: 2.3rem; font-weight: 700; line-height: 1.25; }
+body.next #then { display: block; position: absolute; left: 12.6rem; right: 1.4rem; bottom: 1.8rem; font-size: 1.35rem; line-height: 1.3; color: var(--soft); opacity: .85;
+         white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#then.new { color: var(--accent); opacity: 1; }
+body.next.bald #head, body.next.bald #then { left: 1.6rem; }
+body.next.bald .words { padding-left: .4rem; }
+body.next.right #head, body.next.right #then { left: 1.4rem; right: 12.6rem; text-align: right; }
+body.next.right.bald #head, body.next.right.bald #then { right: 1.6rem; }
+body.next.empty #then, body.next.empty.bald .hole { display: none; }
+body.next.empty .hole { display: flex; position: absolute; left: 1.2rem; top: calc(50% - 4.9rem); width: 9.8rem; height: 9.8rem; margin: 0; }
+body.next.empty.right .hole { left: auto; right: 1.2rem; }
+body.next.empty .hole ~ .hole { display: none; }
+body.next.empty #none { padding: 1.9rem 0 0 11.4rem; }
+body.next.empty.bald #none { padding: 1.9rem .4rem 0; }
+body.next.empty.right #none { flex: 1; padding: 1.9rem 11.4rem 0 0; }
+body.next #none .text { font-size: 2.3rem; font-weight: 700; line-height: 1.25; }
+/* departures: a board like at a station */
+body.departures #panel, body.mixtape #panel, body.blocky #panel { width: auto; min-width: 0; margin: 1rem; border: none; border-radius: 0; text-shadow: none; box-shadow: none; }
+body.departures.right, body.mixtape.right, body.blocky.right { justify-content: flex-end; }
+body.departures #panel { padding: 1rem 1.2rem; border: .35rem solid #2a2c31; border-radius: .9rem; background: rgb(16 17 20 / var(--alpha)); box-shadow: 0 .4rem 1rem #0006;
+         font-family: "Segoe UI", "Yu Gothic UI", "Malgun Gothic", sans-serif; }
+body.departures #head { flex-direction: row; padding: 0 0 .6rem 2.6rem; }
+body.departures #title, body.departures #for { flex: none; width: 27.4rem; font-size: 1.15rem; font-weight: 700; font-style: normal; letter-spacing: .16rem; text-transform: uppercase; text-align: left;
+         text-shadow: none; color: var(--board-head, #ffb45c); }
+body.departures #for { width: auto; }
+#for { display: none; }
+body.departures.names #for { display: block; }
+body.departures #more { display: none; }
+body.departures #songs, body.departures.empty #songs { display: block; }
+.row { display: flex; margin-bottom: .35rem; }
+.row span { display: flex; flex: none; margin-right: 1rem; }
+.row span:last-child { margin-right: 0; }
+.cell { position: relative; flex: none; width: 1.2rem; height: 2.1rem; margin-right: .1rem; perspective: 8rem; font: 700 1.45rem/2.1rem Consolas, "Yu Gothic UI", "Malgun Gothic", monospace; text-align: center;
+        color: var(--board-ink, #f5e9c8); }
+.cell.wide { font-size: 1.1rem; }
+.cell b { position: absolute; left: 0; right: 0; height: 50%; overflow: hidden; font-weight: inherit; background: #26282e; backface-visibility: hidden; white-space: pre; }
+.cell .top { top: 0; border-radius: .2rem .2rem 0 0; background: #2b2d33; border-bottom: .1rem solid #0b0c0f; transform-origin: bottom; }
+.cell .low { bottom: 0; border-radius: 0 0 .2rem .2rem; background: #222429; transform-origin: top; }
+.cell i { font-style: normal; }
+.cell .low i { display: block; margin-top: -1.05rem; }
+.row .place .cell { color: var(--board-head, #ffb45c); }
+.row .for .cell { color: #9fe0b0; }
+.row.new .name .cell { color: #fff; }
+.row.new .cell b { background: #54481f; }
+body.departures .row .name { overflow: visible; }
+body.departures #how { padding: .4rem 0 0; font-size: 1.25rem; text-align: left; color: #ffffffa8; }
+body.departures #how b { color: var(--board-head, #ffb45c); }
+body.departures.empty #none { display: none; }
+/* mixtape: handwritten on a card */
+body.mixtape #panel { width: 32rem; margin: 1.4rem 1.2rem; padding: 0 0 1.1rem; border-radius: .6rem; background: #fbf6e6; box-shadow: 0 .4rem 1rem #0006; overflow: hidden; rotate: -1.6deg;
+         font-family: "Segoe Print", "Comic Sans MS", "Yu Gothic UI", "Malgun Gothic", cursive; color: #26324f; }
+body.mixtape.right #panel { rotate: 1.6deg; }
+body.mixtape #head { flex-direction: row; align-items: center; padding: .2rem 1.6rem; background: var(--tape, #e0605a); }
+body.mixtape #title { font-size: 1.8rem; font-style: normal; line-height: 1.6; text-align: left; text-shadow: none; color: #fff; }
+body.mixtape #more { font-size: 1.2rem; color: #fff; }
+body.mixtape #songs, body.mixtape #none { margin: .4rem 1.6rem 0; padding: 0; min-height: calc(2.6rem * var(--lines, 4)); background: linear-gradient(#0000 2.5rem, #9db4d6 2.5rem) 0 0 / 100% 2.6rem; }
+body.mixtape .song { flex-direction: row; gap: .6rem; height: 2.6rem; padding: .3rem 0 0; border-radius: 0; }
+body.mixtape .cover, body.mixtape .who.artist, body.mixtape .who i { display: none; }
+body.mixtape .number { min-width: 0; font-size: 1.55rem; font-weight: 400; color: inherit; }
+body.mixtape .number::after { content: "."; }
+body.mixtape .words { display: flex; align-items: baseline; gap: .8rem; text-align: left; }
+body.mixtape .name { font-size: 1.55rem; font-weight: 400; line-height: 1.5; color: inherit; }
+body.mixtape .who { flex: none; max-width: 45%; font-size: 1.3rem; line-height: 1.5; }
+body.mixtape .who b { font-weight: 400; color: #c0392b; }
+body.mixtape .who b::before { content: "♥ "; }
+body.mixtape #none { font-size: 1.55rem; line-height: 2.6rem; text-align: left; white-space: nowrap; }
+body.mixtape #none div { display: inline; font-size: inherit; font-weight: 400; color: inherit; }
+body.mixtape #none .text::before { content: "1. "; }
+body.mixtape #none .ask b { font-weight: 400; color: #c0392b; }
+/* blocky: each song in a slot */
+body.blocky #panel { padding: 0; background: none; text-align: center; font-family: "Pixelify Sans", Consolas, "Yu Gothic UI", "Malgun Gothic", monospace; font-variant-ligatures: none; }
+body.blocky #head, body.blocky #songs, body.blocky #none { display: none; }
+body.blocky #slots { display: block; }
+#held { font-size: 2rem; line-height: 1.25; color: #fff; text-shadow: .2rem .2rem 0 #222; }
+#held, #holder { max-width: calc(100vw - 3rem); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#holder { min-height: 2.2rem; margin-bottom: .6rem; font-size: 1.55rem; line-height: 1.4; color: #55ffff; text-shadow: .2rem .2rem 0 #222; }
+body.empty #holder { color: #ffff55; }
+#hotbar { display: inline-flex; padding: .4rem; background: #c6c6c6; box-shadow: inset .2rem .2rem 0 #fff, inset -.2rem -.2rem 0 #555; }
+.slot { position: relative; width: 5rem; height: 5rem; background: #8b8b8b; box-shadow: inset .3rem .3rem 0 #373737, inset -.3rem -.3rem 0 #fff; }
+.slot.held { outline: .3rem solid #fff; z-index: 1; }
+.slot.new { background: #7bd44a; }
+.slot img { position: absolute; left: .8rem; top: .8rem; width: 3.4rem; height: 3.4rem; object-fit: cover; }
+.slot b { position: absolute; right: .5rem; bottom: 0; font-size: 1.7rem; font-weight: 400; line-height: 1.2; color: #fff; text-shadow: .2rem .2rem 0 #3f3f3f; }
+/* ticker: along the edge of the screen */
+body.ticker { align-items: flex-end; }
+body.ticker #panel { width: 100%; height: 3.4rem; margin: 0; padding: 0; display: flex; border: none; border-radius: 0; box-shadow: none; overflow: hidden; }
+body.ticker #head { flex: none; align-items: center; padding: 0 1.4rem; background: var(--accent); }
+body.ticker #title { font-size: 1.4rem; font-weight: 800; letter-spacing: .1rem; text-transform: uppercase; text-shadow: none; color: var(--on-accent, #111); }
+body.ticker #songs, body.ticker #more, body.ticker #none { display: none; }
+body.ticker #strip { display: block; flex: 1; min-width: 0; overflow: hidden; }
+#belt { display: flex; width: max-content; font-size: 1.6rem; line-height: 3.4rem; white-space: pre; }
+#belt .piece { flex: none; }
+#belt .name { font-size: inherit; line-height: inherit; }
+#belt b { font-weight: 600; color: var(--accent); }
+#belt .new { color: var(--accent); }
 [hidden] { display: none !important; }
 
 /* end of parts */
@@ -72,8 +211,12 @@ html.preview { background: linear-gradient(120deg, #35506b, #6b4a63 55%, #97724f
 </head>
 <body class="list">
 <div id="panel">
-  <div id="head"><div id="title"></div><div id="more"></div></div>
+  <div id="head"><div id="title"></div><div id="for">For</div><div id="more"></div></div>
   <div id="songs"></div>
+  <div id="none"><span class="hole">♪</span><span class="hole"></span><span class="hole"></span><div class="text"></div><div class="ask">Be the first: <b></b> and the name of a song</div></div>
+  <div id="then"></div>
+  <div id="slots"><div id="held"></div><div id="holder"></div><div id="hotbar"></div></div>
+  <div id="strip"><div id="belt"></div></div>
   <div id="how" hidden>Request a song: <b></b> and its name</div>
 </div>
 <script>
@@ -85,10 +228,21 @@ const preview = new URLSearchParams(location.search).has("preview");
 const PART = /\/events\/list\/?$/.test(location.pathname) || /\/eventlist\/?$/.test(location.pathname) ? "/eventlist" : "/queue";
 if (preview) document.documentElement.classList.add("preview");
 const rows = new Map();              // id of a song -> its element
-let now = null, style = 0, first = true;
+const LOOKS = ["list", "covers", "next", "departures", "blocky", "mixtape", "line", "ticker"];
+const BOARD = [22, 10];              // letters on a row of the departures: a song, and who it's for
+const ASKED = ["list", "departures"];       // those say how to request a song under their songs
+let now = null, style = 0, first = true, layout = "list";
+
+// How large the design of a look is: the same as in window.py.
+function design() {
+  const songs = now ? now.look.songs : 5;
+  return { covers: [Math.max(440, 66 + 122 * songs), 250], next: [440, 160], departures: [482, 100 + 25 * songs], mixtape: [350, 86 + 26 * Math.max(4, songs)],
+           blocky: [Math.max(300, 40 + 50 * songs), 140] }[layout];
+}
 
 function scale() {
-  let size = now && now.look.layout === "line" ? innerHeight / 72 * 10 : innerWidth / 400 * 10;
+  let size = layout === "line" ? innerHeight / 72 * 10 : layout === "ticker" ? Math.min(innerHeight / 34, innerWidth / 480) * 10 : innerWidth / 400 * 10;
+  if (design()) size = Math.min(innerWidth / design()[0], innerHeight / design()[1]) * 10;
   if (preview) size = Math.min(size, 12);
   document.documentElement.style.fontSize = size + "px";
   fit();
@@ -97,7 +251,7 @@ function scale() {
 // In one line: only the songs that fit completely. (The first one is always there, and gets shorter.)
 function fit() {
   const all = [...$("songs").children].filter(row => !row.classList.contains("gone"));
-  const line = document.body.classList.contains("line"), wide = $("songs").clientWidth;
+  const line = layout === "line" || layout === "covers", wide = $("songs").clientWidth;
   let full = false;
   all.forEach((row, i) => {
     full ||= line && i > 0 && (row.offsetLeft < -1 || row.offsetLeft + row.offsetWidth > wide + 1);
@@ -122,10 +276,22 @@ function example(s) {
 }
 
 function dress(s) {
-  const body = document.body, look = s.look, changed = body.classList.contains("line") !== (look.layout === "line");
-  body.classList.toggle("line", look.layout === "line");
-  body.classList.toggle("list", look.layout !== "line");
-  body.classList.toggle("up", look.layout !== "line" && look.order === "up");
+  const body = document.body, look = s.look, other = LOOKS.includes(look.layout) ? look.layout : "list";
+  const changed = other + look.songs !== dressed, empty = !s.songs.length;
+  dressed = other + look.songs;
+  if (other !== layout) {                       // another look: everything new
+    layout = other;
+    rows.clear();
+    for (const id of ["songs", "hotbar", "belt"]) $(id).replaceChildren();
+    board = [];
+    belted = "";
+    first = true;
+  }
+  for (const one of LOOKS) body.classList.toggle(one, layout === one);
+  body.classList.toggle("empty", empty);
+  body.classList.toggle("bald", !look.covers);
+  body.classList.toggle("names", !!look.who);
+  body.classList.toggle("up", layout === "list" && look.order === "up");
   body.classList.toggle("right", look.side === "right");
   body.classList.toggle("bare", !look.back);
   if (changed) scale();
@@ -136,9 +302,22 @@ function dress(s) {
   const set = (box, value) => { if (box.textContent !== value) box.textContent = value; };
   set($("title"), look.title);
   set($("more"), s.more ? "+ " + s.more + " more" : "");
-  $("head").hidden = !look.title && (!s.more || look.layout === "line");
-  if (s.command) set($("how").querySelector("b"), s.command);      // (while it leaves, it still says it)
-  ask(!!s.command);
+  $("head").hidden = !look.title && (!s.more || layout !== "list" && layout !== "covers");
+  if (s.command) for (const id of ["how", "none"]) set($(id).querySelector("b"), s.command);      // (while it leaves, it still says it)
+  set($("none").querySelector(".text"), nothing(s));
+  $("none").querySelector(".ask").hidden = !s.command || layout === "mixtape" && look.empty === USUAL;
+  body.style.setProperty("--lines", Math.max(4, look.songs));
+  const [r, g, b] = (getComputedStyle($("head")).backgroundColor.match(/[\d.]+/g) || [255, 255, 255]).map(Number);
+  if (layout === "ticker") body.style.setProperty("--on-accent", (.299 * r + .587 * g + .114 * b) > 130 ? "#111" : "#fff");
+  ask(!!s.command && ASKED.includes(layout) && (!empty || layout === "departures"));
+}
+
+// What it says without songs. Some looks have a text of their own, unless the user wrote one.
+const USUAL = "No songs waiting yet";
+let dressed = "";
+function nothing(s) {
+  const own = { next: "Yours?", departures: "Your song?", blocky: "Nothing here yet", mixtape: s.command ? `your song here? type ${s.command}` : "your song here?" }[layout];
+  return s.look.empty === USUAL && own || s.look.empty || "";
 }
 
 // How to request a song: it leaves to the side when requests close, and comes back when they open. The room for it goes along.
@@ -173,7 +352,7 @@ function make() {
 }
 
 function fill(row, song, number, look) {
-  const about = JSON.stringify([{ ...song, fresh: 0 }, number, look.covers]);
+  const about = JSON.stringify([{ ...song, fresh: 0 }, number, look.covers, layout]);
   if (row.about === about) return;
   row.about = about;
   const part = name => row.querySelector("." + name), who = part("who"), cover = part("cover");
@@ -190,16 +369,150 @@ function fill(row, song, number, look) {
     who.append(text, name);
   }
   who.hidden = !song.who && !song.artist;
-  cover.hidden = !look.covers;
+  cover.hidden = !look.covers && layout !== "covers";
   const src = song.cover ? "/queue/cover/" + song.cover : EMPTY;
-  if (look.covers && cover.getAttribute("src") !== src) cover.src = src;
+  if (!cover.hidden && cover.getAttribute("src") !== src) cover.src = src;
+}
+
+// ------------------------------------------------ departures: a board with a fixed number of rows, whose letters turn over
+let board = [];
+function half(name, text) {
+  const one = document.createElement("b"), inside = document.createElement("i");
+  one.className = name;
+  inside.textContent = text;
+  one.append(inside);
+  return one;
+}
+
+function turn(cell, was, text, wait) {
+  const top = half("top", was), low = half("low", text);
+  cell.replaceChildren(half("top", text), half("low", was), top, low);
+  top.animate([{ transform: "rotateX(0)" }, { transform: "rotateX(-90deg)" }], { duration: 130, delay: wait, easing: "ease-in", fill: "both" });
+  low.animate([{ transform: "rotateX(90deg)" }, { transform: "rotateX(0)" }], { duration: 130, delay: wait + 130, easing: "ease-out", fill: "both" })
+    .onfinish = () => { if (low.isConnected) cell.replaceChildren(half("top", text), half("low", text)); };
+}
+
+function departures(s) {
+  const box = $("songs"), look = s.look, size = look.who ? [1, ...BOARD] : [1, BOARD[0] + BOARD[1]], moving = document.body.classList.contains("shown") && !first;
+  if (board.length !== look.songs || board.wide !== size.length) {
+    board = Array.from({ length: look.songs }, (_, i) => {
+      const row = document.createElement("div");
+      row.className = "row";
+      const cells = size.map((many, part) => {
+        const span = document.createElement("span");
+        span.className = ["place", "name", "for"][part];
+        const all = Array.from({ length: look.songs > 9 && !part ? 2 : many }, () => document.createElement("div"));
+        for (const cell of all) { cell.className = "cell"; cell.append(half("top", " "), half("low", " ")); }
+        span.append(...all);
+        row.append(span);
+        return all;
+      });
+      return { row, cells, text: cells.map(all => all.map(() => " ")) };
+    });
+    board.wide = size.length;
+    box.replaceChildren(...board.map(one => one.row));
+  }
+  board.forEach((one, i) => {
+    const song = s.songs[i], empty = !s.songs.length && i === 0;
+    const words = [String(i + 1), song ? song.title : empty ? nothing(s) : "", song ? song.who : empty ? s.command : ""];
+    one.row.classList.toggle("new", !!(song && song.fresh));
+    one.cells.forEach((all, part) => {
+      let text = Array.from((words[part] || "").toUpperCase());
+      if (text.length > all.length) text = [...text.slice(0, all.length - 1), "…"];
+      all.forEach((cell, n) => {
+        const fresh = text[n] || " ", was = one.text[part][n];
+        if (fresh === was) return;
+        one.text[part][n] = fresh;
+        cell.classList.toggle("wide", fresh.codePointAt(0) > 0x2e7f);
+        if (moving) turn(cell, was, fresh, i * 90 + n * 22); else cell.replaceChildren(half("top", fresh), half("low", fresh));
+      });
+    });
+  });
+}
+
+// ------------------------------------------------ blocky: slots; the first song is in the hand, or the one that just came in
+function blocky(s) {
+  const bar = $("hotbar"), songs = s.songs, moving = document.body.classList.contains("shown") && !first;
+  while (bar.children.length > s.look.songs) bar.lastChild.remove();
+  while (bar.children.length < s.look.songs) {
+    const slot = document.createElement("div");
+    slot.className = "slot";
+    bar.append(slot);
+  }
+  const held = Math.max(0, songs.findIndex(song => song.fresh)), song = songs[held];
+  [...bar.children].forEach((slot, i) => {
+    const one = songs[i], about = one ? one.id + "/" + one.cover : "";
+    slot.classList.toggle("held", !!one && i === held);
+    slot.classList.toggle("new", !!(one && one.fresh));
+    if (slot.about === about) return;
+    const other = !one || slot.song !== one.id;
+    slot.about = about;
+    slot.song = one ? one.id : 0;
+    slot.replaceChildren();
+    if (!one) return;
+    const cover = document.createElement("img"), number = document.createElement("b");
+    cover.src = one.cover ? "/queue/cover/" + one.cover : EMPTY;
+    number.textContent = i + 1;
+    slot.append(cover, number);
+    if (moving && other) cover.animate([{ transform: "translateY(-1.4rem) scale(1.2)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 260, easing: "ease-in" });
+  });
+  $("held").textContent = song ? song.title : nothing(s);
+  $("holder").textContent = song ? (song.who ? "Requested by " + song.who : song.artist) : s.command ? `${s.command} and a name fills a slot` : "";
+}
+
+// ------------------------------------------------ ticker: a belt that keeps going round
+const SPEED = 7;                     // rem per second
+let belted = "", beltMove = null, piece = 0;
+function ticker(s) {
+  const about = JSON.stringify([s.songs.map(song => [song.title, song.who, song.fresh]), s.command, nothing(s), innerWidth, innerHeight]);
+  if (about === belted) return;
+  belted = about;
+  const add = (box, tag, name, text) => { const one = document.createElement(tag); one.className = name; one.textContent = text; box.append(one); return one; };
+  const one = document.createElement("div"), dot = () => add(one, "span", "dot", "   •   ");
+  one.className = "piece";
+  for (const song of s.songs) {
+    add(one, "span", song.fresh ? "name new" : "name", song.title);
+    if (song.who) { add(one, "span", "", "  for "); add(one, "b", "", song.who); }
+    dot();
+  }
+  if (!s.songs.length) add(one, "span", "name", nothing(s));
+  if (s.command) {
+    add(one, "span", "", s.songs.length ? "Request a song: " : ": type ");
+    add(one, "b", "", s.command);
+    add(one, "span", "", s.songs.length ? " and its name" : " and the name of a song");
+    dot();
+  } else if (!s.songs.length) dot();
+  const belt = $("belt"), at = beltMove ? beltMove.currentTime || 0 : 0, rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 10;
+  belt.replaceChildren(one);
+  piece = one.offsetWidth;
+  if (!piece) { belted = ""; return; }          // (it isn't shown yet)
+  for (let wide = piece; wide < innerWidth + piece; wide += piece) belt.append(one.cloneNode(true));
+  if (beltMove) beltMove.cancel();
+  const time = piece / rem / SPEED * 1000;
+  beltMove = belt.animate([{ transform: "none" }, { transform: `translateX(${-piece}px)` }], { duration: time, iterations: Infinity });
+  beltMove.currentTime = at % time;
+  if (at) belt.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 350 });
+}
+
+// next: what comes after the large one
+function then(songs) {
+  $("then").textContent = songs.length > 1 ? "then " + songs.slice(1, 3).map(song => song.title).join(", ") : "";
+  $("then").classList.toggle("new", songs.slice(1, 3).some(song => song.fresh));
+}
+
+function show(s) {
+  if (layout === "departures") departures(s);
+  else if (layout === "blocky") blocky(s);
+  else if (layout === "ticker") ticker(s);
+  else { list(layout === "next" ? s.songs.slice(0, 1) : s.songs, s.look); then(s.songs); return; }
+  first = false;
 }
 
 // The songs slide to their new places; new ones come in from the side, and the one that starts playing leaves at the top
 // (or at the bottom, when the list goes up: then its bottom stays in place, so heights count from there).
 function list(songs, look) {
   const box = $("songs"), body = document.body.classList, moving = body.contains("shown") && !first;
-  const line = body.contains("line"), from = body.contains("right") ? 1 : -1, how = { duration: SLIDE, easing: "ease" };
+  const line = body.contains("line") || body.contains("covers"), from = body.contains("right") ? 1 : -1, how = { duration: SLIDE, easing: "ease" };
   const up = body.contains("up"), height = row => row.offsetTop - (up ? box.offsetHeight : 0);
   const at = new Map();
   for (const [id, row] of rows) at.set(id, [row.offsetLeft, height(row), row.offsetWidth, row.offsetHeight]);
@@ -260,7 +573,7 @@ async function refresh() {
     now = s;
     if (s.style !== style) await restyle(s.style);
     shown = s.on;
-    if (shown) { dress(s); list(s.songs, s.look); }     // (hiding: the last ones stay while it fades)
+    if (shown) { dress(s); show(s); }     // (hiding: the last ones stay while it fades)
   } catch {
     now = null;                       // the player is closed
   }
@@ -269,6 +582,7 @@ async function refresh() {
 }
 
 addEventListener("resize", scale);
+document.fonts?.addEventListener("loadingdone", () => { belted = ""; });
 scale();
 (async () => { for (;;) { await refresh(); await new Promise(done => setTimeout(done, 500)); } })();
 </script>

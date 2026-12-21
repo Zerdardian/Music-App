@@ -53,10 +53,12 @@ class Queue:
             songs = waiting = requested
         elif settings["queue_what"] == "queued":
             songs = waiting
+        elif settings["queue_only"] and not requested:
+            songs = waiting = []
         shown = songs[:settings["queue_songs"]]
         about = [(song, self._about(song["path"])) for song in shown]
-        on = bool(shown) and (bool(requested) or not settings["queue_only"])
-        if settings["queue_covers"] and on:
+        on = bool(shown) or bool(command) and settings["queue_open"]      # (open for requests: it stays, also without songs)
+        if shown:
             self._find([song["path"] for song in shown])
         return {"on": on, "more": max(0, len(waiting) - len(shown)), "command": command if settings["queue_how"] else "",
                 "songs": [{"id": known["id"], "cover": known["cover"], "title": song["title"], "artist": song["artist"],

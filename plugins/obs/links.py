@@ -6,12 +6,14 @@ from urllib.parse import parse_qsl, urlencode
 
 COUNTDOWN = {"card": "Card", "digits": "Big digits", "ring": "Ring", "flip": "Flip clock", "digital": "Digital", "blocky": "Blocky", "banner": "Banner",
              "thin": "Thin bar"}          # (each is a class of body in countdown.html)
+QUEUE = {"list": "List", "covers": "Covers", "next": "Next song", "departures": "Departures", "blocky": "Blocky", "mixtape": "Mixtape",
+         "line": "One line", "ticker": "Ticker"}      # (the same in queue.html)
 SIDES = ("left", "right")
 BACK = range(101)               # of the background, in %
 # page -> {what's in the link: (what it is in "look" of its state, what it can be)}
 WORDS = {"": {"look": ("layout", ("bar", "card", "words")), "side": ("side", SIDES), "back": ("opacity", BACK)},
          "countdown": {"look": ("look", tuple(COUNTDOWN)), "side": ("side", ("left", "center", "right")), "back": ("back", BACK)},
-         "queue": {"look": ("layout", ("list", "line")), "order": ("order", ("down", "up")), "side": ("side", SIDES), "back": ("back", BACK)},
+         "queue": {"look": ("layout", tuple(QUEUE)), "order": ("order", ("down", "up")), "side": ("side", SIDES), "back": ("back", BACK)},
          "eventlist": {"side": ("side", SIDES), "back": ("back", BACK)},
          "big": {"back": ("back", ("cover", "color", "dark", "none"))},
          "chat": {"look": ("look", ("clean", "bubbles", "panel", "blocky")), "new": ("new", ("bottom", "top"))},

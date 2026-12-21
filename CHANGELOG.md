@@ -376,10 +376,15 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - The countdown has eight looks: Card (the one from before), Big digits, Ring, Flip clock, Digital, Blocky, Banner and Thin bar (for
   along the edge of your screen: 1920 × 60). In the last minute it beats and gets redder, which you can turn off.
   In your own CSS: body.digits, .ring, .flip, .digital, .blocky, .banner and .thin.
+- The queue has eight looks: List and One line (the ones from before), Covers, Next song, Departures (a board like at a station, whose
+  letters turn over), Blocky, Mixtape and Ticker (along the edge of your screen: 1920 × 44).
+  In your own CSS: body.list, .line, .covers, .next, .departures, .blocky, .mixtape and .ticker.
+- The queue stays on your stream while viewers can request songs, also when none are waiting: then it says how to be the first. You can
+  write that text yourself (body.empty in your own CSS), or turn it off.
 - The song, the countdown, the queue and the big screen can each have a style of their own, or the one for all of them.
 - A look in the link, so you can have more than one of the same source: ?look=ring&style=neon. “Copy a link that's always like this” makes
   one for you. Every source knows style; also the song (look: bar, card or words; side, back), the countdown (look, side, back), the
-  queue (look: list or line; order, side, back), the big screen (back), the alerts (look, side, size), the events list (side, back) and
+  queue (look, order, side, back), the big screen (back), the alerts (look, side, size), the events list (side, back) and
   the chat (look, new). What isn't in the link follows the settings.
 - Your chat, with Stream helper 0.9.0: http://127.0.0.1:8767/chat in four looks (Clean, Bubbles, Panel and Blocky), and one message, large,
   at http://127.0.0.1:8767/chat/one. It follows your style, and has its own CSS (Styling › Chat).

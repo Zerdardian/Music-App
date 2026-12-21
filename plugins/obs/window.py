@@ -10,7 +10,7 @@ from tkinter import messagebox, ttk
 from PIL import Image, ImageTk
 
 from . import styling
-from .links import COUNTDOWN as COUNTDOWN_LOOKS, WORDS, write
+from .links import COUNTDOWN as COUNTDOWN_LOOKS, QUEUE as QUEUE_LOOKS, WORDS, write
 from .pages import ScenesPage, StylesPage, SwitchesPage
 from .variationpanel import VariationPanel
 from .variations import has_css, sound_class
@@ -47,9 +47,8 @@ TICKS = {"progress": "Show how far the song is",
          "likes": "Show likes from chat (with the Twitch plugin)",
          "liker": "Say who liked it",
          "paused": "Also show it while the music is paused"}
-QUEUE_WIDTH, LINE_SIZE = 400, (1000, 72)        # same as in queue.html
+QUEUE_WIDTH, QUEUE_SIZES = 400, {"line": (1000, 72), "ticker": (1920, 44), "next": (440, 160)}      # same as in queue.html
 QUEUE_CHOICES = {
-    "queue_layout": ("Layout", {"list": "A list", "line": "One line"}),
     "queue_order": ("Direction of the list", {"down": "From top to bottom", "up": "From bottom to top"}),
     "queue_songs": ("Songs", {n: str(n) for n in (1, 2, 3, 4, 5, 6, 8, 10)}),
     "queue_what": ("What to show", {"all": "Requests, then my music", "queued": "Only queued songs",
@@ -60,7 +59,12 @@ QUEUE_CHOICES = {
 QUEUE_TICKS = {"queue_covers": "Show the covers",
                "queue_who": "Show who requested a song (with the Twitch plugin)",
                "queue_how": "Show how to request a song, while requests are open",
+               "queue_open": "Stay while requests are open, even without songs",
                "queue_only": "Only show it while there are requests"}
+QUEUE_TEXTS = {"queue_title": "Title", "queue_empty": "When it's empty"}
+# Settings that only count for some looks.
+QUEUE_FOR = {"queue_order": ("list",), "queue_side": ("list", "covers", "next", "line"),
+             "queue_back": ("list", "covers", "next", "line", "ticker", "departures")}
 BIG_SIZE = (1920, 1080)         # same as in big.html
 BIG_BACKS = {"cover": "The cover, blurred", "color": "The colour of the cover", "dark": "Dark",
              "none": "None: see-through"}
@@ -429,9 +433,7 @@ class OverlayWindow:
             box.delete(0, "end")
             box.insert(0, link)
             box.configure(state="readonly")
-        self.queue_steps.configure(text="It's a source of its own. Under Sources, click + and choose Browser. Paste this link "
-                                        "as the URL, and set Width to %d and Height to %d. For a bigger one, use double those "
-                                        "numbers." % self._queue_size())
+        self._refresh_queue()
         if self.plugin.server.running:
             self.problem.pack_forget()
         else:
@@ -450,7 +452,7 @@ class OverlayWindow:
 
     # ------------------------------------------------------------ Countdown
     def _build_countdown(self, page):
-        settings, c = self.plugin.settings, self.colors
+        settings = self.plugin.settings
         self.count_var = tk.BooleanVar(self.win, settings["countdown"])
         ttk.Checkbutton(page, text="Show the countdown: to the start of my stream, or of a break", variable=self.count_var, takefocus=0,
                         command=lambda: self.plugin.change(countdown=self.count_var.get())).pack(anchor="w")
@@ -468,28 +470,8 @@ class OverlayWindow:
                   text="For more than one countdown in OBS: that source keeps this look and style, whatever you choose here later.").pack(side="left", padx=10)
 
         self._heading(page, "LOOK")
-        grid = tk.Frame(page, bg=c["BG"])
-        grid.pack(anchor="w")
-        self.looks, self.look_pictures = {}, {}
-        for n, (look, name) in enumerate(COUNTDOWN_LOOKS.items()):
-            tile = tk.Frame(grid, bg=c["PANEL"], highlightthickness=2, highlightbackground=c["PANEL"], cursor="hand2")
-            tile.grid(row=n // 4, column=n % 4, padx=(0, 7), pady=(0, 7))
-            with Image.open(os.path.join(HERE, "pictures", f"count-{look}.png")) as image:
-                self.look_pictures[look] = ImageTk.PhotoImage(image.convert("RGB").resize(LOOK_TILE, Image.LANCZOS), master=self.win)
-            picture = tk.Label(tile, image=self.look_pictures[look], bd=0)
-            picture.pack()
-            title = tk.Label(tile, text=name, bg=c["PANEL"], font=("Segoe UI", 9), anchor="w")
-            title.pack(fill="x", padx=6, pady=(1, 2))
-            for part in (tile, picture, title):
-                part.bind("<Button-1>", lambda e, look=look: self._choose_look(look))
-            self.looks[look] = tile, title
-
-        both = ttk.Frame(page)
-        both.pack(fill="x", pady=(8, 0))
-        left, right = ttk.Frame(both), ttk.Frame(both)
-        for column, half in enumerate((left, right)):
-            both.columnconfigure(column, weight=1, uniform="half")
-            half.grid(row=0, column=column, sticky="new", padx=(0, 22) if not column else 0)
+        self.looks = self._look_tiles(page, COUNTDOWN_LOOKS, "count", self._choose_look)
+        left, right = self._halves(page)
         self._style_row(left, "countdown", 26)
         for key, (label, values) in COUNT_CHOICES.items():
             self._choice_row(left, key, label, values, 26)
@@ -502,17 +484,49 @@ class OverlayWindow:
             self._text_row(self.signs[-1], key, label, 20)
         self.refresh_countdown()
 
+    def _look_tiles(self, page, looks, pictures, choose):
+        """A picture of each look, to click on. Returns {look: (its tile, its name)}."""
+        c, tiles = self.colors, {}
+        grid = tk.Frame(page, bg=c["BG"])
+        grid.pack(anchor="w")
+        for n, (look, name) in enumerate(looks.items()):
+            tile = tk.Frame(grid, bg=c["PANEL"], highlightthickness=2, highlightbackground=c["PANEL"], cursor="hand2")
+            tile.grid(row=n // 4, column=n % 4, padx=(0, 7), pady=(0, 7))
+            with Image.open(os.path.join(HERE, "pictures", f"{pictures}-{look}.png")) as image:
+                tile.image = ImageTk.PhotoImage(image.convert("RGB").resize(LOOK_TILE, Image.LANCZOS), master=self.win)
+            picture = tk.Label(tile, image=tile.image, bd=0)
+            picture.pack()
+            title = tk.Label(tile, text=name, bg=c["PANEL"], font=("Segoe UI", 9), anchor="w")
+            title.pack(fill="x", padx=6, pady=(1, 2))
+            for part in (tile, picture, title):
+                part.bind("<Button-1>", lambda e, look=look: choose(look))
+            tiles[look] = tile, title
+        return tiles
+
+    def _mark(self, tiles, now):
+        for look, (tile, title) in tiles.items():
+            tile.configure(highlightbackground=self.colors["ACCENT" if look == now else "PANEL"])
+            title.configure(fg=self.colors["ACCENT" if look == now else "FG"])
+
+    @staticmethod
+    def _halves(page):
+        both = ttk.Frame(page)
+        both.pack(fill="x", pady=(8, 0))
+        left, right = ttk.Frame(both), ttk.Frame(both)
+        for column, half in enumerate((left, right)):
+            both.columnconfigure(column, weight=1, uniform="half")
+            half.grid(row=0, column=column, sticky="new", padx=(0, 22) if not column else 0)
+        return left, right
+
     def _choose_look(self, look):
         self.plugin.change(countdown_look=look)
         self.refresh_countdown()
 
     def refresh_countdown(self):
         """What's chosen on the page Countdown."""
-        now, c = self.plugin.settings["countdown_look"], self.colors
+        now = self.plugin.settings["countdown_look"]
         now = now if now in self.looks else "card"
-        for look, (tile, title) in self.looks.items():
-            tile.configure(highlightbackground=c["ACCENT" if look == now else "PANEL"])
-            title.configure(fg=c["ACCENT" if look == now else "FG"])
+        self._mark(self.looks, now)
         width, height = COUNT_SIZES.get(now, COUNTDOWN_SIZE)
         self.count_steps.configure(text="It's a source of its own. Under Sources, click + and choose Browser. Paste this link as the URL, and set Width to "
                                    f"{width} and Height to {height}. " + ("That's for a stream of 1920 pixels wide." if now == "thin" else
@@ -546,8 +560,11 @@ class OverlayWindow:
     def _queue_size(self):
         """What the source needs, for the chosen look."""
         settings = self.plugin.settings
-        if settings["queue_layout"] == "line":
-            return LINE_SIZE
+        look, songs = settings["queue_layout"], settings["queue_songs"]
+        found = {**QUEUE_SIZES, "covers": (max(440, 66 + 122 * songs), 250), "departures": (482, 100 + 25 * songs),
+                 "mixtape": (350, 86 + 26 * max(4, songs)), "blocky": (max(300, 40 + 50 * songs), 140)}.get(look)
+        if found:
+            return found
         height = 90 + settings["queue_songs"] * (58 if settings["queue_covers"] else 55) + (30 if settings["queue_how"] else 0)
         return QUEUE_WIDTH, -(-height // 10) * 10
 
@@ -558,17 +575,35 @@ class OverlayWindow:
         self.queue_steps = ttk.Label(page, wraplength=WIDTH, justify="left")
         self.queue_steps.pack(anchor="w")
         self.queue_link = self._link_row(page, lambda: self.plugin.queue_link, lambda: self._preview(self.plugin.queue_page))
+        row = ttk.Frame(page)
+        row.pack(fill="x", pady=(8, 0))
+        self._always_button(row, "queue").pack(side="left")
+        ttk.Label(row, style="Muted.TLabel", wraplength=410, justify="left",
+                  text="Queued songs are requests and what you put in Up next yourself, not what shuffle or your list plays after that.").pack(side="left", padx=10)
         self._heading(page, "LOOK")
-        self._style_row(page, "queue", button=True)
+        self.queue_looks = self._look_tiles(page, QUEUE_LOOKS, "queue", self._choose_queue)
+        left, right = self._halves(page)
+        self._style_row(left, "queue", 26)
         for key, (label, values) in QUEUE_CHOICES.items():
-            self._choice_row(page, key, label, values)
-        self._text_row(page, "queue_title", "Title")
-        self._ticks(page, QUEUE_TICKS)
-        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
-                  text="Queued songs are requests and what you put in Up next yourself, not what shuffle or your list plays after "
-                       "that: that stays a surprise. It hides by itself when nothing comes next. The colours are "
-                       "those of the song overlay, and it has its own CSS on the Styling page.").pack(
-            anchor="w", pady=(12, 0))
+            self._choice_row(left, key, label, values, 26)
+        for key, label in QUEUE_TEXTS.items():
+            self._text_row(right, key, label, 22)
+        self._ticks(right, QUEUE_TICKS)
+
+    def _choose_queue(self, look):
+        self.plugin.change(queue_layout=look)
+        self.refresh()
+
+    def _refresh_queue(self):
+        """What's chosen on the page Queue."""
+        now = self.plugin.settings["queue_layout"]
+        now = now if now in QUEUE_LOOKS else "list"
+        self._mark(self.queue_looks, now)
+        for key, looks in QUEUE_FOR.items():
+            self.boxes[key].configure(state="readonly" if now in looks else "disabled")
+        self.queue_steps.configure(text="It's a source of its own. Under Sources, click + and choose Browser. Paste this link as the URL, and set Width to "
+                                        "%d and Height to %d. " % self._queue_size() +
+                                        ("That's for a stream of 1920 pixels wide." if now == "ticker" else "For a bigger one, use double those numbers."))
 
     # ------------------------------------------------------------ Big screen
     def _build_big(self, page):

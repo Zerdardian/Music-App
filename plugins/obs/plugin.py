@@ -65,7 +65,7 @@ DEFAULTS = {"port": 8767,
             "likes": True,
             "liker": True,          # say who it was
             # The queue
-            "queue_layout": "list",     # list or line
+            "queue_layout": "list",     # one of links.QUEUE
             "queue_order": "down",      # down, or up: the list starts at the bottom
             "queue_songs": 5,
             "queue_what": "all",        # all, queued: only Up next, or requests: only those
@@ -76,6 +76,8 @@ DEFAULTS = {"port": 8767,
             "queue_who": True,          # who requested it
             "queue_how": True,          # how to request a song
             "queue_only": False,        # only while there are requests
+            "queue_open": True,         # it stays while viewers can request songs, also without songs
+            "queue_empty": "No songs waiting yet",      # what it says then
             "queue_own_style": True,
             # The big screen
             "big_count": True, "big_album": True, "big_likes": True,
@@ -394,7 +396,7 @@ class Overlay:
         self.server.states["queue"] = {
             **self.queue.state(), "style": self._styles["queue"], "colors": colors,
             "look": {key: self.settings["queue_" + key]
-                     for key in ("layout", "order", "songs", "side", "back", "title", "covers", "who", "how")}}
+                     for key in ("layout", "order", "songs", "side", "back", "title", "covers", "who", "how", "empty")}}
 
     def chat_changed(self):
         same = {"style": self._styles["chat"], "colors": self.colors}

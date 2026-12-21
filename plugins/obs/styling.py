@@ -110,10 +110,13 @@ QUEUE = """/* This comes on top of the standard look. The parts:
      .words   .name (the title) and .who (who requested it, or
               the artist: that one is .who.artist)
    #how       how to request a song
+   #none      what it says without songs: .text and .ask
 
    .song.asked                       it's a request
    .song.new                         a song that was just queued
-   body.list  body.line              the chosen layout
+   body.list  .covers  .next  .departures  .blocky  .mixtape
+   .line  .ticker                    the chosen look
+   body.empty                        requests are open, without songs
    body.up                           the list goes from bottom to top
    body.right                        it's on the right side
    body.shown                        it's visible (opacity of #panel)
