@@ -588,8 +588,10 @@ class OverlayWindow:
         """What the source needs, for the chosen look."""
         settings = self.plugin.settings
         look, songs = settings["queue_layout"], settings["queue_songs"]
+        how = settings["queue_how"]
         found = {**QUEUE_SIZES, "covers": (max(440, 66 + 122 * songs), 250), "departures": (482, 100 + 25 * songs),
-                 "mixtape": (350, 86 + 26 * max(4, songs)), "blocky": (max(300, 40 + 50 * songs), 140)}.get(look)
+                 "mixtape": (350, 86 + 26 * max(4, songs) + (26 if how else 0)),
+                 "blocky": (max(300, 40 + 50 * songs), 162 if how else 140)}.get(look)
         if found:
             return found
         height = 90 + settings["queue_songs"] * (58 if settings["queue_covers"] else 55) + (30 if settings["queue_how"] else 0)

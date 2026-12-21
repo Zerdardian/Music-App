@@ -46,7 +46,9 @@ body.up #how { padding: 0 1rem .9rem; }
 body.line { align-items: center; }
 body.line #panel { display: flex; align-items: center; gap: 2rem; padding: .9rem 1.8rem; white-space: nowrap; }
 body.line #head { padding: 0; flex: none; }
-body.line #more, body.line #how { display: none; }
+body.line #more { display: none; }
+body.line #how { flex: none; padding: 0; }
+@media (max-aspect-ratio: 8/1) { body.line #how { display: none; } }          /* (no room for it) */
 body.line #songs { display: flex; flex: 1; gap: 1.6rem; min-width: 0; }
 body.line .song { width: auto; flex: none; padding: .2rem .6rem; gap: .9rem; max-width: 100%; }
 body.line .number { min-width: 0; }
@@ -123,6 +125,15 @@ body.next.empty #none { padding: 1.9rem 0 0 11.4rem; }
 body.next.empty.bald #none { padding: 1.9rem .4rem 0; }
 body.next.empty.right #none { flex: 1; padding: 1.9rem 11.4rem 0 0; }
 body.next #none .text { font-size: 2.3rem; font-weight: 700; line-height: 1.25; }
+body.next #panel, body.next #head, body.next #then, body.next .words { transition: opacity .5s ease, transform .5s ease, min-height .5s ease, top .5s ease, bottom .5s ease, padding .5s ease; }
+body.next #how { position: absolute; left: 12.6rem; right: 1.4rem; bottom: 1.6rem; padding: 0; font-size: 1.35rem; line-height: 1.3; white-space: nowrap; }
+body.next.bald #how { left: 1.6rem; }
+body.next.right #how { left: 1.4rem; right: 12.6rem; }
+body.next.right.bald #how { right: 1.6rem; }
+body.next.asking #panel { min-height: 14rem; }
+body.next.asking #head { top: 1.7rem; }
+body.next.asking .words { padding: 1.1rem 0 2.7rem; }
+body.next.asking #then { bottom: 3.4rem; }
 /* departures: a board like at a station */
 body.departures #panel, body.mixtape #panel, body.blocky #panel { width: auto; min-width: 0; margin: 1rem; border: none; border-radius: 0; text-shadow: none; box-shadow: none; }
 body.departures.right, body.mixtape.right, body.blocky.right { justify-content: flex-end; }
@@ -161,6 +172,8 @@ body.mixtape #none { font-size: 1.55rem; line-height: 2.6rem; text-align: left; 
 body.mixtape #none div { display: inline; font-size: inherit; font-weight: 400; color: inherit; }
 body.mixtape #none .text::before { content: "1. "; }
 body.mixtape #none .ask b { font-weight: 400; color: #c0392b; }
+body.mixtape #how { margin: 0 1.6rem; padding: .3rem 0 0; font-size: 1.3rem; line-height: 2.3rem; text-align: left; white-space: nowrap; color: inherit; }
+body.mixtape #how b { font-weight: 400; color: #c0392b; }
 /* blocky: each song in a slot */
 body.blocky #panel { padding: 0; background: none; text-align: center; font-family: "Pixelify Sans", Consolas, "Yu Gothic UI", "Malgun Gothic", monospace; font-variant-ligatures: none; }
 body.blocky #head, body.blocky #songs, body.blocky #none { display: none; }
@@ -175,6 +188,8 @@ body.empty #holder { color: #ffff55; }
 .slot.new { background: #7bd44a; }
 .slot img { position: absolute; left: .8rem; top: .8rem; width: 3.4rem; height: 3.4rem; object-fit: cover; }
 .slot b { position: absolute; right: .5rem; bottom: 0; font-size: 1.7rem; font-weight: 400; line-height: 1.2; color: #fff; text-shadow: .2rem .2rem 0 #3f3f3f; }
+body.blocky #how { padding: .5rem 0 0; font-size: 1.5rem; text-align: center; white-space: nowrap; color: #fff; text-shadow: .2rem .2rem 0 #222; }
+body.blocky #how b { font-weight: 400; color: #ffff55; }
 /* ticker: along the edge of the screen */
 body.ticker { align-items: flex-end; }
 body.ticker #panel { width: 100%; height: 3.4rem; margin: 0; padding: 0; display: flex; border: none; border-radius: 0; box-shadow: none; overflow: hidden; }
@@ -267,14 +282,13 @@ const LOOKS = ["list", "covers", "next", "departures", "blocky", "mixtape", "lin
 const EVENTS = { arrivals: "departures", guestbook: "mixtape", blocky: "log" }, TITLES = { arrivals: "Arrivals", guestbook: "Guest book", receipt: "Today's stream" };
 const KINDS = { follow: "#57c98a", sub: "#f2b84b", gift: "#b07cff", raid: "#ff8a5b", bits: "#5bc8ff", goal: "#f2b84b", reward: "#5b9bff", sound: "#ff6ba9", command: "#9aa3b2" };
 const BOARD = PART === "/eventlist" ? [16, 14] : [22, 10];              // letters on a row of the departures: a song, and who it's for
-const ASKED = ["list", "covers", "departures"];       // those say how to request a song under their songs
 let now = null, style = 0, first = true, layout = "list";
 
 // How large the design of a look is: the same as in window.py.
 function design() {
-  const songs = now ? now.look.songs : 5;
-  return { covers: [Math.max(440, 66 + 122 * songs), 250], next: [440, 160], departures: [PART === "/eventlist" ? 452 : 482, 100 + 25 * songs], mixtape: [350, 86 + 26 * Math.max(4, songs)],
-           blocky: [Math.max(300, 40 + 50 * songs), 140], bubbles: [400, 30 + 46 * songs], log: [420, 50 + 29 * songs], receipt: [290, 150 + 24 * songs] }[layout];
+  const songs = now ? now.look.songs : 5, how = now && now.look.how;
+  return { covers: [Math.max(440, 66 + 122 * songs), 250], next: [440, 160], departures: [PART === "/eventlist" ? 452 : 482, 100 + 25 * songs], mixtape: [350, 86 + 26 * Math.max(4, songs) + (how ? 26 : 0)],
+           blocky: [Math.max(300, 40 + 50 * songs), how ? 162 : 140], bubbles: [400, 30 + 46 * songs], log: [420, 50 + 29 * songs], receipt: [290, 150 + 24 * songs] }[layout];
 }
 
 function scale() {
@@ -349,7 +363,7 @@ function dress(s) {
   body.style.setProperty("--lines", Math.max(4, look.songs));
   const [r, g, b] = (getComputedStyle($("head")).backgroundColor.match(/[\d.]+/g) || [255, 255, 255]).map(Number);
   if (layout === "ticker") body.style.setProperty("--on-accent", (.299 * r + .587 * g + .114 * b) > 130 ? "#111" : "#fff");
-  ask(!!s.command && ASKED.includes(layout) && (!empty || layout === "departures"));
+  ask(!!s.command && layout !== "ticker" && (!empty || layout === "departures"));      // (the ticker has it on its belt)
 }
 
 // What it says without songs. Some looks have a text of their own, unless the user wrote one.
@@ -366,6 +380,7 @@ function ask(on) {
   const how = $("how"), body = document.body.classList;
   if (on === asking) return;
   asking = on;
+  body.toggle("asking", on);
   if (askMove) askMove.cancel();
   askMove = null;
   how.hidden = false;
@@ -374,11 +389,12 @@ function ask(on) {
   const look = getComputedStyle(how), away = `translateX(${body.contains("right") ? 4 : -4}rem)`;
   const there = { height: high + "px", paddingTop: look.paddingTop, paddingBottom: look.paddingBottom, overflow: "hidden" };
   const gone = { height: 0, paddingTop: 0, paddingBottom: 0, overflow: "hidden" };
+  if (layout === "line") { there.width = how.offsetWidth + "px"; gone.width = 0; }
   const steps = [{ ...there, opacity: 1, transform: "none" }, { ...there, opacity: 0, transform: away, offset: .55 },
                  { ...gone, opacity: 0, transform: away }];
   if (on) steps.reverse()[1].offset = .45;      // first the room, then the words
   const move = askMove = how.animate(steps, { duration: ASK, easing: "ease" });
-  move.onfinish = () => { how.hidden = !on; askMove = null; };
+  move.onfinish = () => { how.hidden = !on; askMove = null; fit(); };
 }
 
 // What happened, in the words of a look.
