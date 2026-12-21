@@ -261,11 +261,11 @@ html.preview { background: linear-gradient(120deg, #35506b, #6b4a63 55%, #97724f
 <div id="panel">
   <div id="head"><div id="title"></div><div id="for">For</div><div id="more"></div></div>
   <div id="songs"></div>
-  <div id="none"><span class="hole">♪</span><span class="hole"></span><span class="hole"></span><div class="text"></div><div class="ask">Be the first: <b></b> and the name of a song</div></div>
+  <div id="none"><span class="hole">♪</span><span class="hole"></span><span class="hole"></span><div class="text"></div><div class="ask">Be the first: <b></b></div></div>
   <div id="then"></div>
   <div id="slots"><div id="held"></div><div id="holder"></div><div id="hotbar"></div></div>
   <div id="strip"><div id="belt"></div></div>
-  <div id="how" hidden>Request a song: <b></b> and its name</div>
+  <div id="how" hidden>Request a song: <b></b></div>
 </div>
 <script src="/shared.js"></script>
 <script>
@@ -482,7 +482,7 @@ function blocky(s) {
     if (moving && other) cover.animate([{ transform: "translateY(-1.4rem) scale(1.2)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 260, easing: "ease-in" });
   });
   $("held").textContent = song ? song.title : nothing(s);
-  $("holder").textContent = song ? (song.who ? "Requested by " + song.who : song.artist) : s.command ? `${s.command} and a name fills a slot` : "";
+  $("holder").textContent = song ? (song.who ? "Requested by " + song.who : song.artist) : s.command ? `${s.command} fills a slot` : "";
 }
 
 // ------------------------------------------------ ticker: a belt that keeps going round
@@ -505,7 +505,6 @@ function ticker(s) {
   if (s.command) {
     add(one, "span", "", s.songs.length ? "Request a song: " : ": type ");
     add(one, "b", "", s.command);
-    add(one, "span", "", s.songs.length ? " and its name" : " and the name of a song");
     dot();
   } else if (!s.songs.length) dot();
   const belt = $("belt"), at = beltMove ? beltMove.currentTime || 0 : 0, rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 10;
