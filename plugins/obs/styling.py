@@ -67,11 +67,18 @@ COUNTDOWN = """/* This comes on top of the standard look. The parts:
 
    #panel     everything together, with the background
    #label     the text above the time
-   #time      the time that's left
+   #time      the time that's left. In the look Flip clock each digit
+              is a .leaf, and in Digital a .seg
+   #ring      the ring, with #track and #left (what's left)
+   #sign      the label of the Banner
    #bar       the bar under it
    #done      the part of it that's over
 
    body.left  body.center  body.right   the chosen place
+   body.card  .digits  .ring  .flip  .digital  .blocky  .banner  .thin
+                                     the look. Some looks need it in
+                                     front: body.ring #panel { … }
+   body.beat                         the last minute, if it beats
    body.soon                         the last minute
    body.over                         the stream starts: #time has the
                                      other text, and #label is gone

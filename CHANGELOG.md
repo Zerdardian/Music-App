@@ -373,6 +373,14 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
   shape by itself: a yellow line for a follow (“Ann joined the game”), a toast for a sub, gift or goal, a purple one for a raid and
   for gifts from 10 and Bits from 1000, a slot with a gem for Bits, and a big title for a sound. Profile pictures become 8 × 8 blocks.
   In your own CSS: body.blocky with .joined, .toast, .challenge, .slot or .headline.
+- The countdown has eight looks: Card (the one from before), Big digits, Ring, Flip clock, Digital, Blocky, Banner and Thin bar (for
+  along the edge of your screen: 1920 × 60). In the last minute it beats and gets redder, which you can turn off.
+  In your own CSS: body.digits, .ring, .flip, .digital, .blocky, .banner and .thin.
+- The song, the countdown, the queue and the big screen can each have a style of their own, or the one for all of them.
+- A look in the link, so you can have more than one of the same source: ?look=ring&style=neon. “Copy a link that's always like this” makes
+  one for you. Every source knows style; also the song (look: bar, card or words; side, back), the countdown (look, side, back), the
+  queue (look: list or line; order, side, back), the big screen (back), the alerts (look, side, size), the events list (side, back) and
+  the chat (look, new). What isn't in the link follows the settings.
 - Your chat, with Stream helper 0.9.0: http://127.0.0.1:8767/chat in four looks (Clean, Bubbles, Panel and Blocky), and one message, large,
   at http://127.0.0.1:8767/chat/one. It follows your style, and has its own CSS (Styling › Chat).
 - Another plugin can toggle a source in OBS: shown becomes hidden, and hidden becomes shown.

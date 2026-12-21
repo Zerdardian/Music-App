@@ -1,0 +1,59 @@
+"""What can be in a link for OBS, such as http://127.0.0.1:8767/countdown?look=ring&style=neon: then that source always looks like that, and
+several can be there at once. Something that isn't in it, or that isn't known, follows the settings."""
+
+import re
+from urllib.parse import parse_qsl, urlencode
+
+COUNTDOWN = {"card": "Card", "digits": "Big digits", "ring": "Ring", "flip": "Flip clock", "digital": "Digital", "blocky": "Blocky", "banner": "Banner",
+             "thin": "Thin bar"}          # (each is a class of body in countdown.html)
+SIDES = ("left", "right")
+BACK = range(101)               # of the background, in %
+# page -> {what's in the link: (what it is in "look" of its state, what it can be)}
+WORDS = {"": {"look": ("layout", ("bar", "card", "words")), "side": ("side", SIDES), "back": ("opacity", BACK)},
+         "countdown": {"look": ("look", tuple(COUNTDOWN)), "side": ("side", ("left", "center", "right")), "back": ("back", BACK)},
+         "queue": {"look": ("layout", ("list", "line")), "order": ("order", ("down", "up")), "side": ("side", SIDES), "back": ("back", BACK)},
+         "eventlist": {"side": ("side", SIDES), "back": ("back", BACK)},
+         "big": {"back": ("back", ("cover", "color", "dark", "none"))},
+         "chat": {"look": ("look", ("clean", "bubbles", "panel", "blocky")), "new": ("new", ("bottom", "top"))},
+         "chatone": {"look": ("look", ("clean", "bubbles", "panel", "blocky"))},
+         "alert": {"side": ("from", ("left", "right", "top", "bottom")), "size": ("size", ("large", "small"))}}
+WORDS["events"] = WORDS["alert"]
+
+
+def plain(name):
+    return re.sub(r"[\W_]", "", name.casefold())
+
+
+def find(name, names):
+    """The id that's meant with this name, in {id: name}, or None."""
+    if name in names:
+        return name
+    return next((one for one, called in names.items() if plain(name) and plain(name) in (plain(one), plain(called))), None)
+
+
+def read(query):
+    """{word: value} of the part after the ? in a link."""
+    return {word: value.strip()[:80] for word, value in parse_qsl(query, max_num_fields=20)}
+
+
+def look(page, state, asked):
+    """The state of a page (it isn't changed itself), for a source with this in its link."""
+    found = {}
+    for word, (key, values) in WORDS[page].items():
+        value = asked.get(word, "").casefold()
+        if values is BACK and value.isdecimal() and int(value[:4]) in BACK:
+            found[key] = int(value)
+        elif values is not BACK and value in values:
+            found[key] = value
+    if found and "look" in state:
+        state = {**state, "look": {**state["look"], **found}}
+    if page in ("alert", "events") and "look" in asked and state.get("on"):
+        name = find(asked["look"], {one: one for one in state["variations"]})
+        if name is not None:
+            state = {**state, "variation": name, "base": state["variations"][name]}
+    return state
+
+
+def write(**words):
+    """The part of a link with these."""
+    return "?" + urlencode(words)

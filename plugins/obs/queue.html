@@ -245,7 +245,7 @@ function list(songs, look) {
 }
 
 async function restyle(version) {
-  const answer = await fetch(PART + "/style", { cache: "no-store" });
+  const answer = await fetch(PART + "/style" + location.search, { cache: "no-store" });
   $("own").textContent = await answer.text();
   style = version;
   fit();
@@ -254,7 +254,7 @@ async function restyle(version) {
 async function refresh() {
   let shown = false;
   try {
-    const answer = await fetch(PART + "/state", { cache: "no-store" });
+    const answer = await fetch(PART + "/state" + location.search, { cache: "no-store" });
     let s = await answer.json();
     if (preview && !s.on) s = example(s);
     now = s;

@@ -575,11 +575,11 @@ function start(state) {
 async function refresh() {
   let state;
   try {
-    const answer = await fetch(PART + "/state" + (preview ? "?preview" : ""), { cache: "no-store" });
+    const answer = await fetch(PART + "/state" + location.search, { cache: "no-store" });
     state = await answer.json();
     if (preview && !state.on) state = example(state);
     if (state.style !== style) {
-      const css = await fetch(PART + "/style", { cache: "no-store" });
+      const css = await fetch(PART + "/style" + location.search, { cache: "no-store" });
       $("own").textContent = await css.text();
       style = state.style;
     }

@@ -114,13 +114,13 @@ async function change(s) {
 
 async function refresh() {
   try {
-    const answer = await fetch("/big/state", { cache: "no-store" });
+    const answer = await fetch("/big/state" + location.search, { cache: "no-store" });
     now = await answer.json();
     if (preview && !now.song) now = { ...now, song: true, id: 0, cover: 0, title: "Song title", artist: "Artist", album: "Album",
                                       position: 70, length: 180, playing: false };
     got = performance.now();
     if (now.style !== style) {
-      const css = await fetch("/big/style", { cache: "no-store" });
+      const css = await fetch("/big/style" + location.search, { cache: "no-store" });
       $("own").textContent = await css.text();
       style = now.style;
     }

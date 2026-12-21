@@ -2,15 +2,20 @@
 Countdown, Queue and Big screen (the same for those), Scenes and Styles (see pages.py) and Styling (the user's own CSS or
 SCSS for all of them)."""
 
+import os
 import tkinter as tk
 import webbrowser
 from tkinter import messagebox, ttk
 
+from PIL import Image, ImageTk
+
 from . import styling
+from .links import COUNTDOWN as COUNTDOWN_LOOKS, WORDS, write
 from .pages import ScenesPage, StylesPage, SwitchesPage
 from .variationpanel import VariationPanel
 from .variations import has_css, sound_class
 
+HERE = os.path.dirname(os.path.abspath(__file__))
 PAGES = ("Overlay", "Countdown", "Queue", "Big screen", "Scenes", "Scene switches", "Styles", "Styling")
 OVERLAY, COUNTDOWN, QUEUE, BIG, SCENES, SWITCHES, STYLES, STYLING = range(8)
 WIDTH = 570                     # of longer texts
@@ -26,7 +31,12 @@ CHOICES = {
                                     10: "10 seconds per song", 15: "15 seconds per song", 30: "30 seconds per song"}),
 }
 COUNTDOWN_SIZE = (480, 200)     # same as in countdown.html
-COUNT_TEXTS = {"countdown_text": "Text above the time", "countdown_end": "When the stream starts"}
+COUNT_TEXTS = {"countdown_text": "Text", "countdown_end": "When it starts"}
+SIGN_TEXTS = {"countdown_sign": "Label", "countdown_sign_break": "Label in a break"}       # (of the Banner)
+COUNT_TICKS = {"countdown_bar": "Show how much is left (bar, ring, blocks)", "countdown_beat": "The last minute beats"}
+COUNT_SIZES = {"thin": (1920, 60)}
+LOOK_TILE = (148, 62)
+ALWAYS = "Copy a link that's always like this"
 COUNT_CHOICES = {
     "countdown_side": ("Place in the source", {"left": "Left", "center": "Middle", "right": "Right"}),
     "countdown_back": CHOICES["opacity"],
@@ -276,6 +286,7 @@ class OverlayWindow:
         self.win = host.win
         self.pages = host.frames
         self._typing = None
+        self.style_boxes = {}       # part -> (its list of styles, their ids)
         self.texts = {}             # setting -> what's in its box
         self._build_overlay(self.pages[OVERLAY])
         self._build_countdown(self.pages[COUNTDOWN])
@@ -293,6 +304,8 @@ class OverlayWindow:
 
     def shown(self, index):
         OverlayWindow.last_page = index
+        for part in self.style_boxes:
+            self._fill_style(part)          # (another style for the rest, or a new one)
         if index == SWITCHES:
             self.plugin.scenes.update(looking=True)
 
@@ -307,6 +320,7 @@ class OverlayWindow:
 
         self.look_heading = self._heading(page, "LOOK")
         self.boxes = {}
+        self._style_row(page, "song", button=True)
         for key, (label, values) in CHOICES.items():
             self._choice_row(page, key, label, values)
         self.ticks = {}
@@ -348,15 +362,55 @@ class OverlayWindow:
         entry.pack(fill="x", expand=True, padx=8, pady=6)
         return entry
 
-    def _choice_row(self, page, key, label, values):
+    def _choice_row(self, page, key, label, values, width=24):
         row = ttk.Frame(page)
         row.pack(fill="x", pady=(0, 6))
         ttk.Label(row, text=label).pack(side="left")
-        choice = ttk.Combobox(row, state="readonly", width=24, values=list(values.values()))
+        choice = ttk.Combobox(row, state="readonly", width=width, values=list(values.values()))
         choice.set(values.get(self.plugin.settings[key], self.plugin.settings[key]))
         choice.pack(side="right")
         choice.bind("<<ComboboxSelected>>", lambda e: self._chosen(key, values))
         self.boxes[key] = choice
+
+    # A style of its own for one part, and a link that's always like this (see links.py).
+    def _style_row(self, page, part, width=24, button=False):
+        row = ttk.Frame(page)
+        row.pack(fill="x", pady=(0, 6))
+        ttk.Label(row, text="Style").pack(side="left")
+        box = ttk.Combobox(row, state="readonly", width=width, postcommand=lambda: self._fill_style(part))
+        box.pack(side="right")
+        if button:
+            self._always_button(row, part).pack(side="right", padx=10)
+        box.bind("<<ComboboxSelected>>", lambda e: self._choose_style(part))
+        self.style_boxes[part] = box, []
+        self._fill_style(part)
+
+    def _fill_style(self, part):
+        box, ids = self.style_boxes[part]
+        styles, settings = self.plugin.styles.all, self.plugin.settings
+        ids[:] = ["", *styles]
+        box.configure(values=[f"Same as the rest ({styles.get(settings['style'], 'Standard')})", *styles.values()])
+        now = settings[part + "_style"]
+        box.current(ids.index(now) if now in ids else 0)
+
+    def _choose_style(self, part):
+        box, ids = self.style_boxes[part]
+        self.plugin.change(**{part + "_style": ids[box.current()]})
+        box.selection_clear()
+
+    def _always_button(self, row, part):
+        def copy():
+            settings, plugin = self.plugin.settings, self.plugin
+            style = plugin.style_of(part)
+            page, link = {"song": ("", plugin.link), "countdown": ("countdown", plugin.count_link), "queue": ("queue", plugin.queue_link),
+                          "big": ("big", plugin.big_link)}[part]
+            words = {word: settings[(part + "_" if page else "") + key] for word, (key, _) in WORDS[page].items()}
+            self.win.clipboard_clear()
+            self.win.clipboard_append(link + write(**{**words, "style": style[3:-5] if style.startswith("my:") else style}))
+            button.configure(text="Copied")
+            self.win.after(1500, lambda: button.winfo_exists() and button.configure(text=ALWAYS))
+        button = ttk.Button(row, text=ALWAYS, takefocus=0, command=copy)
+        return button
 
     @staticmethod
     def _heading(parent, text, first=False):
@@ -396,34 +450,78 @@ class OverlayWindow:
 
     # ------------------------------------------------------------ Countdown
     def _build_countdown(self, page):
-        settings = self.plugin.settings
+        settings, c = self.plugin.settings, self.colors
         self.count_var = tk.BooleanVar(self.win, settings["countdown"])
         ttk.Checkbutton(page, text="Show the countdown: to the start of my stream, or of a break", variable=self.count_var, takefocus=0,
                         command=lambda: self.plugin.change(countdown=self.count_var.get())).pack(anchor="w")
-        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
-                  text="Start it in the player: click the moon, then “Starting soon…” or “Break…”. A break has a text of its "
-                       "own, and stays at 0:00 until you're back.").pack(anchor="w", pady=(4, 0))
-        self._heading(page, "IN OBS")
-        width, height = COUNTDOWN_SIZE
-        ttk.Label(page, wraplength=WIDTH, justify="left",
-                  text="It's a source of its own, so you can put it in your “Starting soon” and break scenes. Under Sources, click + "
-                       f"and choose Browser. Paste this link as the URL, and set Width to {width} and Height to {height}. "
-                       "For a bigger one, use double those numbers.").pack(anchor="w")
-        self.count_link = self._link_row(page, lambda: self.plugin.count_link, lambda: self._preview(self.plugin.count_page))
-        self._heading(page, "LOOK")
-        for key, label in COUNT_TEXTS.items():
-            self._text_row(page, key, label)
-        for key, (label, values) in COUNT_CHOICES.items():
-            self._choice_row(page, key, label, values)
-        self.ticks["countdown_bar"] = var = tk.BooleanVar(self.win, settings["countdown_bar"])
-        ttk.Checkbutton(page, text="Show a bar that fills up", variable=var, takefocus=0,
-                        command=lambda: self.plugin.change(countdown_bar=self.ticks["countdown_bar"].get())).pack(
+        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH + 40, justify="left",
+                  text="Start it in the player: click the moon, then “Starting soon…” or “Break…”, which has a text of its own.").pack(
             anchor="w", pady=(4, 0))
-        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
-                  text="The colours are those of the song overlay. Want more? Choose a style on the Styles page, or write "
-                       "your own CSS on the Styling page.").pack(anchor="w", pady=(12, 0))
+        self._heading(page, "IN OBS")
+        self.count_steps = ttk.Label(page, wraplength=WIDTH + 40, justify="left")
+        self.count_steps.pack(anchor="w")
+        self.count_link = self._link_row(page, lambda: self.plugin.count_link, lambda: self._preview(self.plugin.count_page))
+        row = ttk.Frame(page)
+        row.pack(fill="x", pady=(8, 0))
+        self._always_button(row, "countdown").pack(side="left")
+        ttk.Label(row, style="Muted.TLabel", wraplength=410, justify="left",
+                  text="For more than one countdown in OBS: that source keeps this look and style, whatever you choose here later.").pack(side="left", padx=10)
 
-    def _text_row(self, page, key, label):
+        self._heading(page, "LOOK")
+        grid = tk.Frame(page, bg=c["BG"])
+        grid.pack(anchor="w")
+        self.looks, self.look_pictures = {}, {}
+        for n, (look, name) in enumerate(COUNTDOWN_LOOKS.items()):
+            tile = tk.Frame(grid, bg=c["PANEL"], highlightthickness=2, highlightbackground=c["PANEL"], cursor="hand2")
+            tile.grid(row=n // 4, column=n % 4, padx=(0, 7), pady=(0, 7))
+            with Image.open(os.path.join(HERE, "pictures", f"count-{look}.png")) as image:
+                self.look_pictures[look] = ImageTk.PhotoImage(image.convert("RGB").resize(LOOK_TILE, Image.LANCZOS), master=self.win)
+            picture = tk.Label(tile, image=self.look_pictures[look], bd=0)
+            picture.pack()
+            title = tk.Label(tile, text=name, bg=c["PANEL"], font=("Segoe UI", 9), anchor="w")
+            title.pack(fill="x", padx=6, pady=(1, 2))
+            for part in (tile, picture, title):
+                part.bind("<Button-1>", lambda e, look=look: self._choose_look(look))
+            self.looks[look] = tile, title
+
+        both = ttk.Frame(page)
+        both.pack(fill="x", pady=(8, 0))
+        left, right = ttk.Frame(both), ttk.Frame(both)
+        for column, half in enumerate((left, right)):
+            both.columnconfigure(column, weight=1, uniform="half")
+            half.grid(row=0, column=column, sticky="new", padx=(0, 22) if not column else 0)
+        self._style_row(left, "countdown", 26)
+        for key, (label, values) in COUNT_CHOICES.items():
+            self._choice_row(left, key, label, values, 26)
+        for key, label in COUNT_TEXTS.items():
+            self._text_row(right, key, label, 20)
+        self._ticks(right, COUNT_TICKS)
+        self.signs = []
+        for half, (key, label) in zip((left, right), SIGN_TEXTS.items()):
+            self.signs.append(ttk.Frame(half))
+            self._text_row(self.signs[-1], key, label, 20)
+        self.refresh_countdown()
+
+    def _choose_look(self, look):
+        self.plugin.change(countdown_look=look)
+        self.refresh_countdown()
+
+    def refresh_countdown(self):
+        """What's chosen on the page Countdown."""
+        now, c = self.plugin.settings["countdown_look"], self.colors
+        now = now if now in self.looks else "card"
+        for look, (tile, title) in self.looks.items():
+            tile.configure(highlightbackground=c["ACCENT" if look == now else "PANEL"])
+            title.configure(fg=c["ACCENT" if look == now else "FG"])
+        width, height = COUNT_SIZES.get(now, COUNTDOWN_SIZE)
+        self.count_steps.configure(text="It's a source of its own. Under Sources, click + and choose Browser. Paste this link as the URL, and set Width to "
+                                   f"{width} and Height to {height}. " + ("That's for a stream of 1920 pixels wide." if now == "thin" else
+                                                                         "For a bigger one, use double those numbers."))
+        for row in self.signs:
+            row.pack(fill="x", pady=(6, 0)) if now == "banner" else row.pack_forget()
+        self._fill_style("countdown")
+
+    def _text_row(self, page, key, label, width=28):
         """A text of the user that viewers see."""
         row = ttk.Frame(page)
         row.pack(fill="x", pady=(0, 6))
@@ -431,7 +529,7 @@ class OverlayWindow:
         var = self.texts[key] = tk.StringVar(self.win, self.plugin.settings[key])
         box = tk.Frame(row, bg=self.colors["PANEL"])
         box.pack(side="right")
-        tk.Entry(box, textvariable=var, width=28, bg=self.colors["PANEL"], fg=self.colors["FG"],
+        tk.Entry(box, textvariable=var, width=width, bg=self.colors["PANEL"], fg=self.colors["FG"],
                  insertbackground=self.colors["FG"], relief="flat", font=("Segoe UI", 10)).pack(padx=8, pady=5)
         var.trace_add("write", lambda *a: self._typed())
 
@@ -461,6 +559,7 @@ class OverlayWindow:
         self.queue_steps.pack(anchor="w")
         self.queue_link = self._link_row(page, lambda: self.plugin.queue_link, lambda: self._preview(self.plugin.queue_page))
         self._heading(page, "LOOK")
+        self._style_row(page, "queue", button=True)
         for key, (label, values) in QUEUE_CHOICES.items():
             self._choice_row(page, key, label, values)
         self._text_row(page, "queue_title", "Title")
@@ -483,6 +582,7 @@ class OverlayWindow:
                        f"Width to {width} and Height to {height}.").pack(anchor="w")
         self.big_link = self._link_row(page, lambda: self.plugin.big_link, lambda: self._preview(self.plugin.big_page))
         self._heading(page, "LOOK")
+        self._style_row(page, "big", button=True)
         self._choice_row(page, "big_back", "Background", BIG_BACKS)
         self._ticks(page, BIG_TICKS)
         ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",

@@ -178,7 +178,7 @@ function hearts() {
 }
 
 async function restyle(version) {
-  const answer = await fetch("/style", { cache: "no-store" });
+  const answer = await fetch("/style" + location.search, { cache: "no-store" });
   $("own").textContent = await answer.text();
   style = version;
   glide();
@@ -216,7 +216,7 @@ function wanted(s) {
 
 async function refresh() {
   try {
-    const answer = await fetch("/state" + (preview ? "?preview" : ""), { cache: "no-store" });
+    const answer = await fetch("/state" + location.search, { cache: "no-store" });
     now = await answer.json();
     if (preview && !now.song)
       now = { ...now, song: true, playing: false, id: 0, cover: 0, title: "Song title", artist: "Artist",

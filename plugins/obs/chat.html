@@ -204,10 +204,10 @@ function dress(s) {
 async function refresh() {
   let shown = false;
   try {
-    let s = await (await fetch(PART + "/state" + (preview ? "?preview" : ""), { cache: "no-store" })).json();
+    let s = await (await fetch(PART + "/state" + location.search, { cache: "no-store" })).json();
     if (preview && !s.rows.length) s = example(s);
     if (s.style !== style) {
-      const own = await (await fetch(PART + "/style", { cache: "no-store" })).text();
+      const own = await (await fetch(PART + "/style" + location.search, { cache: "no-store" })).text();
       document.getElementById("own").textContent = own;
       style = s.style;
     }

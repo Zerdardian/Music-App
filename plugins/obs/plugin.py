@@ -2,6 +2,7 @@
 
     server.py     gives OBS the page and what's playing
     overlay.html  the page: how it looks, and when it shows
+    links.py      what can be in a link for OBS: ?look=ring&style=neon
     countdown.html  the same for the countdown to the start of the stream, or a break: a source of its own
     big.html      the same for the big screen: the song and the countdown on a whole screen
     chat.html     the chat, and one message of it, large, for Stream helper; see chat.py
@@ -29,7 +30,8 @@ from .eventlist import EventList
 from .queue import Queue
 from .scenes import Scenes
 from .server import Server
-from .styles import PARTS, Styles, with_own
+from .links import find
+from .styles import PARTS, STYLE_OF, Styles, with_own
 from .styling import Styling, installed
 from .switching import Switches
 from .variations import clean
@@ -54,6 +56,10 @@ DEFAULTS = {"port": 8767,
             "countdown_side": "center",     # left, center or right
             "countdown_back": 90,           # like opacity
             "countdown_bar": True,
+            "countdown_look": "card",       # see links.py
+            "countdown_beat": True,         # in the last minute
+            "countdown_sign": "Soon",       # on the Banner, and the same for a break
+            "countdown_sign_break": "Break",
             "countdown_own_style": True,
             # Likes from chat (from the Twitch plugin)
             "likes": True,
@@ -81,6 +87,7 @@ DEFAULTS = {"port": 8767,
             "chat_own_style": True,     # for the chat of Stream helper
             "variations": [],       # the user's own ones of an alert, see variations.py
             "style": "standard",    # for all of them, see styles.py
+            **dict.fromkeys(STYLE_OF, ""),      # one for only the song, the countdown, the queue or the big screen
             # The music follows the scenes in OBS, see scenes.py
             "soon_stream": "no",    # “Starting soon” also starts the stream: no, now or end, see golive.py
             "switch_soon": "", "switch_start": "", "switch_break": "",      # scenes to go to, see switching.py
@@ -112,7 +119,7 @@ WAITING = """<!DOCTYPE html>
   for (;;) {
     try {
       await fetch("%(page)s", { mode: "no-cors", cache: "no-store" });
-      location.replace("%(page)s");
+      location.replace("%(page)s" + location.search);
       return;
     } catch { await new Promise(done => setTimeout(done, 1000)); }
   }
@@ -158,6 +165,7 @@ class Overlay:
         self.alerts = Alerts(self)
         self.events = Alerts(self, "events")
         self.styles = Styles(api)
+        self.server.style_for = self._style_for
         self._styled()
         self._make_link()
         api.share("alerts", self.alerts)
@@ -208,6 +216,22 @@ class Overlay:
         self.chat_link = self._link("chat.html", self.chat_page, "Chat")
         self.chatone_link = self._link("chatone.html", self.chat_page + "/one", "One message of the chat")
 
+    def style_of(self, part):
+        """The style that this part has: one of its own, or the one for all of them."""
+        style = self.settings.get(part + "_style")
+        return style if style in self.styles.all else self.settings["style"]
+
+    def _css(self, part, style):
+        """The CSS of this style with the user's own on top."""
+        own = self.stylings[part].css if self.settings[OWN[part]] else ""
+        return with_own(self.styles.css(style, LOOKS_LIKE.get(part, part)), own)
+
+    def _style_for(self, page, name):
+        """(For the server's threads.) The CSS for a source with ?style= in its link, or None if there's no such style."""
+        style = find(name, self.styles.all)
+        part = "chat" if page == "chatone" else next(part for part, one in PAGE_OF.items() if one == page)
+        return self._css(part, style) if style is not None else None
+
     def style_number(self, part):
         return self._styles[part]
 
@@ -229,7 +253,7 @@ class Overlay:
             self.server.stop()
             self.server.start(self.settings["port"])
             self._make_link()
-        if {"style", *OWN.values()} & set(settings):
+        if {"style", *STYLE_OF, *OWN.values()} & set(settings):
             self._styled()
         self.queue.again()
         self._update()
@@ -261,8 +285,7 @@ class Overlay:
             if style.needs_sass and not style.installing and installed():       # (added for another one)
                 style.again()
         for part, page in PAGE_OF.items():
-            own = self.stylings[part].css if self.settings[OWN[part]] else ""
-            css = with_own(self.styles.css(self.settings["style"], LOOKS_LIKE.get(part, part)), own)
+            css = self._css(part, self.style_of(part))
             if css != self.server.styles[page]:
                 self.server.styles[page] = css
                 if part == "chat":
@@ -387,7 +410,7 @@ class Overlay:
         elif last is not None and (last["left"] > 1 or now - last["end"] > OVER):
             self._counted = last = None
         state = {"on": False, "style": self._styles["countdown"], "colors": colors,
-                 "look": {key: self.settings["countdown_" + key] for key in ("text", "end", "side", "back", "bar")}}
+                 "look": {key: self.settings["countdown_" + key] for key in ("text", "end", "side", "back", "bar", "look", "beat", "sign")}}
         if last is not None:
             left = max(0.0, last["end"] - now)
             state.update(on=self.settings["countdown"], left=round(left, 2), over=left <= 0 and now - last["end"] <= OVER,
@@ -398,7 +421,7 @@ class Overlay:
         if away is not None and (last is None or state["over"]):
             last = away
             state.update(on=self.settings["countdown"], left=round(away["left"], 2), over=False, away=True,
-                         whole=round(away["end"] - away["began"], 2), look={**state["look"], "text": away["text"]})
+                         whole=round(away["end"] - away["began"], 2), look={**state["look"], "text": away["text"], "sign": self.settings["countdown_sign_break"]})
         self.server.states["countdown"] = state
         if last is None:
             return None

@@ -8,6 +8,8 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
+from . import links
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGES = {"": "overlay.html", "countdown": "countdown.html", "big": "big.html",         # address -> file
          "queue": "queue.html", "alert": "alert.html", "events": "alert.html",      # (events: the alerts of Stream helper)
@@ -32,6 +34,7 @@ class Server:
         # They're replaced as a whole by the app's thread.
         self.states = {page: {} for page in PAGES}
         self.styles = {page: "" for page in PAGES}
+        self.style_for = None        # a function: (page, the name of a style in a link) -> its CSS, or None
         self.cover = (0, None)       # (song number, PNG bytes or None)
         self.covers = {}             # of the songs in the queue: number -> JPEG bytes
         self.picture = None          # of who requested the song: PNG bytes or None
@@ -63,7 +66,7 @@ class Server:
                 # (Another name in Host means that a website is trying to get in.)
                 if (self.headers.get("Host") or "").rsplit(":", 1)[0] not in LOCAL:
                     return self.answer(403)
-                path = urlparse(self.path).path
+                path, asked = urlparse(self.path).path, links.read(urlparse(self.path).query)
                 for name, page in NAMES.items():
                     if path.rstrip("/") == name or path.startswith(name + "/"):
                         path = page + path[len(name):]
@@ -90,11 +93,13 @@ class Server:
                     with open(os.path.join(HERE, PAGES[page]), "rb") as f:
                         return self.answer(200, f.read(), "text/html; charset=utf-8")
                 if page in PAGES and what == "state":
-                    if "preview" not in self.path:
+                    if "preview" not in urlparse(self.path).query:
                         owner.asked[page] = time.monotonic()
-                    return self.answer(200, json.dumps(owner.states[page]).encode(), "application/json")
+                    state = owner.states[page]
+                    return self.answer(200, json.dumps(links.look(page, state, asked) if asked else state).encode(), "application/json")
                 if page in PAGES and what == "style":
-                    return self.answer(200, owner.styles[page].encode(), "text/css; charset=utf-8")
+                    css = owner.style_for(page, asked["style"]) if asked.get("style") and owner.style_for is not None else None
+                    return self.answer(200, (owner.styles[page] if css is None else css).encode(), "text/css; charset=utf-8")
                 return self.answer(404)
 
         try:

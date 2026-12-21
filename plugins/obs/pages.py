@@ -9,7 +9,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 from PIL import Image, ImageDraw, ImageFont, ImageTk
 
 from . import scenes as S
-from .styles import PARTS, READY, with_own
+from .styles import PARTS, READY, STYLE_OF, with_own
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OWN = ("own_style", "countdown_own_style", "queue_own_style", "big_own_style",      # settings
@@ -410,7 +410,7 @@ class StylesPage:
         self.tiles, self.pictures = {}, {}
         ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH + 40, justify="left",
                   text="Click a style to use it. It's for the song, the countdown, the queue, the big screen and the alerts "
-                       "together, and shows in OBS right away. Your own CSS on the Styling page always comes on top.").pack(anchor="w", pady=(0, 8))
+                       "together, and shows in OBS right away. The first four can also have one of their own, on their page. Your own CSS on the Styling page always comes on top.").pack(anchor="w", pady=(0, 8))
         row = ttk.Frame(page)
         row.pack(side="bottom", fill="x", pady=(8, 0))
         ttk.Button(row, text="Save my CSS as a style…", style="Accent.TButton", takefocus=0, command=self._save).pack(
@@ -499,14 +499,14 @@ class StylesPage:
         name = self._ask_name()
         if not name:
             return
-        css = {part: with_own(plugin.styles.css(plugin.settings["style"], part), style.css)
+        css = {part: with_own(plugin.styles.css(plugin.style_of(part), part), style.css)
                for part, style in plugin.stylings.items()}
         try:
             sid = self.styles.keep(name, css, source, plugin.own_variations)
         except OSError as exc:
             self._failed("It can't be saved", exc)
             return
-        plugin.change(style=sid, **dict.fromkeys(OWN, False))
+        plugin.change(style=sid, **dict.fromkeys(OWN, False), **dict.fromkeys(STYLE_OF, ""))
         plugin.window.show_ticks()
         self._build()
         self.note.configure(text="Saved. It's off on the Styling page now, as this style has it")
@@ -545,7 +545,7 @@ class StylesPage:
         variations = mine + [one for one in self.styles.variations(sid) if one["id"] not in known]
         for part in PARTS:
             plugin.window.editors[part].put(css.get(part, ""))
-        plugin.change(style="standard", variations=variations, **dict.fromkeys(OWN, True))
+        plugin.change(style="standard", variations=variations, **dict.fromkeys(OWN, True), **dict.fromkeys(STYLE_OF, ""))
         plugin.window.show_ticks()
         plugin.window.variations.fill()
         self.refresh()
