@@ -450,7 +450,9 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - The song that's playing as a wide bar, a card or only text, with colours from the cover. - 0.1.0
 
 ### Twitch
-**1.8.0** (2026-12-20)
+**1.8.0** (2026-12-21)
+- Other plugins can moderate your chat through this one, such as Stream helper 0.9.0: AutoMod's held messages, timeouts, warnings,
+  the modes of your chat and Shield. Nothing happens until you allow it once, and never in the other channels of a shared chat.
 - Other plugins can hear about follows, subs, gifted subs, raids, Bits and reached goals, give a shoutout, and ask whether
   AutoMod lets a name through. Twitch asks you to allow this once, only for what's used. Stream helper uses it for its alerts.
 - Power-ups with Bits, for other plugins: Sound effects 1.1.0 uses this for viewers who play a sound with Bits. They're Twitch's
@@ -663,6 +665,10 @@ https://github.com/Zerdardian/Music-App-Youtube
 - A small plugin to start from.
 
 ## Stream Deck plugin
+
+### 1.7 (2026-12-21)
+- Shield: a key that closes your Twitch chat when a raid goes wrong, and opens it again. It's red while it's on. Needs the
+  plugin Stream helper 0.9.0. - 1.7
 
 ### 1.6 (2026-12-20)
 - Sound Effect: a key that plays one of your sounds, or a random one of a group. It shows the name with the colour of its

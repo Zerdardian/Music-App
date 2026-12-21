@@ -253,7 +253,7 @@ class Twitch:
                 found.append(("channel points", second))
             if self.extras.powerups.wanted and not own.can_bits:
                 found.append(("Power-ups with Bits", second))
-            found += [(NEEDS[scope], second) for scope in self.extras.needs() if not own.can(scope)]
+            found += dict.fromkeys((NEEDS[scope], second) for scope in self.extras.needs() if not own.can(scope))
         if self.account.ready and self.announces and not self.account.can_announce:
             found.append(("announcements", False))
         if self.account.ready and self.account.secret and not self.account.can_bot:

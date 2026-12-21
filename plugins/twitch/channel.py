@@ -1,6 +1,6 @@
 """Things to do with the channel itself, for other plugins such as Stream helper: make a clip, change the title and the game, and
-look up how old an account is and since when somebody follows, give a shoutout, and ask AutoMod about a text. extras.py shares this
-as `channel`.
+look up how old an account is and since when somebody follows, give a shoutout, and ask AutoMod about a text. Moderating is in
+moderation.py. extras.py shares this as `channel`.
 
 Every function asks Twitch in the background and calls done(answer, problem) on the app's thread. problem: "" (it worked), "permission"
 (Twitch has to allow it first, see needs() of a guest), "offline" (the stream isn't live), "refused" or "failed".
@@ -10,6 +10,7 @@ import time
 from datetime import datetime
 
 from .account import AUTOMOD, CLIPS, FOLLOWERS, SHOUTOUTS, TITLE, LoginNeeded, TwitchError
+from .moderation import Moderation
 
 LONGEST_TITLE = 140
 CLIP_WAIT, CLIP_STEP = 45, 3            # seconds: how long Twitch can take to make one, and between looking if it's there
@@ -23,7 +24,7 @@ def moment(text):
     return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
 
 
-class Channel:
+class Channel(Moderation):
     def __init__(self, plugin):
         self.plugin, self.api = plugin, plugin.api
 
@@ -132,7 +133,7 @@ class Channel:
         self._ask(work, changed, TITLE)
 
     def viewer(self, name, done, follows=False, user_id=""):
-        """About an account: {"name", "made", "followed" (time.time(), or None), "own" (is it the streamer?), "picture" (a link, or "")}, or None if there's no such one. follows: is followed
+        """About an account: {"id", "name", "made", "followed" (time.time(), or None), "own" (is it the streamer?), "picture" (a link, or "")}, or None if there's no such one. follows: is followed
         needed? Twitch has to allow that. user_id: instead of the name, if that's known."""
         login = name.strip().lstrip("@").lower()
 
@@ -146,7 +147,7 @@ class Channel:
             if not found:
                 return None
             followed = account.api("GET", "channels/followers", {"broadcaster_id": channel, "user_id": found[0]["id"]})["data"] if follows else ()
-            return {"name": found[0].get("display_name") or found[0]["login"], "made": moment(found[0]["created_at"]),
+            return {"id": found[0]["id"], "name": found[0].get("display_name") or found[0]["login"], "made": moment(found[0]["created_at"]),
                     "followed": moment(followed[0]["followed_at"]) if followed else None, "own": found[0]["id"] == channel,
                     "picture": found[0].get("profile_image_url") or ""}
         self._ask(work, done, FOLLOWERS if follows else "")

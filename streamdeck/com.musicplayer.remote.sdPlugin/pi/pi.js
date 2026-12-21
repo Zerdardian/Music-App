@@ -24,6 +24,7 @@ const HELP = {
   volumedial: "Turn for volume. Press the dial or tap the screen to mute. For the sound effects, that stops them.",
   sound: "Plays one of your sounds, or a random one. Add sounds in the app: the Tools panel › Sound effects.",
   stopsounds: "Stops the sound effects that play or wait. Viewers whose sound was still waiting get their channel points back.",
+  shield: "For streams: turns Twitch's Shield Mode on, which closes your chat the way you set it up on Twitch. Press again to turn it off. Needs the plugin Stream helper, with moderation allowed.",
   nowplayingdial: "Press or tap: play/pause. Hold the screen: next song.",
 };
 

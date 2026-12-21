@@ -29,7 +29,7 @@ const G = {
   playlist: "", random: "", speaker: "", headphones: "",
   heart: "\uEB51", heartFill: "\uEB52", album: "\uE93C", moon: "\uE708", cup: "\uEC32",
   recent: "\uE81C", smart: "\u2726", star: "\uE734", playOutline: "\uE768", refresh: "\uE72C",
-  bell: "\uEA8F", stop: "\uE71A",
+  bell: "\uEA8F", stop: "\uE71A", shield: "\uEA18",
   add: "", check: "",
 };
 
@@ -234,6 +234,7 @@ function keyDown(context, a) {
       if (!s.what) return send("showAlert", context);
       return run(context, "plugin/soundeffects", { do: "play", what: s.what });
     case "stopsounds": return run(context, "plugin/soundeffects", { do: "stop" });
+    case "shield": return run(context, "plugin/streamhelper", { do: "shield" });
     case "break": {
       const minutes = s.minutes || "last";  // "last": as it was chosen in the app
       const on = !(state && state.break != null);
@@ -616,6 +617,14 @@ const DRAW = {
     const on = now && now.busy;
     setImage(ctx, a, drawKey({ glyph: G.stop, color: on ? RED : FG, labelColor: on ? FG : MUTED,
                                label: on && now.waiting ? `${now.waiting} waiting` : "Stop sounds" }));
+  },
+
+  shield: (ctx, a) => {
+    const now = state && state.plugins && state.plugins.streamhelper;
+    if (state && !now) return setImage(ctx, a, drawKey({ glyph: G.shield, color: DIM, label: "Plugin is off" }));
+    const on = now && now.shield;
+    setImage(ctx, a, drawKey({ glyph: G.shield, color: on ? RED : FG, label: on ? "Chat is closed" : "Shield",
+                               labelColor: on ? RED : MUTED }));
   },
 
   playlistdial: (ctx, a) => {

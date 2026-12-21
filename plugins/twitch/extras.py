@@ -25,7 +25,8 @@ turned on again) and calls join(its id, guest). The guest has:
     powerups_linked()           (optional) the ids of Power-ups that the streamer made on Twitch (see others_bits()) that it
                                 wants to hear about, with linked_used(id, use)
     heard(message)              (optional) somebody said something in chat, also if it's a command: {"user", "user_id", "roles",
-                                "mod", "blocked", "text"}. Not what this plugin said itself
+                                "mod", "blocked", "text", "id", "login", "emotes" (how many), "plain" (the text without those)}. Not
+                                what this plugin said itself
     manages                     (optional) True: it has all commands in its own list, ours too, so our page Commands is hidden. Then it also
                                 has these. A word is the name of a command, such as "!sr"; message as for command_typed:
         paused                  no command does anything now
@@ -41,7 +42,7 @@ turned on again) and calls join(its id, guest). The guest has:
                                 standard_rewards(). Other guests call reward_worked() of this object for this
     needs()                     (optional) which permissions it needs: some of NEEDS in account.py, for `channel` (see channel.py)
     alerts()                    (optional) the kinds of alerts that it wants to hear about: of ALERTS in chat.py (follow, sub, gift,
-                                raid, bits, goal). Call alerts_changed() when that's different. Twitch has to allow some first: put
+                                raid, bits, goal, and held: AutoMod held a message). Call alerts_changed() when that's different. Twitch has to allow some first: put
                                 those of ALERT_NEEDS in needs() too
     alert(about)                (optional) one happened: see alert_of() in chat.py
     status_changed()            the status, or whether the channel is live, can be different now
@@ -79,7 +80,7 @@ class Extras:
         self.stream = {"game": "", "began": 0.0}        # what it's about, and since when it's live (time.time(), 0: it isn't)
         self._went_live = -1e9
         self.powerups = PowerUps(plugin, self)
-        self.channel = Channel(plugin)  # clips, the title, the game and about viewers
+        self.channel = Channel(plugin)  # clips, the title, the game, about viewers, and moderating
         self._look()
 
     # ------------------------------------------------------------ for the other plugins
@@ -158,7 +159,7 @@ class Extras:
 
     def missing(self):
         """What Twitch still has to allow for needs(): [text]. allowing: the text while it waits for that, or ""."""
-        return [NEEDS[scope] for scope in self.needs() if not self.can(scope)] if self.plugin.account.ready else []
+        return list(dict.fromkeys(NEEDS[scope] for scope in self.needs() if not self.can(scope))) if self.plugin.account.ready else []
 
     @property
     def allowing(self):
@@ -459,11 +460,11 @@ class Extras:
     def heard(self, message, mod):
         for owner, guest in list(self.guests.items()):
             if hasattr(guest, "heard"):
-                self.call(owner, "heard", {**{k: message[k] for k in ("user", "user_id", "roles", "text")}, "mod": mod,
+                self.call(owner, "heard", {**{k: message[k] for k in ("id", "user", "user_id", "login", "roles", "text", "emotes", "plain")}, "mod": mod,
                                            "blocked": self.plugin.blocked.refuses_viewer(message["user_id"])})
 
     def about_message(self, message, mod, answer):
-        return {"user": message["user"], "user_id": message["user_id"], "roles": message["roles"], "mod": mod,
+        return {"id": message["id"], "user": message["user"], "user_id": message["user_id"], "roles": message["roles"], "mod": mod,
                 "blocked": self.plugin.blocked.refuses_viewer(message["user_id"]), "answer": answer}
 
     def keyword(self, message, mod):

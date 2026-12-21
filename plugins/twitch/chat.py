@@ -36,7 +36,7 @@ STREAM_ON, STREAM_OFF = "stream.online", "stream.offline"
 # Alerts that another plugin can want (see alerts() in extras.py): kind -> [(type, version)]
 ALERTS = {"follow": [("channel.follow", "2")], "sub": [("channel.subscribe", "1"), ("channel.subscription.message", "1")],
           "gift": [("channel.subscription.gift", "1")], "raid": [("channel.raid", "1")], "bits": [("channel.cheer", "1")],
-          "goal": [("channel.goal.end", "1")]}
+          "goal": [("channel.goal.end", "1")], "held": [("automod.message.hold", "2"), ("automod.message.update", "2")]}
 ALERT_OF = {kind: alert for alert, types in ALERTS.items() for kind, _ in types}
 SHARED = ("channel.shared_chat.begin", "channel.shared_chat.update", "channel.shared_chat.end")
 CHECK_SHARED = 60         # seconds between asking Twitch if there's a shared chat (it also tells, if it may)
@@ -52,7 +52,9 @@ class Problem(Exception):
 
 def alert_of(kind, event):
     """What another plugin hears about one of ALERTS: {"kind" (of ALERTS), "user", "user_id", and what that kind has: "months",
-    "tier" (1, 2 or 3), "gift" (this sub was a gift), "number" (of gifted subs, or raiders), "bits", "message", "goal"}. None: nothing."""
+    "tier" (1, 2 or 3), "gift" (this sub was a gift), "number" (of gifted subs, or raiders), "bits", "message", "goal"}. None: nothing.
+    AutoMod held a message: {"kind": "held", "id" (of the message), "text", "reason" (automod, blocked_term, blocked_link or unknown),
+    "about" (AutoMod's subject), "level", "at" (time.time())}, and "answered" once somebody did: "approved" or "denied", with "by"."""
     name = lambda prefix="user": event.get(f"{prefix}_name") or event.get(f"{prefix}_login") or ""
     tier = lambda: max(1, int(str(event.get("tier") or "1000")[:1] or 1))
     if kind == "channel.follow":
@@ -77,6 +79,16 @@ def alert_of(kind, event):
     if kind == "channel.goal.end" and event.get("is_achieved"):
         return {"kind": "goal", "user": "", "user_id": "", "goal": event.get("description") or "", "type": event.get("type") or "",
                 "number": int(event.get("target_amount") or 0)}
+    if kind.startswith("automod.message."):
+        why = event.get("automod") or {}
+        try:
+            at = datetime.fromisoformat(event["held_at"].replace("Z", "+00:00")).timestamp()
+        except (KeyError, ValueError, AttributeError):
+            at = time.time()
+        return {"kind": "held", "user": name(), "user_id": event.get("user_id") or "", "id": event["message_id"],
+                "text": (event.get("message") or {}).get("text") or "", "reason": event.get("reason") or "unknown",
+                "about": why.get("category") or "", "level": int(why.get("level") or 0), "at": at,
+                "answered": (event.get("status") or "").lower() if kind.endswith("update") else "", "by": name("moderator_user")}
     return None
 
 
@@ -242,7 +254,7 @@ class Chat:
                     try:
                         if kind == "channel.raid":
                             self._subscribe(session, kind, version, to_broadcaster_user_id=self._channel_id, broadcaster_user_id=None)
-                        elif kind == "channel.follow":
+                        elif kind == "channel.follow" or alert == "held":
                             self._subscribe(session, kind, version, moderator_user_id=self.account.user_id)
                         else:
                             self._subscribe(session, kind, version)
@@ -353,7 +365,8 @@ class Chat:
     @staticmethod
     def _message(event):
         """id, text, user_id, user (the name as shown) and roles (a set of "broadcaster",
-        "moderator", "vip", "subscriber", ...) and reward (its id, if this was typed with channel points), or None if it's from another channel (shared chat)."""
+        "moderator", "vip", "subscriber", ...) and reward (its id, if this was typed with channel points), login (their name in small letters),
+        emotes (how many) and plain (the text without those), or None if it's from another channel (shared chat)."""
         source = event.get("source_broadcaster_user_id")
         if source and source != event["broadcaster_user_id"]:
             return None
@@ -364,7 +377,11 @@ class Chat:
             roles.add("moderator")
         # (Some chat add-ons put an invisible character at the end.)
         text = event["message"]["text"].replace("\U000e0000", "").strip()
+        pieces = event["message"].get("fragments") or []
         return {"id": event["message_id"], "text": text, "user_id": event["chatter_user_id"],
+                "login": event.get("chatter_user_login") or event["chatter_user_name"].casefold(),
+                "emotes": sum(piece.get("type") == "emote" for piece in pieces),
+                "plain": " ".join(piece.get("text") or "" for piece in pieces if piece.get("type") != "emote").strip() if pieces else text,
                 "user": event["chatter_user_name"] or event["chatter_user_login"], "roles": roles,
                 "reward": event.get("channel_points_custom_reward_id") or ""}
 

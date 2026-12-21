@@ -2,7 +2,7 @@
   "SDKVersion": 2,
   "UUID": "com.musicplayer.remote",
   "Name": "Music Player",
-  "Version": "1.6.0.0",
+  "Version": "1.7.0.0",
   "Author": "Music Player",
   "Description": "Control the Music Player app: play/pause, skip, shuffle, repeat, volume, playlists, Favourites and smart lists, next album, sleep timer, breaks, audio output, and the song that's playing with its album cover (keys, dials and touch strip). Needs the app to be running with Settings › Allow Stream Deck control turned on.",
   "Icon": "imgs/plugin-icon",
@@ -247,6 +247,21 @@
       "States": [
         {
           "Image": "imgs/key-stopsounds",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.musicplayer.remote.shield",
+      "Name": "Shield",
+      "Tooltip": "For streams: close your Twitch chat when a raid goes wrong, and open it again. Needs the plugin Stream helper.",
+      "Icon": "imgs/action-shield",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key-shield",
           "ShowTitle": false
         }
       ]
