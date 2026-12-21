@@ -117,6 +117,7 @@ QUEUE = """/* This comes on top of the standard look. The parts:
               the artist: that one is .who.artist)
    #how       how to request a song
    #none      what it says without songs: .text and .ask
+   .place     an empty place (only in Covers)
 
    .song.asked                       it's a request
    .song.new                         a song that was just queued

@@ -67,7 +67,7 @@ body.bare #panel { text-shadow: 0 .1rem .3rem #000, 0 0 .8rem #000c; }
 /* requests are open, but no song is waiting */
 #none { display: none; padding: .4rem 1rem .2rem; font-size: 1.6rem; line-height: 1.4; }
 body.empty #none { display: block; }
-body.empty #songs { display: none; }
+body.empty:not(.covers) #songs { display: none; }
 #none .text { font-weight: 600; }
 #none .ask { font-size: 1.4rem; color: var(--soft); }
 #none .ask b { font-weight: 600; color: var(--accent); }
@@ -84,7 +84,6 @@ body.covers #head { padding-bottom: .4rem; }
 body.covers #how { padding-top: .3rem; white-space: nowrap; }
 body.covers.right, body.next.right { justify-content: flex-end; }
 body.covers #songs { display: flex; gap: .4rem; }
-body.covers.empty #songs { display: none; }
 body.covers.right #songs { flex-direction: row-reverse; }
 body.covers .song { display: block; flex: none; width: 11.8rem; padding: .4rem; position: relative; }
 body.covers .cover { display: block; width: 100%; height: 11rem; border-radius: 1rem; }
@@ -95,11 +94,12 @@ body.covers .words { margin-top: .5rem; }
 body.covers .name { font-size: 1.5rem; }
 body.covers .who { font-size: 1.3rem; }
 body.covers .who i { display: none; }
-body.covers.empty .hole { display: inline-flex; vertical-align: top; }
-body.covers.empty #none { white-space: nowrap; }
-.hole { width: 9rem; height: 9rem; margin: 0 1.2rem .8rem 0; border: .25rem dashed #ffffff60; border-color: color-mix(in srgb, var(--text) 38%, #0000); border-radius: 1rem;
-        align-items: center; justify-content: center; font-size: 3.4rem; color: color-mix(in srgb, var(--text) 50%, #0000); }
-.hole:last-of-type { margin-right: 0; }
+/* covers: the empty places after the songs, so the box always has the same width */
+body.covers #none { padding: .5rem .8rem 0; white-space: nowrap; }
+.place { flex: none; width: 11rem; height: 11rem; margin: .4rem; }
+.hole, .place { box-sizing: border-box; border: .25rem dashed #ffffff60; border-color: color-mix(in srgb, var(--text) 38%, #0000); border-radius: 1rem;
+        align-items: center; justify-content: center; font-size: 3.4rem; font-weight: 700; color: color-mix(in srgb, var(--text) 50%, #0000); }
+.place { display: flex; font-size: 2.6rem; border-width: .2rem; }
 /* next: one song, large, and in small what comes after it */
 body.next #panel { min-width: 38rem; min-height: 12.6rem; display: flex; align-items: center; }
 body.next #head { position: absolute; left: 12.6rem; right: 1.4rem; top: 2rem; padding: 0; }
@@ -120,7 +120,6 @@ body.next.right.bald #head, body.next.right.bald #then { right: 1.6rem; }
 body.next.empty #then, body.next.empty.bald .hole { display: none; }
 body.next.empty .hole { display: flex; position: absolute; left: 1.2rem; top: calc(50% - 4.9rem); width: 9.8rem; height: 9.8rem; margin: 0; }
 body.next.empty.right .hole { left: auto; right: 1.2rem; }
-body.next.empty .hole ~ .hole { display: none; }
 body.next.empty #none { padding: 1.9rem 0 0 11.4rem; }
 body.next.empty.bald #none { padding: 1.9rem .4rem 0; }
 body.next.empty.right #none { flex: 1; padding: 1.9rem 11.4rem 0 0; }
@@ -261,7 +260,7 @@ html.preview { background: linear-gradient(120deg, #35506b, #6b4a63 55%, #97724f
 <div id="panel">
   <div id="head"><div id="title"></div><div id="for">For</div><div id="more"></div></div>
   <div id="songs"></div>
-  <div id="none"><span class="hole">♪</span><span class="hole"></span><span class="hole"></span><div class="text"></div><div class="ask">Be the first: <b></b></div></div>
+  <div id="none"><span class="hole">♪</span><div class="text"></div><div class="ask">Be the first: <b></b></div></div>
   <div id="then"></div>
   <div id="slots"><div id="held"></div><div id="holder"></div><div id="hotbar"></div></div>
   <div id="strip"><div id="belt"></div></div>
@@ -572,6 +571,7 @@ function list(songs, look) {
     }
     row.fresh = song.fresh;
   });
+  if (layout === "covers") places(songs.length, look.songs);
   if (moving) for (const [id, row] of rows) {
     const old = at.get(id);
     if (!old) continue;
@@ -580,6 +580,19 @@ function list(songs, look) {
   }
   first = false;
   fit();
+}
+
+// covers: a place for every song that can still come, after the songs
+function places(taken, all) {
+  const box = $("songs"), left = [...box.querySelectorAll(".place")], free = Math.max(0, all - taken);
+  while (left.length > free) left.shift().remove();
+  while (left.length < free) {
+    const place = document.createElement("div");
+    place.className = "place";
+    box.insertBefore(place, left[0] || null);
+    left.unshift(place);
+  }
+  left.forEach((place, i) => { place.textContent = taken + i + 1; });
 }
 
 async function restyle(version) {
