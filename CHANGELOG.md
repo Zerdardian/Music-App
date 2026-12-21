@@ -9,7 +9,13 @@ wasn't kept.
 
 ## Music Player
 
-### 1.21.1 (2026-12-21)
+### 1.21.2 (2026-12-21)
+- Fixed: Settings stayed on top of the player's window. Now you can switch between them, and Settings has its own place in the
+  taskbar. - 1.21.2
+- Fixed: closing Settings made the player stand still for more than a second. It's gone right away now. - 1.21.2
+- A reply in chat comes with the message it answers, in the Chat of Stream helper and on stream. Needs Twitch 1.8.1 and OBS
+  overlay 1.6.1 (both come with the player). - 1.21.2
+- Mute your microphone during “Starting soon…” and a break: OBS overlay 1.6.1. - 1.21.2
 - Texts with words in {braces}: type { and a list opens with everything you can use there, and what it is. Keep typing to make
   it shorter, choose with ↑ and ↓, and press Enter. Works for Twitch messages, the texts of Sound effects 1.1.0 and the new
   names when you rename files. - 1.21.1
@@ -363,6 +369,11 @@ wasn't kept.
 A plugin to download, with a changelog of its own: https://github.com/Zerdardian/Music-App-SoundEffects
 
 ### OBS overlay
+**1.6.1** (2026-12-21)
+- Mute a microphone during “Starting soon…” and a break, and turn it on again when they're over: Settings › OBS overlay ›
+  Switches, “Mute this microphone”. If you had muted it yourself already, it stays muted.
+- The chat on stream shows the message that a reply answers, small, above it.
+
 **1.6.0** (2026-12-21)
 - A second source just for alerts of your stream, such as follows, subs and raids: http://127.0.0.1:8767/events. It has its own
   place, size, side and CSS (Styling › Events, with body.follow, body.sub, body.raid …), apart from the alerts of Sound effects.
@@ -483,6 +494,10 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - The song that's playing as a wide bar, a card or only text, with colours from the cover. - 0.1.0
 
 ### Twitch
+**1.8.1** (2026-12-21)
+- A reply in chat no longer starts with the @name of who it answers, so “@name !show” is the command !show. Other plugins also get
+  the message it answers.
+
 **1.8.0** (2026-12-21)
 - Other plugins can moderate your chat through this one, such as Stream helper 1.0.0: AutoMod's held messages, timeouts, warnings,
   the modes of your chat and Shield. Nothing happens until you allow it once, and never in the other channels of a shared chat.

@@ -96,6 +96,7 @@ DEFAULTS = {"port": 8767,
             # The music follows the scenes in OBS, see scenes.py
             "soon_stream": "no",    # “Starting soon” also starts the stream: no, now or end, see golive.py
             "switch_soon": "", "switch_start": "", "switch_break": "",      # scenes to go to, see switching.py
+            "mute_mic": "", "mic_muted": "",     # a microphone muted during “Starting soon…” and breaks; the one that we muted, see switching.py
             "scenes_on": False,
             "scenes_port": 4455,
             "scenes_live": False,   # only while streaming

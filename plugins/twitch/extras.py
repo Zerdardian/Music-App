@@ -481,7 +481,7 @@ class Extras:
     def heard(self, message, mod):
         for owner, guest in list(self.guests.items()):
             if hasattr(guest, "heard"):
-                self.call(owner, "heard", {**{k: message[k] for k in ("id", "user", "user_id", "login", "roles", "text", "emotes", "plain")}, "mod": mod,
+                self.call(owner, "heard", {**{k: message[k] for k in ("id", "user", "user_id", "login", "roles", "text", "emotes", "plain")}, "mod": mod, "reply": message.get("reply"),
                                            "blocked": self.plugin.blocked.refuses_viewer(message["user_id"])})
 
     def seen(self, message, ours=False):
@@ -496,7 +496,7 @@ class Extras:
 
     def about_message(self, message, mod, answer):
         return {"id": message["id"], "user": message["user"], "user_id": message["user_id"], "roles": message["roles"], "mod": mod,
-                "blocked": self.plugin.blocked.refuses_viewer(message["user_id"]), "answer": answer}
+                "blocked": self.plugin.blocked.refuses_viewer(message["user_id"]), "answer": answer, "reply": message.get("reply")}
 
     def keyword(self, message, mod):
         """The command that's for what they said, or ""."""

@@ -419,7 +419,8 @@ class Chat:
         "moderator", "vip", "subscriber", ...) and reward (its id, if this was typed with channel points), login (their name in small letters),
         emotes (how many), plain (the text without those) and months (that they're a sub; 0: not, or not known). And for showing it: color ("#rrggbb" or ""), badges ("set/version"),
         pieces ([{"type", "text"}], an emote also has "id" and "moves"), kind (text, channel_points_highlighted, …) and from (the name of
-        the other channel, in a shared chat)."""
+        the other channel, in a shared chat), reply (None, or the message it answers: {"id", "user", "text"}; then text and pieces are without
+        the @name that Twitch puts in front)."""
         source = event.get("source_broadcaster_user_id")
         other = source and source != event["broadcaster_user_id"]
         badges = (event.get("source_badges") if other else event.get("badges")) or []
@@ -433,6 +434,20 @@ class Chat:
         if text.startswith("\x01ACTION "):       # (/me)
             text = text[8:].rstrip("\x01").strip()
         pieces = event["message"].get("fragments") or []
+        reply = event.get("reply") or None
+        if reply:                               # (a reply starts with @their name: without it, "@name !show" is the command !show)
+            for name in {reply.get("parent_user_name") or "", reply.get("parent_user_login") or ""} - {""}:
+                if text.casefold().startswith("@" + name.casefold()):
+                    text = text[len(name) + 1:].strip()
+                    break
+            if pieces and pieces[0].get("type") == "mention":
+                pieces = [dict(piece) for piece in pieces[1:]]
+                if pieces and pieces[0].get("type") == "text":
+                    pieces[0]["text"] = (pieces[0].get("text") or "").lstrip()
+                    if not pieces[0]["text"]:
+                        pieces = pieces[1:]
+            reply = {"id": reply.get("parent_message_id") or "", "user": reply.get("parent_user_name") or reply.get("parent_user_login") or "",
+                     "text": (reply.get("parent_message_body") or "").replace("\U000e0000", "").strip()}
         return {"id": event["message_id"], "text": text, "user_id": event["chatter_user_id"],
                 "login": event.get("chatter_user_login") or event["chatter_user_name"].casefold(),
                 "emotes": sum(piece.get("type") == "emote" for piece in pieces),
@@ -445,7 +460,8 @@ class Chat:
                             **({"id": piece["emote"].get("id") or "", "moves": "animated" in (piece["emote"].get("format") or ())}
                                if piece.get("emote") else {})} for piece in pieces] or [{"type": "text", "text": text}],
                 "kind": event.get("message_type") or "text",
-                "from": (event.get("source_broadcaster_user_name") or event.get("source_broadcaster_user_login") or "another channel") if other else ""}
+                "from": (event.get("source_broadcaster_user_name") or event.get("source_broadcaster_user_login") or "another channel") if other else "",
+                "reply": reply}
 
     # ------------------------------------------------------------ shared chat
     def _set_shared(self, names):

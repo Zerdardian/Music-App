@@ -114,6 +114,36 @@ class SettingsHost:
             frame.destroy()
 
 
+def take_apart(win, budget=0.012):
+    """Close a big window at once and remove its parts a few at a time: Tk needs over a second for the ~900 parts of Settings,
+    and the player would stand still that long. Parts go before what holds them."""
+    import time
+    win.withdraw()
+    def pieces(widget):
+        found = []
+        for child in widget.winfo_children():
+            if child.winfo_children():
+                found += pieces(child)
+            found.append(child)
+        return found
+    left = pieces(win)
+    def step():
+        if not win.winfo_exists():
+            return
+        start = time.perf_counter()
+        while left and time.perf_counter() - start < budget:
+            widget = left.pop(0)
+            try:
+                widget.destroy()
+            except tk.TclError:
+                pass
+        if left:
+            win.after(1, step)
+        else:
+            win.destroy()
+    win.after(20, step)
+
+
 class SettingsWindow:
     last_page = "library"   # reopening Settings shows the page you were on
 
@@ -124,7 +154,6 @@ class SettingsWindow:
         win.title("Settings")
         win.geometry("900x720")
         win.minsize(850, 690)       # (for the pages of plugins too)
-        win.transient(app.root)
         win.bind("<Escape>", lambda e: self.close())
         win.protocol("WM_DELETE_WINDOW", self.close)
 
@@ -1837,8 +1866,9 @@ class SettingsWindow:
         if self.zip_drop is not None:
             self.zip_drop.close()
             self.zip_drop = None
-        self.win.destroy()
         self.app.settings_window = None
+        take_apart(self.win)
+
 
     # ------------------------------------------------------------ library
     def add_folder(self):

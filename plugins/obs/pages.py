@@ -368,9 +368,26 @@ class SwitchesPage:
             box.pack(side="right")
             box.bind("<<ComboboxSelected>>", lambda e, k=key: self._chosen(k))
             ttk.Label(page, text=about, style="Muted.TLabel", wraplength=WIDTH, justify="left").pack(anchor="w", pady=(2, 0))
+        row = ttk.Frame(page)
+        row.pack(fill="x", pady=(18, 0))
+        ttk.Label(row, text="Mute this microphone").pack(side="left")
+        self.mic = ttk.Combobox(row, state="readonly", width=30)
+        self.mic.pack(side="right")
+        self.mic.bind("<<ComboboxSelected>>", lambda e: self._chose_mic())
+        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
+                  text="During “Starting soon…” and a break, and on again when they're over. If you muted it yourself already, it stays "
+                       "muted.").pack(anchor="w", pady=(2, 0))
         ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
                   text="If the music follows your scenes too, it also does that after these switches. Only a break with its "
                        "own list keeps that list.").pack(anchor="w", pady=(24, 0))
+        self._mics = None
+        self.refresh()
+        plugin.effects.look(lambda: self.mic.winfo_exists() and self.refresh())     # (which microphones there are)
+
+    def _chose_mic(self):
+        at = self.mic.current()
+        self.plugin.change(mute_mic=self._mics[at - 1] if at > 0 else "")
+        self.mic.selection_clear()
         self.refresh()
 
     def _chosen(self, key):
@@ -401,6 +418,15 @@ class SwitchesPage:
             box.configure(values=[self.NONE] + [n + " (not in OBS)" if n == chosen and gone and on else n for n in names],
                           state="readonly" if ready else "disabled")
             box.current(names.index(chosen) + 1 if chosen else 0)
+        chosen = self.plugin.settings["mute_mic"]
+        mics = self.plugin.switches.mics()
+        if chosen and chosen not in mics:
+            mics.append(chosen)
+        if self._mics != mics:
+            self._mics = mics
+            self.mic.configure(values=["Don't mute"] + mics)
+        self.mic.configure(state="readonly" if ready else "disabled")
+        self.mic.current(mics.index(chosen) + 1 if chosen else 0)
 
 
 # The sources that can have a style of their own, see styles.STYLE_OF.

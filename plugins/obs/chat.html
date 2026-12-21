@@ -66,6 +66,9 @@ body.one .msg.labelled { display: flex; flex-direction: column; }
 body.one .msg.labelled .by { order: 1; margin-top: .6rem; }       /* (what's asked first, then who) */
 body.one.bubbles .msg { border-radius: 2.4rem; }
 body.one.blocky .msg { background: rgb(0 0 0 / .72); }
+/* a reply: the message it answers, small, above it */
+.re { font-size: .72em; font-weight: 400; opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40rem; margin-bottom: .15rem; }
+body.one .re { max-width: 60rem; }
 [hidden] { display: none !important; }
 
 /* end of parts */
@@ -144,11 +147,12 @@ function build(row, about) {
     }
   }
   about.label ? row.replaceChildren(make("div", "label", about.label), who, text) : row.replaceChildren(who, " ", text);
+  if (about.reply) row.prepend(make("div", "re", "↪ " + about.reply.user + ": " + about.reply.text));
   row.style.setProperty("--name", about.color);
 }
 
 function fill(row, about) {
-  const now = JSON.stringify([about.user, about.color, about.badges, about.parts, about.label]);
+  const now = JSON.stringify([about.user, about.color, about.badges, about.parts, about.label, about.reply]);
   if (row.about !== now) { row.about = now; build(row, about); }
   row.className = "msg" + (about.mark ? " mark" : "") + (about.big ? " big" : "") + (about.label ? " labelled" : "");
   about.mark ? row.style.setProperty("--mark", about.mark) : row.style.removeProperty("--mark");

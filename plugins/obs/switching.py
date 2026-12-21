@@ -1,5 +1,6 @@
 """Going to a scene in OBS by itself: when “Starting soon…” starts, when its countdown ends, and during a break (and back
-to the scene from before). Off until the user chooses a scene for it."""
+to the scene from before). Off until the user chooses a scene for it. And muting a microphone during both (setting "mute_mic"), but only
+if it wasn't muted already: "mic_muted" is the one that we muted, so it's turned on again afterwards, also after the player was closed."""
 
 import time
 
@@ -19,6 +20,8 @@ class Switches:
         self._break = now and now["began"]
         self._quiet = False         # (a break with its own list: that takes care of the music)
         self._back = None           # (the scene of the break, the one from before)
+        self._mic_busy = False      # (waiting for OBS)
+        self._mic_asked = None      # the microphone that was looked at during this “Starting soon…” or break
 
     def scene(self, key):
         return self.plugin.settings[key]
@@ -96,6 +99,44 @@ class Switches:
         elif wrong and self.scenes.state == "connected":    # (without OBS there's nothing to switch)
             self.api.notify(f"OBS isn't in “{goal['name']}”", wrong + " Choose the scene yourself.")
 
+    # ------------------------------------------------------------ the microphone
+    def mics(self):
+        """The microphones in OBS (when that's known, see effects.look)."""
+        return [name for name, kind in self.plugin.effects.known["inputs"].items() if "input_capture" in kind]
+
+    def _mic(self):
+        effects, settings = self.plugin.effects, self.plugin.settings
+        if self._mic_busy or not effects.connected:
+            return
+        away = self.api.starting_soon is not None or self.api.on_break is not None
+        name, muted = settings["mute_mic"], settings["mic_muted"]
+        if not away:
+            self._mic_asked = None
+            if muted:
+                self._mic_busy = True
+
+                def back(ok, answer):           # (if it's gone from OBS, forget it)
+                    self._mic_busy = False
+                    self.plugin.change(mic_muted="")
+                    if ok:
+                        self.api.log(f"turned {muted} on again")
+                effects._ask("SetInputMute", back, inputName=muted, inputMuted=False)
+        elif name and not muted and self._mic_asked != name:
+            self._mic_busy, self._mic_asked = True, name
+
+            def was(ok, answer):
+                if not ok or answer.get("inputMuted"):      # (muted by the user already: then it stays as it is afterwards)
+                    self._mic_busy = False
+                    return
+
+                def done(ok, answer):
+                    self._mic_busy = False
+                    if ok:
+                        self.plugin.change(mic_muted=name)
+                        self.api.log(f"muted {name}")
+                effects._ask("SetInputMute", done, inputName=name, inputMuted=True)
+            effects._ask("GetInputMute", was, inputName=name)
+
     # ------------------------------------------------------------ when
     def at_end(self, done):
         """The countdown ends, and the stream starts after this switch."""
@@ -106,6 +147,7 @@ class Switches:
     def step(self):
         """Several times a second."""
         self._move()
+        self._mic()
         soon, now = self.api.starting_soon, time.time()
         last, self._soon = self._soon, soon
         ends = soon or last             # (it can be gone right after its end; “Stop this” is before it)
