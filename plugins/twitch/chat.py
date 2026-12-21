@@ -56,7 +56,7 @@ class Problem(Exception):
 
 def alert_of(kind, event):
     """What another plugin hears about one of ALERTS: {"kind" (of ALERTS), "user", "user_id", and what that kind has: "months",
-    "tier" (1, 2 or 3), "gift" (this sub was a gift), "number" (of gifted subs, or raiders), "bits", "message", "goal"}. None: nothing.
+    "tier" (1, 2 or 3), "prime" (a sub with Prime: put in by plugin.py), "gift" (this sub was a gift), "number" (of gifted subs, or raiders), "bits", "message", "goal"}. None: nothing.
     AutoMod held a message: {"kind": "held", "id" (of the message), "text", "reason" (automod, blocked_term, blocked_link or unknown),
     "about" (AutoMod's subject), "level", "at" (time.time())}, and "answered" once somebody did: "approved" or "denied", with "by"."""
     name = lambda prefix="user": event.get(f"{prefix}_name") or event.get(f"{prefix}_login") or ""
@@ -94,6 +94,13 @@ def alert_of(kind, event):
                 "about": why.get("category") or "", "level": int(why.get("level") or 0), "at": at,
                 "answered": (event.get("status") or "").lower() if kind.endswith("update") else "", "by": name("moderator_user")}
     return None
+
+
+def prime_of(event):
+    """(the channel's id, the viewer's id, is it with Prime?) of a notice in chat about a sub, or None. The alerts of Twitch don't tell that."""
+    kind = event.get("notice_type")
+    about = event.get(kind) if kind in ("sub", "resub") else None
+    return (event.get("broadcaster_user_id"), event.get("chatter_user_id"), bool(about.get("is_prime"))) if about else None
 
 
 class Chat:
@@ -359,6 +366,10 @@ class Chat:
             elif about.get("subscription_type") == NOTICE:
                 if payload["event"].get("notice_type") == "announcement" and not self._stop.is_set():
                     self.events.put((self, "seen", {**self._read(payload["event"]), "kind": "announcement"}))
+                else:
+                    plan = prime_of(payload["event"])
+                    if plan is not None and not self._stop.is_set():
+                        self.events.put((self, "prime", *plan))
             elif about.get("subscription_type") in (STREAM_ON, STREAM_OFF) and not self._stop.is_set():
                 self.events.put((self, "stream", about["subscription_type"] == STREAM_ON))
             elif about.get("subscription_type") == REWARD_USED and not self._stop.is_set():

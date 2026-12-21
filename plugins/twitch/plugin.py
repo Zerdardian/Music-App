@@ -39,6 +39,7 @@ from .viewers import SAME, Badges
 from .window import PAGES, TwitchWindow
 
 # The commands: id -> (standard name, what it does). Names and on/off can be changed.
+PRIME_WAIT, PRIME_KEPT = 2500, 10    # ms that a sub waits for the notice in chat, and seconds that a notice waits for its sub
 COMMANDS = {"song": ("!song", "Tells which song is playing"),
             "last": ("!last", "Tells which song played before this one"),
             "like": ("!like", "Likes the song that's playing (once for each viewer)"),
@@ -120,6 +121,7 @@ class Twitch:
         self._told_shared = False               # (the Windows notice about it: once for each shared chat)
         self.recent = deque(maxlen=50)          # (time, user, what they typed, the answer)
         self._login = 0                         # which login attempt counts
+        self._subs, self._primes = [], {}       # subs that wait for a notice in chat, and notices: the viewer's id -> (when, is it Prime?)
         self._skipped = -1e9                    # when a song was last skipped with !skip
         self._votes = {}                        # who wants to skip this song: viewer -> is it a mod?
         self._announced = None                  # the last song chat heard about
@@ -540,7 +542,9 @@ class Twitch:
             elif kind == "bits":
                 self.extras.powerups.used(values[0])
             elif kind == "alert":
-                self.extras.alert(values[0])
+                self._alert(values[0])
+            elif kind == "prime":
+                self._prime_told(*values)
             elif kind == "status" and source is self.second_chat:
                 if values[0] in ("waiting", "login"):
                     self.points.lost()
@@ -576,6 +580,35 @@ class Twitch:
                 if self.window is not None and time.monotonic() - self._tested < 10:
                     self.window.test_failed(values[0])
         self.api.after(100, self._poll)
+
+    # ------------------------------------------------------------ is a sub with Prime?
+    def _alert(self, about):
+        """Only a notice in chat tells if a sub is with Prime, and it comes just before or after the alert: so wait for it, but not long."""
+        if about["kind"] != "sub" or about.get("gift"):
+            self.extras.alert(about)
+            return
+        at, prime = self._primes.pop(about["user_id"], (-1e9, False))
+        if time.monotonic() - at < PRIME_KEPT or self.chat is None or self.state != "connected":
+            self.extras.alert({**about, "prime": prime if time.monotonic() - at < PRIME_KEPT else False})
+            return
+        self._subs.append(about)
+        self.api.after(PRIME_WAIT, lambda: self._sub_told(about, False))
+
+    def _sub_told(self, about, prime):
+        waiting = [one for one in self._subs if one is not about]
+        if len(waiting) < len(self._subs):
+            self._subs = waiting
+            self.extras.alert({**about, "prime": prime})
+
+    def _prime_told(self, channel, viewer, prime):
+        if channel != self.own_account().user_id:
+            return
+        about = next((one for one in self._subs if one["user_id"] == viewer), None)
+        if about is not None:
+            self._sub_told(about, prime)
+        else:
+            self._primes = {uid: one for uid, one in self._primes.items() if time.monotonic() - one[0] < PRIME_KEPT}
+            self._primes[viewer] = (time.monotonic(), prime)
 
     def _shared_changed(self, names):
         self.shared = names

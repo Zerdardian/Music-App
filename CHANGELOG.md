@@ -482,6 +482,7 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - Other plugins can moderate your chat through this one, such as Stream helper 0.9.0: AutoMod's held messages, timeouts, warnings,
   the modes of your chat and Shield. Nothing happens until you allow it once, and never in the other channels of a shared chat.
 - Other plugins can show your chat: the colours and badges of names, for how many months somebody is a sub, emotes, and what was deleted. Stream helper uses this.
+- Other plugins hear if a sub is with Prime.
 - Other plugins can hear about follows, subs, gifted subs, raids, Bits and reached goals, give a shoutout, and ask whether
   AutoMod lets a name through. Twitch asks you to allow this once, only for what's used. Stream helper uses it for its alerts.
 - Power-ups with Bits, for other plugins: Sound effects 1.1.0 uses this for viewers who play a sound with Bits. They're Twitch's
