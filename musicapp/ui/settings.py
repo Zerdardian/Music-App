@@ -63,6 +63,7 @@ WARNING = "#e5484d"
 NOTICE = "#e0a030"
 CARD_WIDTH, CARD_HEIGHT, CARD_GAP = 132, 96, 12         # a theme in the Appearance page
 PLUGIN = "plugin/"       # a plugin's page: "plugin/<id>/<number>"
+GROUP = " › "            # a page titled "Settings › General" is under "Settings", in the plugin's pages
 
 
 class DropArea:
@@ -176,6 +177,7 @@ class SettingsWindow:
             self.nav.bind(event, lambda e: self.win.after_idle(self._nav_arrows))
         self._plugin_hosts = {}             # plugin id -> SettingsHost, once one of its pages was shown
         self._plugin_titles = {}            # plugin id -> (its name, the titles of its pages)
+        self._nav_names = {}                # row -> its name, for a plugin or group with pages under it (see _nav_arrows)
 
         # The page area: a title, the chosen page, and Close at the bottom.
         right = ttk.Frame(win)
@@ -241,8 +243,9 @@ class SettingsWindow:
         if plugin:
             pid, index = self._plugin_page(page_id)
             name, titles = self._plugin_titles[pid]
-            self.title_label.configure(text=titles[index] if len(titles) > 1 else name)
-            self.path_label.configure(text=f"Plugins  ›  {name}")
+            group, _, title = titles[index].rpartition(GROUP)
+            self.title_label.configure(text=title if len(titles) > 1 else name)
+            self.path_label.configure(text=f"Plugins  ›  {name}" + (f"  ›  {group}" if group else ""))
             self.path_label.pack(anchor="w", side="top", pady=(12, 0), before=self.title_label)
             self.title_label.configure(padding=(0, 0, 0, 4))
             self.sidebar_var.set(self.app.plugins.shows_in_sidebar(self.app.plugins.plugins[pid]))
@@ -261,6 +264,9 @@ class SettingsWindow:
         for row in self.nav.get_children("plugins"):    # one plugin with more pages open at a time
             if not page_id.startswith(row + "/"):
                 self.nav.item(row, open=False)
+            for group in self.nav.get_children(row):    # and one group of its pages
+                if self.nav.get_children(group) and self.nav.parent(page_id) != group:
+                    self.nav.item(group, open=False)
         self.nav.see(page_id)               # (that opens a plugin with more pages)
         self._nav_arrows()
         if plugin:
@@ -273,10 +279,15 @@ class SettingsWindow:
     def _on_nav(self, event=None):
         sel = self.nav.selection()
         if sel:
-            if self.nav.get_children(sel[0]) and sel[0].startswith(PLUGIN):
-                self.nav.item(sel[0], open=True)        # (a plugin with more pages: its first one)
+            row = sel[0]
+            if self.nav.get_children(row) and row.startswith(PLUGIN):
+                self.nav.item(row, open=True)           # (a plugin with more pages, or a group of them: its first one)
+                if self.nav.get_children(self.nav.get_children(row)[0]):
+                    self.nav.item(self.nav.get_children(row)[0], open=True)
                 self._nav_arrows()
-            self.show_page(sel[0])
+                while self.nav.get_children(row):
+                    row = self.nav.get_children(row)[0]
+            self.show_page(row)
 
     def _on_nav_press(self, event):
         """A plugin with more pages that's open closes again, without going anywhere."""
@@ -288,9 +299,8 @@ class SettingsWindow:
         return None
 
     def _nav_arrows(self):
-        for row in self.nav.get_children("plugins"):
-            if self.nav.get_children(row):
-                name = self._plugin_titles[self._plugin_page(row)[0]][0]
+        for row, name in self._nav_names.items():
+            if self.nav.exists(row) and self.nav.get_children(row):
                 self.nav.item(row, text=f"{'▾' if self.nav.item(row, 'open') else '▸'}  {name}")
 
     # ------------------------------------------------------------ the plugins' pages
@@ -340,14 +350,25 @@ class SettingsWindow:
             self._plugin_hosts.pop(pid).destroy()
         selected = self.nav.selection()
         nav.delete(*nav.get_children("plugins"))
-        self._plugin_titles = wanted
+        self._plugin_titles, self._nav_names = wanted, {}
         for pid, (name, titles) in wanted.items():
-            nav.insert("plugins", "end", iid=f"{PLUGIN}{pid}/0" if len(titles) == 1 else f"{PLUGIN}{pid}", text=name,
-                       open=bool(self.page and self.page.startswith(f"{PLUGIN}{pid}/")))
+            top = f"{PLUGIN}{pid}/0" if len(titles) == 1 else f"{PLUGIN}{pid}"
+            nav.insert("plugins", "end", iid=top, text=name, open=bool(self.page and self.page.startswith(f"{PLUGIN}{pid}/")))
             if len(titles) > 1:
+                self._nav_names[top] = name
                 for index, title in enumerate(titles):
-                    if not self.app.plugins.page_hidden(pid, index):
-                        nav.insert(f"{PLUGIN}{pid}", "end", iid=f"{PLUGIN}{pid}/{index}", text=title)
+                    if self.app.plugins.page_hidden(pid, index):
+                        continue
+                    group, _, title = title.rpartition(GROUP)
+                    parent = top
+                    if group:               # (pages of a group are under its name, which shows where the first one is)
+                        parent = f"{PLUGIN}{pid}/{group}"
+                        if not nav.exists(parent):
+                            nav.insert(top, "end", iid=parent, text=group, open=self.page == f"{PLUGIN}{pid}/{index}")
+                            self._nav_names[parent] = group
+                        if self.page == f"{PLUGIN}{pid}/{index}":
+                            nav.item(parent, open=True)
+                    nav.insert(parent, "end", iid=f"{PLUGIN}{pid}/{index}", text=title)
         self._nav_arrows()
         if self.page and self.page.startswith(PLUGIN) and not nav.exists(self.page) and self._plugin_page(self.page)[0] in wanted:
             self.show_page(self.page)           # (it was hidden: the first one)

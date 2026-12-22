@@ -159,7 +159,8 @@ class PluginAPI:
 
     def add_settings(self, pages, build, sidebar=False):
         """Pages of this plugin in Settings, under Plugins › (its name). pages: their titles; with only one,
-        that's the plugin's own page. build(host) makes them, the first time Settings shows one of them: put
+        that's the plugin's own page. A title such as "Settings › General" puts that page under "Settings", one level deeper
+        (the pages of one group are next to each other). build(host) makes them, the first time Settings shows one of them: put
         their contents in host.frames, one ttk.Frame for each page. host.win is the Settings window, and
         host.show(index) goes to another page. build can return an object with shown(index) (that page is
         shown now) and closed() (Settings is closed). sidebar: also an item with the plugin's name in the
