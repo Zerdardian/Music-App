@@ -558,9 +558,9 @@ class Twitch:
                 self._chat_message(*values)
             elif kind == "seen":
                 self.extras.seen(values[0], self._said_it(values[0]))
-                if values[0].get("from") and self.settings["shared_commands"] and values[0]["text"].startswith("!"):
+                if values[0].get("from") and values[0]["text"].startswith("!"):
                     # A viewer of another channel of a shared chat: an ordinary viewer here (their badges are of their own channel),
-                    # and moderation never looks at it (see heard).
+                    # and moderation never looks at it (see heard). If they may use that command: see shared_ok.
                     self._chat_message({**values[0], "roles": set(), "months": 0, "reward": "", "id": ""}, other=True)
             elif kind == "gone":
                 self.extras.gone(values[0])
@@ -717,8 +717,14 @@ class Twitch:
             self.api.notify("Twitch isn't connected", message)
         self._show()
 
-    def send(self, said, user="", reply_to=None):
-        """Say it in chat, the way that the user chose for this text. Returns what was said, or ""."""
+    def shared_ok(self, rule):
+        """A command typed in another channel of a shared chat: may it be used? rule: what Stream helper says about it, or None."""
+        return rule["may"] if rule is not None and "everywhere" in rule else self.settings["shared_commands"]
+
+    def send(self, said, user="", reply_to=None, everywhere=None):
+        """Say it in chat, the way that the user chose for this text. Returns what was said, or "".
+        everywhere: during a shared chat, also in its other channels (True) or not (False); None: as chosen for all."""
+        everywhere = getattr(said, "everywhere", None) if everywhere is None else everywhere
         way = getattr(said, "way", "") or self.texts.sent_as(getattr(said, "key", ""))
         text = fill(str(said), {"user": user or self.settings["channel"] or self.account.name})
         lines = [line for line in text.split("\n") if line.strip()]
@@ -729,7 +735,7 @@ class Twitch:
         for line in lines:
             self._said.append(line[:MOST_SENT])
             self.chat.send(line, reply_to if way == "reply" else None,
-                           self.settings["announce_color"] if way == "announce" and self.role != "" else "")
+                           self.settings["announce_color"] if way == "announce" and self.role != "" else "", everywhere)
         return "  /  ".join(lines)
 
     def test(self, key, line):
@@ -786,6 +792,8 @@ class Twitch:
                     self.extras.typed(word, "", message, bool(message["roles"] & MODS))
                     return
         if key is None:
+            if other:
+                return
             # A question only gets an answer while there's music: it could be about a game, for example.
             song = self.api.current_song()
             if song is None or not song["playing"] or not self.questions()[0] or not self.is_question(message["text"]):
@@ -793,12 +801,18 @@ class Twitch:
             key = "song"
         mod, rest = bool(message["roles"] & MODS), typed[1] if len(typed) > 1 else ""
 
-        def say(text, way=""):
+        shared = []                             # (what Stream helper says about this command in a shared chat)
+
+        def say(text, way="", everywhere=None):
             said = Said.made(text, "")
             said.way = way
-            self.send(said, message["user"], message["id"])
+            self.send(said, message["user"], message["id"], shared[0] if everywhere is None and shared else everywhere)
         about, name = self.extras.about_message(message, mod, say), self.command(key)[1]
         rule = self.extras.manage("rule", name.casefold(), about)
+        if other and not self.shared_ok(rule):
+            return
+        if rule is not None and rule.get("everywhere") is not None:
+            shared.append(rule["everywhere"])
         if not mod and (key == "requests" and rule is None or key == "skip" and not self.settings["skip_viewers"]):
             return
         if rule is not None and not rule["may"]:
@@ -815,7 +829,7 @@ class Twitch:
         self._answered[counts_for] = now
 
         def answer(text, ok=True):
-            said = self.send(text, message["user"], message["id"])
+            said = self.send(text, message["user"], message["id"], shared[0] if shared else None)
             self.note(message["user"], message["text"], said or "(nothing was said)")
             self.extras.did(key, name, rest, about, text)
         getattr(self, "do_" + key)(message, rest, answer)

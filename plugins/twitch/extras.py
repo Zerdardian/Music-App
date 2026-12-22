@@ -201,11 +201,12 @@ class Extras:
         else:
             plugin.open_connection()
 
-    def say(self, text, user, way="message"):
-        """way: "message", or "announce" (an ordinary message if that isn't allowed). Returns what was said."""
+    def say(self, text, user, way="message", everywhere=None):
+        """way: "message", or "announce" (an ordinary message if that isn't allowed). Returns what was said.
+        everywhere: during a shared chat, also in its other channels (True) or not (False); None: as the user chose."""
         said = Said.made(text, "")
         said.way = way
-        return self.plugin.send(said, user)
+        return self.plugin.send(said, user, everywhere=everywhere)
 
     def type(self, text, reply_to="", announce=False):
         """Say what the user typed, so a command in it works too. reply_to: the id of a message. Returns False if that can't now."""
@@ -519,7 +520,8 @@ class Extras:
 
     def about_message(self, message, mod, answer):
         return {"id": message["id"], "user": message["user"], "user_id": message["user_id"], "roles": message["roles"], "mod": mod,
-                "blocked": self.plugin.blocked.refuses_viewer(message["user_id"]), "answer": answer, "reply": message.get("reply")}
+                "blocked": self.plugin.blocked.refuses_viewer(message["user_id"]), "answer": answer, "reply": message.get("reply"),
+                "from": message.get("from") or ""}     # (from: another channel of a shared chat)
 
     def keyword(self, message, mod):
         """The command that's for what they said, or ""."""
@@ -536,15 +538,19 @@ class Extras:
         """Is it a command of another plugin? Returns True if it is."""
         for owner in list(self.guests):
             if word.casefold() in (str(c).casefold() for c in self.call(owner, "commands", default=())):
-                def answer(text, way=""):
+                def answer(text, way="", everywhere=None):
                     said = Said.made(text, "")
                     said.way = way
-                    said = self.plugin.send(said, message["user"], message["id"])
+                    said = self.plugin.send(said, message["user"], message["id"], everywhere)
                     self.plugin.note(message["user"], message["text"], said or "(nothing was said)")
                 about = self.about_message(message, mod, answer)
                 if owner != self.manager:
                     about["rule"] = self.manage("rule", word.casefold(), about)
                     about["worked"] = lambda values: self.manage("worked", word.casefold(), rest, about, values)
+                    if about["from"] and not self.plugin.shared_ok(about["rule"]):
+                        return True
+                elif about["from"] and not self.call(owner, "knows_shared", default=False) and not self.plugin.shared_ok(None):
+                    return True                 # (an older Stream helper doesn't look at where it's from)
                 self.call(owner, "command_typed", word, rest, about)
                 return True
         return False

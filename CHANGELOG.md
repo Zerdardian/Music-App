@@ -11,7 +11,8 @@ wasn't kept.
 
 ### 1.21.5 (2026-12-23)
 - During Stream Together (a shared chat), the bot's answers can also be seen in the other chats, and viewers of the other chats
-  can use your commands: two settings in Stream helper 1.2.0, through Twitch 1.9.0 (it comes with the player). - 1.21.5
+  can use your commands: two settings in Stream helper 1.2.0, through Twitch 1.9.0 (it comes with the player). Stream helper
+  can also choose this for each command. - 1.21.5
 - Twitch tells when its next ad comes: Stream helper 1.2.0 can warn you and your chat, and snooze it. - 1.21.5
 - Stream Deck plugin 1.8: three new keys, Plugin Action (such as a Stream helper command), Skip What Is Read and Pause
   Everything. - 1.21.5

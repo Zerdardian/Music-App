@@ -134,9 +134,10 @@ class Chat:
     def stop(self):
         self._stop.set()
 
-    def send(self, text, reply_to=None, color=""):
-        """reply_to: the id of a message. color: make it an announcement (see texts.COLORS)."""
-        self._outbox.put((text, reply_to, color))
+    def send(self, text, reply_to=None, color="", everywhere=None):
+        """reply_to: the id of a message. color: make it an announcement (see texts.COLORS).
+        everywhere: during a shared chat, also in the other channels (True) or not (False); None: as the user chose for all."""
+        self._outbox.put((text, reply_to, color, everywhere))
 
     def is_live(self):
         """Is the channel streaming now? (Asks Twitch, so not for the app's thread.)"""
@@ -491,10 +492,10 @@ class Chat:
         except (Offline, TwitchError, KeyError, IndexError, TypeError) as exc:
             self.events.put((self, "log", f"can't see if there's a shared chat: {exc}"))
 
-    def _own_only(self):
+    def _own_only(self, everywhere=None):
         """Send with the app's own login, to this chat only? "" = no (not in a shared chat, or no secret);
         otherwise "yes", or why it can't be done (then nothing is sent)."""
-        if self.shared is None or not self.account.secret or self.everywhere:
+        if self.shared is None or not self.account.secret or (self.everywhere if everywhere is None else everywhere):
             return ""
         return "yes" if self.account.can_bot else "Log in again so Twitch can ask for the bot permission."
 
@@ -506,10 +507,10 @@ class Chat:
             raise TwitchError(401, "the Client secret is missing") from None
 
     # ------------------------------------------------------------ sending
-    def _announce(self, text, color):
+    def _announce(self, text, color, everywhere=None):
         """Returns False if that doesn't work: then it has to be sent as a normal message."""
         problem = ""
-        own_only = self._own_only()
+        own_only = self._own_only(everywhere)
         if own_only not in ("", "yes"):
             return False                        # (the normal message isn't sent either: see _send_all)
         if not self.account.can_announce:       # (without asking: Twitch would say that the login isn't right)
@@ -535,20 +536,20 @@ class Chat:
             if self._wants[0] and self._connected and self._channel_id and time.monotonic() > self._shared_check:
                 self._ask_shared()
             try:
-                text, reply_to, color = self._outbox.get(timeout=0.5)
+                text, reply_to, color, everywhere = self._outbox.get(timeout=0.5)
             except queue.Empty:
                 continue
             if self._channel_id is None:
                 continue
             if len(text) > LONGEST:
                 text = text[:LONGEST - 1] + "…"
-            if color and self._announce(text, color):
+            if color and self._announce(text, color, everywhere):
                 continue
             body = {"broadcaster_id": self._channel_id, "sender_id": self.account.user_id, "message": text}
             if reply_to:
                 body["reply_parent_message_id"] = reply_to
             problem = None
-            own_only = self._own_only()
+            own_only = self._own_only(everywhere)
             if own_only not in ("", "yes"):
                 self.events.put((self, "own_only", own_only))
                 continue
