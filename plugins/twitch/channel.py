@@ -9,7 +9,7 @@ Every function asks Twitch in the background and calls done(answer, problem) on 
 import time
 from datetime import datetime
 
-from .account import AUTOMOD, CLIPS, FOLLOWERS, SHOUTOUTS, TITLE, LoginNeeded, TwitchError
+from .account import ADS, AUTOMOD, CLIPS, FOLLOWERS, SHOUTOUTS, SNOOZE, TITLE, LoginNeeded, TwitchError
 from .moderation import Moderation
 from .polls import Polls
 
@@ -23,6 +23,19 @@ class Problem(Exception):
 
 def moment(text):
     return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+
+
+def when(value):
+    """A time of the ad schedule: Twitch sends a number, or (as its documents say) a text such as 2024-03-01T12:00:00Z. 0: none."""
+    if not value:
+        return 0.0
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        try:
+            return moment(str(value))
+        except ValueError:
+            return 0.0
 
 
 class Channel(Moderation, Polls):
@@ -163,3 +176,22 @@ class Channel(Moderation, Polls):
                     "followed": moment(followed[0]["followed_at"]) if followed else None, "own": found[0]["id"] == channel,
                     "picture": found[0].get("profile_image_url") or ""}
         self._ask(work, done, FOLLOWERS if follows else "")
+
+    def ads(self, done):
+        """The ad schedule: {"next" (time.time() of the next ad, 0: none planned), "seconds" (how long it is), "snoozes" (left),
+        "snooze_back" (time.time() when there's another)}."""
+        def work(account, channel):
+            found = account.api("GET", "channels/ads", {"broadcaster_id": channel})["data"]
+            about = found[0] if found else {}
+            return {"next": when(about.get("next_ad_at")), "seconds": int(about.get("duration") or 0),
+                    "snoozes": int(about.get("snooze_count") or 0), "snooze_back": when(about.get("snooze_refresh_at"))}
+        self._ask(work, done, ADS)
+
+    def snooze(self, done):
+        """Push the next ad 5 minutes back. The answer as ads() gives it."""
+        def work(account, channel):
+            found = account.api("POST", "channels/ads/schedule/snooze", {"broadcaster_id": channel})["data"]
+            about = found[0] if found else {}
+            return {"next": when(about.get("next_ad_at")), "snoozes": int(about.get("snooze_count") or 0),
+                    "snooze_back": when(about.get("snooze_refresh_at")), "seconds": 0}
+        self._ask(work, done, SNOOZE)

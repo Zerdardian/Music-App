@@ -2,7 +2,7 @@
   "SDKVersion": 2,
   "UUID": "com.musicplayer.remote",
   "Name": "Music Player",
-  "Version": "1.7.0.0",
+  "Version": "1.8.0.0",
   "Author": "Music Player",
   "Description": "Control the Music Player app: play/pause, skip, shuffle, repeat, volume, playlists, Favourites and smart lists, next album, sleep timer, breaks, audio output, and the song that's playing with its album cover (keys, dials and touch strip). Needs the app to be running with Settings › Allow Stream Deck control turned on.",
   "Icon": "imgs/plugin-icon",
@@ -262,6 +262,51 @@
       "States": [
         {
           "Image": "imgs/key-shield",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.musicplayer.remote.pluginaction",
+      "Name": "Plugin Action",
+      "Tooltip": "Does something a plugin offers, such as one of your Stream helper commands (!clip).",
+      "Icon": "imgs/action-pluginaction",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key-pluginaction",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.musicplayer.remote.skipread",
+      "Name": "Skip What Is Read",
+      "Tooltip": "For streams: skip the message that's read aloud now. Needs the plugin Stream helper.",
+      "Icon": "imgs/action-skipread",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key-skipread",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.musicplayer.remote.pause",
+      "Name": "Pause Everything",
+      "Tooltip": "For streams: pause Stream helper's commands, timers and rewards, and start them again.",
+      "Icon": "imgs/action-pause",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key-pause",
           "ShowTitle": false
         }
       ]

@@ -3,6 +3,7 @@
 const API = "http://127.0.0.1:8765/api/";
 let ws = null, uuid = null, kind = "", settings = {};
 let playlists = null, lists = null, outputs = null, sounds = null;  // lists from the app; null until loaded
+let keys = null;  // what plugins can do (the key Plugin action): [{value: "plugin|what", text, group}]
 
 const HELP = {
   playpause: "Plays or pauses the music. The key shows a pause sign while music plays.",
@@ -24,6 +25,9 @@ const HELP = {
   volumedial: "Turn for volume. Press the dial or tap the screen to mute. For the sound effects, that stops them.",
   sound: "Plays one of your sounds, or a random one. Add sounds in the app: the Tools panel › Sound effects.",
   stopsounds: "Stops the sound effects that play or wait. Viewers whose sound was still waiting get their channel points back.",
+  pluginaction: "Does something a plugin offers, such as one of your Stream helper commands (!clip), as if you typed it in chat. Plugins that can do something show up in the list.",
+  skipread: "For streams: skips the message that's read aloud now. The key shows when something is read, and how many wait. Needs the plugin Stream helper.",
+  pause: "For streams: pauses Stream helper's commands, timers and rewards, and starts them again. Red means paused.",
   shield: "For streams: turns Twitch's Shield Mode on, which closes your chat the way you set it up on Twitch. Press again to turn it off. Needs the plugin Stream helper, with moderation allowed.",
   nowplayingdial: "Press or tap: play/pause. Hold the screen: next song.",
 };
@@ -72,6 +76,7 @@ const FIELDS = {
                 ["smart", "Favourites and smart lists"]] },
   ],
   sound: [{ key: "what", label: "Sound", lists: "sounds", pick: "Choose a sound…" }],
+  pluginaction: [{ key: "key", label: "Action", lists: "keys", pick: "Choose an action…" }],
   volumedial: [
     { key: "what", label: "Volume of", def: "music", options: [["music", "The music"], ["sounds", "The sound effects"]] },
     { key: "step", label: "Step per click", def: 2, number: [1, 10] },
@@ -182,15 +187,35 @@ function build() {
           select.append(group);
         }
       }
+      if (f.lists === "keys" && keys) {
+        const groups = new Map();
+        for (const k of keys) {
+          if (!groups.has(k.group)) groups.set(k.group, []);
+          groups.get(k.group).push(k);
+        }
+        for (const [title, items] of groups) {
+          const group = document.createElement("optgroup");
+          group.label = title;
+          for (const k of items) {
+            const o = document.createElement("option");
+            o.value = k.value;
+            o.textContent = k.text;
+            group.append(o);
+          }
+          select.append(group);
+        }
+      }
       // Keep a saved choice even when the app is closed or the device is unplugged.
       if (value && ![...select.options].some((o) => o.value === value)) {
         add(value, f.lists === "outputs" ? `${value} (not plugged in)`
                    : f.lists === "sounds" ? (sounds ? "A sound that's gone" : "Your sound")
+                   : f.lists === "keys" ? (settings.name || "Your action")
                    : value.startsWith("own:") ? value.slice(4) : value);  // a deleted playlist
       }
       select.value = value;
       select.onchange = () => {
         settings[f.key] = select.value;
+        if (f.lists === "keys") settings.name = select.value ? select.selectedOptions[0].textContent : "";
         save();
       };
       field.append(select);
@@ -221,6 +246,20 @@ async function refresh() {
     outputs = out.outputs;
     status.className = "ok";
     status.textContent = "✓ Connected to Music Player";
+    if (kind === "pluginaction") {
+      const state = await get("state");
+      const found = [];
+      for (const [plugin, now] of Object.entries((state && state.plugins) || {})) {
+        if (!now || !now.keys) continue;
+        const r = await get("read/" + plugin).catch(() => null);
+        for (const k of (r && r.keys) || []) found.push({ value: plugin + "|" + k.id, text: k.name, group: k.group || plugin });
+      }
+      keys = found;
+      if (!found.length) {
+        status.className = "err";
+        status.textContent = "No plugin offers actions now. Turn on the plugin Stream helper in the app.";
+      }
+    }
     if (kind === "sound") {
       sounds = await get("read/soundeffects").catch(() => null);
       if (!sounds) {

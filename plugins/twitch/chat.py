@@ -114,6 +114,7 @@ class Chat:
         """channel: the chat's name; "" = the logged-in account's own chat. chat, points, bits: what to
         listen to. (Channel points and Bits only for the account's own channel.) alerts: the kinds of ALERTS, also only there."""
         self._wants = (chat, points, bits)
+        self.everywhere = False             # during a shared chat: answers go to every channel of it (the user chose that)
         self._alerts = tuple(alerts)
         self.account = account
         self.channel = channel
@@ -493,7 +494,7 @@ class Chat:
     def _own_only(self):
         """Send with the app's own login, to this chat only? "" = no (not in a shared chat, or no secret);
         otherwise "yes", or why it can't be done (then nothing is sent)."""
-        if self.shared is None or not self.account.secret:
+        if self.shared is None or not self.account.secret or self.everywhere:
             return ""
         return "yes" if self.account.can_bot else "Log in again so Twitch can ask for the bot permission."
 

@@ -9,6 +9,13 @@ wasn't kept.
 
 ## Music Player
 
+### 1.21.5 (2026-12-23)
+- During Stream Together (a shared chat), the bot's answers can also be seen in the other chats, and viewers of the other chats
+  can use your commands: two settings in Stream helper 1.2.0, through Twitch 1.9.0 (it comes with the player). - 1.21.5
+- Twitch tells when its next ad comes: Stream helper 1.2.0 can warn you and your chat, and snooze it. - 1.21.5
+- Stream Deck plugin 1.8: three new keys, Plugin Action (such as a Stream helper command), Skip What Is Read and Pause
+  Everything. - 1.21.5
+
 ### 1.21.4 (2026-12-21)
 - The pages of OBS overlay 1.6.2 in Settings open faster. - 1.21.4
 - Settings opens about twice as fast: the Plugins page is only made when you open it. - 1.21.3
@@ -501,6 +508,13 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - The song that's playing as a wide bar, a card or only text, with colours from the cover. - 0.1.0
 
 ### Twitch
+**1.9.0** (2026-12-23)
+- During a shared chat, answers can go to every chat of it (a setting; still off at first: then they stay in your own chat), and
+  viewers of the other channels can use the commands (another setting, off at first). They're ordinary viewers here: their mods
+  aren't mods in your chat, and moderation never looks at their messages.
+- Other plugins can ask when the next ad comes, and snooze it (Twitch asks you to allow that the next time you log in).
+- Other plugins can turn “Tell chat when a new song starts” on and off, such as !nowplaying of Stream helper.
+
 **1.8.1** (2026-12-21)
 - Other plugins can choose how long a clip is, from 5 to 60 seconds.
 - A reply in chat no longer starts with the @name of who it answers, so “@name !show” is the command !show. Other plugins also get
@@ -725,6 +739,12 @@ https://github.com/Zerdardian/Music-App-Youtube
 - A small plugin to start from.
 
 ## Stream Deck plugin
+
+### 1.8 (2026-12-23)
+- Plugin Action: a key that does something a plugin offers. Stream helper offers your commands (such as !clip, as if you typed it
+  in chat), Skip what is read, Stop all reading, Pause everything, Snooze the next ad and Shield. Needs Stream helper 1.2.0. - 1.8
+- Skip What Is Read: skips the message that Stream helper reads aloud. It lights up while something is read, with how many wait. - 1.8
+- Pause Everything: pauses Stream helper's commands, timers and rewards, and starts them again. Red while paused. - 1.8
 
 ### 1.7 (2026-12-21)
 - Shield: a key that closes your Twitch chat when a raid goes wrong, and opens it again. It's red while it's on. Needs the

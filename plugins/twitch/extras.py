@@ -157,6 +157,29 @@ class Extras:
             if hasattr(self.guests[owner], "alert"):
                 self.call(owner, "alert", dict(about))
 
+    # ------------------------------------------------------------ for Stream helper: a shared chat, and the song in chat
+    @property
+    def shared(self):
+        """The other channels of the shared chat we're in, or None."""
+        return self.plugin.shared
+
+    def shared_rule(self, name):
+        """"everywhere": answers go to every channel of a shared chat; "commands": viewers of the others can use the commands."""
+        return self.plugin.settings["shared_" + name]
+
+    def change_shared_rule(self, name, on):
+        self.plugin.change_shared(name, on)
+
+    @property
+    def announce(self):
+        """Tell chat about each new song: "live", "always" or "off"."""
+        return self.plugin.settings["announce"]
+
+    def change_announce(self, how):
+        self.plugin.change(announce=how)
+        if self.plugin.window is not None:
+            self.plugin.window.refresh()
+
     def can(self, scope):
         return self.plugin.own_ready() and self.plugin.own_account().can(scope)
 

@@ -74,6 +74,8 @@ DEFAULTS = {"client_id": "", "channel": "", "connect": True, "cooldown": 5, "com
             "skip_mods": 1,         # how many mods it takes to skip a song
             "skip_viewers": 1,      # and how many viewers; 0 = viewers can't skip
             "announce": "live",     # tell chat about each new song: "live" (only while streaming), "always" or "off"
+            "shared_everywhere": False,     # during a shared chat: answers also in the other channels (else only in ours)
+            "shared_commands": False,       # during a shared chat: viewers of the other channels can use the commands
             "questions": {},        # {"on", "own": the user's sentences, "without": the standard ones taken out}
             "texts": {},            # what the user changed in what's said in chat, see texts.py
             "send_as": "reply",     # how messages are sent: one of texts.WAYS
@@ -402,6 +404,7 @@ class Twitch:
         alerts = self._alerts_on = self.alerts_possible()
         self.chat = Chat(self.account, self.settings["channel"], self._events,
                          points=points and own is self.account, bits=bits and own is self.account, alerts=alerts if own is self.account else ())
+        self.chat.everywhere = self.settings["shared_everywhere"]
         self.chat.start()
         if (points or bits or alerts) and own is self.second:     # Twitch wants a connection for each account
             self.second_chat = Chat(own, "", self._events, chat=False, points=points, bits=bits, alerts=alerts)
@@ -555,6 +558,10 @@ class Twitch:
                 self._chat_message(*values)
             elif kind == "seen":
                 self.extras.seen(values[0], self._said_it(values[0]))
+                if values[0].get("from") and self.settings["shared_commands"] and values[0]["text"].startswith("!"):
+                    # A viewer of another channel of a shared chat: an ordinary viewer here (their badges are of their own channel),
+                    # and moderation never looks at it (see heard).
+                    self._chat_message({**values[0], "roles": set(), "months": 0, "reward": "", "id": ""}, other=True)
             elif kind == "gone":
                 self.extras.gone(values[0])
             elif kind == "announced":
@@ -609,6 +616,14 @@ class Twitch:
         else:
             self._primes = {uid: one for uid, one in self._primes.items() if time.monotonic() - one[0] < PRIME_KEPT}
             self._primes[viewer] = (time.monotonic(), prime)
+
+    def change_shared(self, name, on):
+        """name: "everywhere" or "commands" (see the settings)."""
+        self.change(**{"shared_" + name: bool(on)})
+        if self.chat is not None:
+            self.chat.everywhere = self.settings["shared_everywhere"]
+        if self.window is not None:
+            self.window.refresh_shared()
 
     def _shared_changed(self, names):
         self.shared = names
@@ -745,15 +760,18 @@ class Twitch:
         """Is this what the player said itself?"""
         return message["user_id"] == self.account.user_id and any(message["text"].endswith(said) for said in self._said)
 
-    def _chat_message(self, message):
-        self.badges.saw(message)
-        self.extras.seen(message, self._said_it(message))
+    def _chat_message(self, message, other=False):
+        """other: from another channel of a shared chat (it was seen already)."""
+        if not other:
+            self.badges.saw(message)
+            self.extras.seen(message, self._said_it(message))
         typed = message["text"].split(None, 1)
         if not typed or message.get("reward") and message["reward"] in (self.points.reward(k)["id"] for k in self.points.keys()):
             return                              # (with channel points: see Points.used)
         if self._said_it(message):
             return                              # (a text can start with a command, or look like a question)
-        self.extras.heard(message, bool(message["roles"] & MODS))
+        if not other:
+            self.extras.heard(message, bool(message["roles"] & MODS))
         if self.extras.silent:
             return
         typed[0] = self.extras.manage("main_word", typed[0].casefold(), default=typed[0])

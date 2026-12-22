@@ -27,6 +27,7 @@ const G = {
   shuffle: "", repeatAll: "", repeatOne: "",
   volUp: "", volDown: "", mute: "", note: "",
   playlist: "", random: "", speaker: "", headphones: "",
+  bolt: "\uE945", talk: "\uE8BD",
   heart: "\uEB51", heartFill: "\uEB52", album: "\uE93C", moon: "\uE708", cup: "\uEC32",
   recent: "\uE81C", smart: "\u2726", star: "\uE734", playOutline: "\uE768", refresh: "\uE72C",
   bell: "\uEA8F", stop: "\uE71A", shield: "\uEA18",
@@ -235,6 +236,14 @@ function keyDown(context, a) {
       return run(context, "plugin/soundeffects", { do: "play", what: s.what });
     case "stopsounds": return run(context, "plugin/soundeffects", { do: "stop" });
     case "shield": return run(context, "plugin/streamhelper", { do: "shield" });
+    case "pluginaction": {
+      // The settings panel saves "plugin|what" (see read/<plugin>: its "keys").
+      const [plugin, key] = String(s.key || "").split("|");
+      if (!plugin || !key) return send("showAlert", context);
+      return run(context, "plugin/" + plugin, { do: "key", key });
+    }
+    case "skipread": return run(context, "plugin/streamhelper", { do: "skipread" });
+    case "pause": return run(context, "plugin/streamhelper", { do: "pause" });
     case "break": {
       const minutes = s.minutes || "last";  // "last": as it was chosen in the app
       const on = !(state && state.break != null);
@@ -617,6 +626,30 @@ const DRAW = {
     const on = now && now.busy;
     setImage(ctx, a, drawKey({ glyph: G.stop, color: on ? RED : FG, labelColor: on ? FG : MUTED,
                                label: on && now.waiting ? `${now.waiting} waiting` : "Stop sounds" }));
+  },
+
+  pluginaction: (ctx, a) => {
+    const plugin = String(a.settings.key || "").split("|")[0];
+    const on = state && state.plugins && state.plugins[plugin];
+    if (state && plugin && !on) return setImage(ctx, a, drawKey({ glyph: G.bolt, color: DIM, label: "Plugin is off" }));
+    setImage(ctx, a, drawKey({ glyph: G.bolt, color: plugin ? FG : DIM, label: a.settings.name || "Choose an action" }));
+  },
+
+  skipread: (ctx, a) => {
+    const now = state && state.plugins && state.plugins.streamhelper;
+    if (state && !now) return setImage(ctx, a, drawKey({ glyph: G.talk, color: DIM, label: "Plugin is off" }));
+    const reading = now && now.reading;
+    const on = reading && reading.on;
+    const label = on ? (reading.waiting ? `Skip · ${reading.waiting} wait` : `Skip ${reading.user || ""}`.trim()) : "Skip reading";
+    setImage(ctx, a, drawKey({ glyph: G.talk, color: on ? ACCENT : FG, label, labelColor: on ? FG : MUTED }));
+  },
+
+  pause: (ctx, a) => {
+    const now = state && state.plugins && state.plugins.streamhelper;
+    if (state && !now) return setImage(ctx, a, drawKey({ glyph: G.pause, color: DIM, label: "Plugin is off" }));
+    const on = now && now.paused;
+    setImage(ctx, a, drawKey({ glyph: G.pause, color: on ? RED : FG, label: on ? "All paused" : "Pause all",
+                               labelColor: on ? RED : MUTED }));
   },
 
   shield: (ctx, a) => {
