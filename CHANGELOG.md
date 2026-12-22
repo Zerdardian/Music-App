@@ -9,7 +9,11 @@ wasn't kept.
 
 ## Music Player
 
-### 1.21.5 (2026-12-23)
+### 1.21.6 (2026-12-23)
+- Settings: a plugin can put its pages in groups, one level deeper in the sidebar, such as Stream helper › Settings › General.
+  Only one group is open at a time. - 1.21.6
+- While Stream helper 1.3.0 is on, the pages of Twitch 1.10.0 are there: the connection under Settings, and song requests,
+  their rules, questions and messages under Songs. Twitch itself keeps one page that leads there. - 1.21.6
 - During Stream Together (a shared chat), the bot's answers can also be seen in the other chats, and viewers of the other chats
   can use your commands: two settings in Stream helper 1.2.0, through Twitch 1.9.0 (it comes with the player). Stream helper
   can also choose this for each command. - 1.21.5
@@ -509,6 +513,13 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - The song that's playing as a wide bar, a card or only text, with colours from the cover. - 0.1.0
 
 ### Twitch
+**1.10.0** (2026-12-23)
+- While Stream helper (1.3.0 or newer) is on, our pages are among its pages: Connection under its Settings, and Requests, History,
+  Request rules, Who can request, Blocked, Questions and Messages under its Songs. Here there's one page that leads there.
+  Turn Stream helper off and all pages are back here, with the same settings.
+- Each command of Stream helper can choose for itself if its answers are seen in the other chats of a shared chat, and if
+  viewers there can use it.
+
 **1.9.0** (2026-12-23)
 - During a shared chat, answers can go to every chat of it (a setting; still off at first: then they stay in your own chat), and
   viewers of the other channels can use the commands (another setting, off at first). They're ordinary viewers here: their mods

@@ -276,6 +276,11 @@ class Extras:
     def managed(self):
         return bool(self.manager)
 
+    def make_pages(self, host):
+        """For the plugin that manages the commands, if it has hosts_twitch(): our pages, made among its own (see Twitch.make_pages).
+        Returns them, with shown(index) and closed()."""
+        return self.plugin.make_pages(host)
+
     def manage(self, name, *args, default=None):
         return self.call(self.manager, name, *args, default=default) if self.manager else default
 

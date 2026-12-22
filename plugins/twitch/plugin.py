@@ -19,6 +19,7 @@
 import queue
 import time
 import webbrowser
+from tkinter import ttk
 from collections import deque
 
 from .account import ALERT_NEEDS, NEEDS, Account, LoginNeeded, Offline, TwitchError, WrongAccount
@@ -148,6 +149,7 @@ class Twitch:
         self._points_on = self._bits_on = False # does the connection we have tell about channel points, and Bits?
         self.bit_song = BitSong(self)
         self._managed = False
+        self._hosted = False                # our pages are in those of the plugin that manages the commands (see make_pages)
         self.extras = Extras(self)
         api.share("extras", self.extras)
         self._poll()
@@ -447,6 +449,13 @@ class Twitch:
             return
         self._managed = self.extras.managed
         self.api.hide_pages([PAGES.index(page) for page in ("Commands", "Channel points", "Power-ups (Bits)")] if self._managed else [])
+        hosted = self._managed and bool(self.extras.manage("hosts_twitch", default=False))
+        if hosted != self._hosted:
+            self._hosted = hosted
+            if hosted:
+                self.api.add_settings(["Twitch"], self.make_moved, sidebar=True)
+            else:
+                self.api.add_settings(PAGES, self.make_pages, sidebar=True)
         self.extras.changed()
         if self.window is not None:
             self.window.refresh_managed()
@@ -455,14 +464,21 @@ class Twitch:
         if self.window is not None:
             self.window.refresh_texts()
 
+    def open_settings(self, index):
+        """One of our pages, where it is now."""
+        if self._hosted:
+            self.extras.manage("open_twitch_page", index)
+        else:
+            self.api.open_settings(index)
+
     def open_rules(self):
-        self.api.open_settings(PAGES.index("Request rules"))
+        self.open_settings(PAGES.index("Request rules"))
 
     def own_commands(self):
         return [self.command(key) for key in COMMANDS]
 
     def open_page(self, points=False):
-        self.api.open_settings(PAGES.index("Connection" if self._managed else "Channel points") if points else TwitchWindow.first_page(self))
+        self.open_settings(PAGES.index("Connection" if self._managed else "Channel points") if points else TwitchWindow.first_page(self))
 
     def open_code(self):
         """Twitch's page for the code. (The code is in the link already.)"""
@@ -470,7 +486,7 @@ class Twitch:
             webbrowser.open(self.code[1])
 
     def open_connection(self):
-        self.api.open_settings(PAGES.index("Connection"))
+        self.open_settings(PAGES.index("Connection"))
 
     def disconnect(self, show=True, pause=True):
         """pause: also pause the rewards (not if we connect again right away)."""
@@ -989,11 +1005,23 @@ class Twitch:
 
     # ------------------------------------------------------------ the pages in Settings
     def open(self):
-        self.api.open_settings(TwitchWindow.first_page(self))
+        self.open_settings(TwitchWindow.first_page(self))
 
     def make_pages(self, host):
+        """Also for the plugin that manages the commands, with our pages among its own: host has frames (one for each of PAGES), win
+        and show(index)."""
+        if self.window is not None:
+            self.window.closed()
         self.window = TwitchWindow(self, COMMANDS, host)
         return self.window
+
+    def make_moved(self, host):
+        """Our only page while our pages are in those of another plugin."""
+        page, name = host.frames[0], "Stream helper"            # (the only plugin that manages the commands)
+        ttk.Label(page, text=f"While {name} is on, all settings of Twitch are there: the connection, song requests and their messages.",
+                  wraplength=560, justify="left").pack(anchor="w")
+        ttk.Button(page, text=f"Open {name}", style="Accent.TButton", takefocus=0,
+                   command=lambda: self.open_settings(TwitchWindow.first_page(self))).pack(anchor="w", pady=(14, 0))
 
     def close(self):
         self._login += 1
