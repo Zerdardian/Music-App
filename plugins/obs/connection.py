@@ -13,6 +13,8 @@ only what Python has itself. A thread does the work; what happens is put in `eve
     "switched", text          the same for switch()
     "answer", number, ok, data  the answer to request() (data: the comment of OBS if it isn't ok)
     "media_ended", name       a video is over
+    "muted", name, on         a source was muted, or not any more
+And levels: {name of a source: how loud it is now, 0 to 1}, while meters(True) (OBS sends it about 20 times a second).
 """
 
 import base64
@@ -23,9 +25,11 @@ import queue
 import socket
 import struct
 import threading
+import time
 
 PORT = 4455
-EVENTS = 1 | 4 | 64 | 256       # general, scenes, outputs, media
+EVENTS = 1 | 4 | 8 | 64 | 256   # general, scenes, inputs, outputs, media
+METERS = 1 << 16                # how loud each source is: only while it's wanted
 WAITS = (2, 3, 5, 10)           # seconds before trying again
 ANSWERS = {"StartStream": "started", "StopStream": "ended", "SetCurrentProgramScene": "switched"}
 QUIET = 20                      # seconds without a word from OBS: see if it's still there
@@ -130,6 +134,8 @@ class Connection:
         self._socket = None
         self._number = 0
         self._asked = set()         # the numbers of requests whose answer is wanted
+        self._meters = False        # are the levels wanted?
+        self.levels, self.levels_at = {}, 0.0      # (see above; levels_at: time.monotonic())
         self._lock = threading.Lock()
         threading.Thread(target=self._run, daemon=True, name="plugin-obs-scenes").start()
 
@@ -174,6 +180,20 @@ class Connection:
                 self._tell("answer", number, False, "OBS isn't connected")
         return number
 
+    def meters(self, on):
+        """Does OBS send how loud the sources are?"""
+        if on != self._meters:
+            self._meters = on
+            if not on:
+                self.levels = {}
+            try:
+                self._socket.send(json.dumps({"op": 3, "d": {"eventSubscriptions": self._events()}}).encode())
+            except (OSError, AttributeError):
+                pass                    # (not connected: _hello asks for them)
+
+    def _events(self):
+        return EVENTS | (METERS if self._meters else 0)
+
     def _tell(self, *event):
         if not self._stop.is_set():
             self.events.put(event)
@@ -217,7 +237,7 @@ class Connection:
         message = json.loads(self._socket.receive())
         if message["op"] != 0:
             raise Closed()
-        reply, wants = {"rpcVersion": 1, "eventSubscriptions": EVENTS}, message["d"].get("authentication")
+        reply, wants = {"rpcVersion": 1, "eventSubscriptions": self._events()}, message["d"].get("authentication")
         if wants:
             if not self.password:
                 raise Closed("password")
@@ -247,7 +267,15 @@ class Connection:
                 self._answer(message["d"])
 
     def _event(self, kind, data):
-        if kind == "CurrentProgramSceneChanged":
+        if kind == "InputVolumeMeters":
+            levels = {}
+            for one in data.get("inputs") or ():
+                peaks = [channel[1] for channel in one.get("inputLevelsMul") or () if len(channel) > 1]
+                levels[one.get("inputName", "")] = max(peaks, default=0.0)
+            self.levels, self.levels_at = levels, time.monotonic()
+        elif kind == "InputMuteStateChanged":
+            self._tell("muted", data["inputName"], bool(data["inputMuted"]))
+        elif kind == "CurrentProgramSceneChanged":
             self._tell("scene", data["sceneName"])
         elif kind == "SceneListChanged":
             self._ask("GetSceneList")

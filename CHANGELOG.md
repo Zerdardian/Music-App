@@ -15,6 +15,8 @@ wasn't kept.
   one. - 1.21.8
 - Twitch 1.10.2 can answer as a reply to a message for another plugin, such as the welcome of Stream helper for a first-time
   chatter. - 1.21.8
+- The music softer while you talk: OBS overlay 1.7.0 can tell another plugin how loud a microphone in OBS is, so
+  Stream helper 1.4.0 can lower the music while you talk (Settings › Microphone). The player never opens the microphone. - 1.21.8
 - Fixed: closing Settings right after opening it could leave an error in the log (about the Stream Deck line). - 1.21.8
 - Fixed: turning Stream helper off stopped Twitch 1.10.0 with an error (“invalid command name …”). Twitch 1.10.1 keeps
   running and gets its own pages back. - 1.21.7
@@ -400,6 +402,8 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - The emote wall of Stream helper: a source of its own (/chat/wall, 1920 × 1080, see-through), where emotes of chat float up,
   rain down or pile up, and a burst comes large with how many used it. ?look=rain (or float, pile) in its link chooses for that
   source. Never more than 60 at once.
+- How loud a microphone in OBS is, about 20 times a second, for another plugin (such as auto-duck of Stream helper): only
+  asked from OBS while a plugin listens. A mute or unmute in OBS is seen at once.
 
 **1.6.2** (2026-12-21)
 - Its pages in Settings open more than twice as fast: the one you open first, and the others right after it.

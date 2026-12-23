@@ -46,6 +46,9 @@ class Effects:
         self._ending = {}               # name of a video -> what to do when it ends
         self._number = 0
         self._looks = 0                 # (one round of looking at a time)
+        self.listening = set()          # the plugins that want to know how loud a source is (see level)
+        self.mutes = {}                 # name of a source -> is it muted? (as far as known)
+        self._asked_mute = set()
 
     # ------------------------------------------------------------ for other plugins
     @property
@@ -56,6 +59,28 @@ class Effects:
         """Does this plugin have effects in OBS? Then the connection is made, also if nothing else needs it."""
         (self.wanted.add if wanted else self.wanted.discard)(owner)
         self.plugin.scenes.update()
+
+    def listen(self, owner, on=True):
+        """Does this plugin want level()? (OBS then sends how loud the sources are, about 20 times a second.) It needs the connection
+        too: see use()."""
+        (self.listening.add if on else self.listening.discard)(owner)
+        connection = self.plugin.scenes.connection
+        if connection is not None:
+            connection.meters(bool(self.listening))
+
+    def mics(self):
+        """The microphones in OBS (as known after look())."""
+        return [name for name, kind in self.known["inputs"].items() if "input_capture" in kind]
+
+    def level(self, name):
+        """(How loud this source is now, 0 to 1, or None if that isn't known; is it muted, None: not known yet.) Needs listen()."""
+        connection = self.plugin.scenes.connection
+        if connection is None or not self.connected or time.monotonic() - connection.levels_at > 1.0:
+            return None, None
+        if name not in self.mutes and name not in self._asked_mute:
+            self._asked_mute.add(name)
+            self._ask("GetInputMute", lambda ok, answer: ok and self.mutes.__setitem__(name, bool(answer["inputMuted"])), inputName=name)
+        return connection.levels.get(name), self.mutes.get(name)
 
     def look(self, done=None):
         """Ask OBS what it has: then known is {"scenes": [names], "items": {scene: [(source, its kind)]}, "inputs": {name: kind},
@@ -169,9 +194,14 @@ class Effects:
             done(False, "OBS isn't connected")
         self._waiting.clear()
         self._busy.clear()
+        self.mutes.clear()
+        self._asked_mute.clear()
 
     def found(self):
         """OBS is there (again)."""
+        connection = self.plugin.scenes.connection
+        if connection is not None:
+            connection.meters(bool(self.listening))
         if self.plugin.settings["undo"]:
             self.api.log(f"OBS: put back {self.put_back()} effects that stopped halfway")
         self._looks += 1

@@ -117,6 +117,8 @@ class Scenes:
                 self.plugin.effects.answered(*what)
             elif kind == "media_ended":
                 self.plugin.effects.media_ended(what[0])
+            elif kind == "muted":
+                self.plugin.effects.mutes[what[0]] = what[1]
             elif kind == "status":
                 if what[0] != "connected" and self.state == "connected":
                     self._lost()
