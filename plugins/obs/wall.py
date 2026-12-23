@@ -7,7 +7,8 @@ WATCHING = 3.0                  # seconds: OBS asks a few times a second while t
 HOWS = {"float": "Float up", "rain": "Rain", "pile": "Pile up"}
 SIZES = {"mixed": "Different ones", "small": "Small", "medium": "Medium", "large": "Large"}
 WHERE = {"all": "The whole screen", "left": "The left side", "right": "The right side", "bottom": "The lower half", "top": "The upper half"}
-LOOK = {"how": "float", "size": "mixed", "stays": 6, "most": 40, "where": "all"}
+COMBO = {"bottomleft": "Bottom left", "bottomright": "Bottom right", "topleft": "Top left", "topright": "Top right", "middle": "In the middle"}
+LOOK = {"how": "float", "size": "mixed", "stays": 6, "most": 40, "where": "all", "combo": "bottomleft"}
 MOST = 60                       # at once, so the stream doesn't slow down
 KEEP = 120                      # of the last ones, for the page to pick up
 
@@ -33,15 +34,17 @@ class EmoteWall:
     def watched(self):
         return time.monotonic() - self.plugin.server.asked.get("wall", -1e9) < WATCHING
 
-    def throw(self, emotes, burst=0, how=""):
+    def throw(self, emotes, burst=0, how="", combo="", within=0):
         """emotes: [{"e": a link to its picture, "n": its name}], each one comes over the screen once. burst: so many viewers used it:
-        it comes large, with ×burst. how: one of HOWS for these, "": as set."""
+        a combo, with ×burst. how: one of HOWS for these, "": as set. combo: a name for a combo that counts up: the next throw with it
+        gives it its new number, and it ends by itself when nothing came for within seconds."""
         for one in list(emotes)[:MOST]:
             if not str(one.get("e", "")).startswith("https://"):
                 continue
             self._number += 1
             self.thrown.append({"id": self._number, "e": one["e"], "n": str(one.get("n", ""))[:40],
-                                **({"burst": int(burst)} if burst else {}), **({"how": how} if how in HOWS else {})})
+                                **({"burst": int(burst)} if burst else {}), **({"how": how} if how in HOWS else {}),
+                                **({"combo": str(combo)[:40], "within": max(2, min(60, int(within or 10)))} if burst and combo else {})})
         del self.thrown[:-KEEP]
         self.plugin.wall_changed()
 
@@ -50,9 +53,10 @@ class EmoteWall:
         look = {**LOOK, **(look or {})}
         look["most"] = max(1, min(MOST, int(look["most"])))
         look["stays"] = max(2, min(30, int(look["stays"])))
+        look["combo"] = look["combo"] if look["combo"] in COMBO else LOOK["combo"]
         if (bool(on), look) != (self.on, self.look):
             self.on, self.look = bool(on), look
             self.plugin.wall_changed()
 
     def state(self):
-        return {"on": self.on, "look": self.look, "thrown": self.thrown, "last": self._number}
+        return {"on": self.on, "look": self.look, "thrown": self.thrown, "last": self._number, "style": self.plugin.style_number("wall")}

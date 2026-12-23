@@ -554,3 +554,20 @@ body {
   --round: 2.4rem;                   /* its corners */
 }
 """
+
+WALL = """/* The emote wall, from Stream helper: a see-through source of its own over the whole screen (/chat/wall). The emotes of chat
+   float, rain or pile up; when many use the same one, a combo shows. This comes on top of the standard look. The parts:
+
+   .e              one emote that comes over the screen
+   .combos         where the combos are: .bottomleft  .bottomright  .topleft  .topright
+   .combo          one combo: img (the emote), .count (×14), .word (COMBO), .name, .bar (i: the time left to join)
+   .combo.final    when it ends (“COMBO!”), just before it goes
+   .combo.middle   a combo in the middle of the screen (“Where: In the middle”)
+
+   var(--gold)  the colour of the combo
+   1vh is 1% of the height of the source */
+
+.combo {
+  --gold: #f5c84b;
+}
+"""

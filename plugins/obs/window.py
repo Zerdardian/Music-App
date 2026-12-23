@@ -714,7 +714,7 @@ class OverlayWindow:
         parts = {"song": "The song", "countdown": "The countdown", "queue": "The queue", "big": "The big screen",
                  "alert": "The alerts of sounds", "events": "The alerts of the stream", "eventlist": "The events list", "chat": "The chat",
                  "poll": "Polls and predictions", "credits": "The credits", "league": "League of Legends",
-                 "leaguealerts": "League alerts"}
+                 "leaguealerts": "League alerts", "wall": "The emote wall"}
         # (A list: they don't fit next to each other any more.)
         chooser = ttk.Combobox(row, state="readonly", width=26, values=list(parts.values()))
         chooser.pack(side="left")
@@ -755,7 +755,9 @@ class OverlayWindow:
             "credits": StyleEditor(plugin, frames["credits"], self.win, plugin.credits_styling, "credits_own_style",
                                    (styling.CREDITS, "credits.html"), lambda: self._preview(plugin.credits.page)),
             "league": StyleEditor(plugin, league, self.win, plugin.league_styling, "league_own_style",
-                                  (styling.LEAGUE, "league.html"), lambda: self._preview(plugin.league.page))}
+                                  (styling.LEAGUE, "league.html"), lambda: self._preview(plugin.league.page)),
+            "wall": StyleEditor(plugin, frames["wall"], self.win, plugin.wall_styling, "wall_own_style",
+                                (styling.WALL, "wall.html"), lambda: self._preview(plugin.wall.page))}
         self.variations = VariationPanel(plugin, frames["alert"], self.win, self.editors["alert"])
         left.pack(side="left", fill="both", expand=True)
         self._show_style()
