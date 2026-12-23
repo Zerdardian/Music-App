@@ -442,6 +442,7 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
   the queue of your last ranked game; a normal game or ARAM keeps the last one. Or always Solo/Duo, or always Flex.
   ?queue=solo or flex in the link. Needs Stream helper 1.7.0.
 - League ranks: your profile icon and Riot ID under the rank (a tick turns it off).
+- The League source has pictures of its three looks, for the page League in OBS of Stream helper.
 - Settings › OBS › Styling › League of Legends: three cards (Standard, Glass, Bare; ?card= in the link), the queue, the
   emblems, champion pictures or only their name, your own CSS like every other source, and Try it: an example rank in OBS
   for 30 seconds, without a key.

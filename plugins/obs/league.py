@@ -3,6 +3,7 @@
 it's shown; how it looks is in the settings here (Styling › League of Legends): the card, the queue, the emblems (Riot's, downloaded
 once, see riotpics.py; or our own), the profile icon and Riot ID, and the pictures of champions (from Data Dragon)."""
 
+import os
 import time
 
 from .riotpics import RiotPictures
@@ -15,6 +16,7 @@ QUEUES = {"auto": "As I play", "solo": "Always Solo/Duo", "flex": "Always Flex"}
 CARDS = {"standard": "Standard", "glass": "Glass", "bare": "Bare"}
 EMBLEMS = {"riot": "Riot's (standard)", "own": "Our own"}
 CHAMPIONS = {"dd": "From Data Dragon", "names": "Only their name"}
+PICTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pictures")
 TRYING = 30                     # seconds
 # for “Try it”: one of each tier
 EXAMPLES = [tier.capitalize() + ("" if tier in NO_DIVISION else " II") for tier in TIERS]
@@ -26,13 +28,17 @@ def tier_of(rank):
 
 
 class LeagueSource:
-    looks = LOOKS
 
     def __init__(self, plugin):
         self.plugin = plugin
         self.on, self.look, self.data = False, "rank", {}
         self.pictures = RiotPictures(plugin.api, plugin.league_changed)
         self.trying = None              # (until time.monotonic(), the rank, the look) of “Try it”
+
+    @property
+    def looks(self):
+        """{look: (its name, a picture of it)}, for the page of Stream helper."""
+        return {look: (name, os.path.join(PICTURES, f"league-{look}.png")) for look, name in LOOKS.items()}
 
     @property
     def link(self):
