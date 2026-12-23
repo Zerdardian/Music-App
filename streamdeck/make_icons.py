@@ -54,9 +54,7 @@ def main():
         "nowplaying": ("note", None), "shuffle": ("shuffle", None), "repeat": ("repeat", None),
         "volume": ("volume", None), "random": ("random", None), "playlist": ("playlist", None),
         "addtoplaylist": ("playlist", "add"), "output": ("speaker", None),
-        "favourite": ("heart", None), "nextalbum": ("album", "next"), "sleep": ("moon", None), "break": ("cup", None),
-        "sound": ("bell", None), "stopsounds": ("stop", None), "shield": ("shield", None),
-        "pluginaction": ("bolt", None), "skipread": ("talk", None), "pause": ("pause", None),
+        "favourite": ("heart", None), "nextalbum": ("album", "next"), "sleep": ("moon", None),
     }
     for action, (glyph, badge) in actions.items():
         g, b = GLYPHS[glyph], GLYPHS[badge] if badge else None

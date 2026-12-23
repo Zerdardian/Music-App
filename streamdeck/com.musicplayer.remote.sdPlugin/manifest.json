@@ -2,9 +2,9 @@
   "SDKVersion": 2,
   "UUID": "com.musicplayer.remote",
   "Name": "Music Player",
-  "Version": "1.8.1.0",
+  "Version": "1.9.0.0",
   "Author": "Music Player",
-  "Description": "Control the Music Player app: play/pause, skip, shuffle, repeat, volume, playlists, Favourites and smart lists, next album, sleep timer, breaks, audio output, and the song that's playing with its album cover (keys, dials and touch strip). Needs the app to be running with Settings › Allow Stream Deck control turned on.",
+  "Description": "Control the Music Player app: play/pause, skip, shuffle, repeat, volume, playlists, Favourites and smart lists, next album, sleep timer, audio output, and the song that's playing with its album cover (keys, dials and touch strip). Needs the app to be running with Settings › Allow Stream Deck control turned on.",
   "Icon": "imgs/plugin-icon",
   "Category": "Music Player",
   "CategoryIcon": "imgs/category-icon",
@@ -207,111 +207,6 @@
       ]
     },
     {
-      "UUID": "com.musicplayer.remote.break",
-      "Name": "Break",
-      "Tooltip": "For streams: start a break with a countdown in OBS, and end it again. Shows the time left.",
-      "Icon": "imgs/action-break",
-      "Controllers": [
-        "Keypad"
-      ],
-      "States": [
-        {
-          "Image": "imgs/key-break",
-          "ShowTitle": false
-        }
-      ]
-    },
-    {
-      "UUID": "com.musicplayer.remote.sound",
-      "Name": "Sound Effect",
-      "Tooltip": "Play one of your sounds, or a random one from a group. Lights up while it plays.",
-      "Icon": "imgs/action-sound",
-      "Controllers": [
-        "Keypad"
-      ],
-      "States": [
-        {
-          "Image": "imgs/key-sound",
-          "ShowTitle": false
-        }
-      ]
-    },
-    {
-      "UUID": "com.musicplayer.remote.stopsounds",
-      "Name": "Stop Sounds",
-      "Tooltip": "Stop the sound effects that play or wait.",
-      "Icon": "imgs/action-stopsounds",
-      "Controllers": [
-        "Keypad"
-      ],
-      "States": [
-        {
-          "Image": "imgs/key-stopsounds",
-          "ShowTitle": false
-        }
-      ]
-    },
-    {
-      "UUID": "com.musicplayer.remote.shield",
-      "Name": "Shield",
-      "Tooltip": "For streams: close your Twitch chat when a raid goes wrong, and open it again. Needs the plugin Stream helper.",
-      "Icon": "imgs/action-shield",
-      "Controllers": [
-        "Keypad"
-      ],
-      "States": [
-        {
-          "Image": "imgs/key-shield",
-          "ShowTitle": false
-        }
-      ]
-    },
-    {
-      "UUID": "com.musicplayer.remote.pluginaction",
-      "Name": "Plugin Action",
-      "Tooltip": "Does something a plugin offers, such as one of your Stream helper commands (!clip).",
-      "Icon": "imgs/action-pluginaction",
-      "Controllers": [
-        "Keypad"
-      ],
-      "States": [
-        {
-          "Image": "imgs/key-pluginaction",
-          "ShowTitle": false
-        }
-      ]
-    },
-    {
-      "UUID": "com.musicplayer.remote.skipread",
-      "Name": "Skip What Is Read",
-      "Tooltip": "For streams: skip the message that's read aloud now. Needs the plugin Stream helper.",
-      "Icon": "imgs/action-skipread",
-      "Controllers": [
-        "Keypad"
-      ],
-      "States": [
-        {
-          "Image": "imgs/key-skipread",
-          "ShowTitle": false
-        }
-      ]
-    },
-    {
-      "UUID": "com.musicplayer.remote.pause",
-      "Name": "Pause Everything",
-      "Tooltip": "For streams: pause Stream helper's commands, timers and rewards, and start them again.",
-      "Icon": "imgs/action-pause",
-      "Controllers": [
-        "Keypad"
-      ],
-      "States": [
-        {
-          "Image": "imgs/key-pause",
-          "ShowTitle": false
-        }
-      ]
-    },
-    {
       "UUID": "com.musicplayer.remote.output",
       "Name": "Audio Output",
       "Tooltip": "Switch the music to a speaker or headset. Lights up while it's the one playing.",
@@ -329,7 +224,7 @@
     {
       "UUID": "com.musicplayer.remote.volumedial",
       "Name": "Volume Dial",
-      "Tooltip": "Turn to change the volume of the music, or of your sound effects. Press or tap the screen to mute (or to stop the sounds).",
+      "Tooltip": "Turn to change the volume of the music. Press or tap the screen to mute.",
       "Icon": "imgs/action-volume",
       "Controllers": [
         "Encoder"

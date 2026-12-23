@@ -808,6 +808,11 @@ https://github.com/Zerdardian/Music-App-Youtube
 
 ## Stream Deck plugin
 
+### 1.9 (2026-12-24)
+- Only music: the keys Break, Sound Effect, Stop Sounds, Shield, Plugin Action, Skip What Is Read and Pause Everything are
+  gone, and the Volume Dial is for the music only. They move to Stream Deck plugins of their own. Keys of these kinds that
+  are still on your Stream Deck stop working. - 1.9
+
 ### 1.8.1 (2026-12-24)
 - Fixed: the settings of Plugin Action said “No plugin offers actions now” while Stream helper was on. - 1.8.1
 
