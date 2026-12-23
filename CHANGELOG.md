@@ -9,6 +9,10 @@ wasn't kept.
 
 ## Music Player
 
+### 1.21.7 (2026-12-24)
+- Fixed: turning Stream helper off stopped Twitch 1.10.0 with an error (“invalid command name …”). Twitch 1.10.1 keeps
+  running and gets its own pages back. - 1.21.7
+
 ### 1.21.6 (2026-12-23)
 - Settings: a plugin can put its pages in groups, one level deeper in the sidebar, such as Stream helper › Settings › General.
   Only one group is open at a time. - 1.21.6
@@ -513,6 +517,9 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - The song that's playing as a wide bar, a card or only text, with colours from the cover. - 0.1.0
 
 ### Twitch
+**1.10.1** (2026-12-24)
+- Fixed: turning Stream helper off while our pages were among its pages stopped this plugin with an error.
+
 **1.10.0** (2026-12-23)
 - While Stream helper (1.3.0 or newer) is on, our pages are among its pages: Connection under its Settings, and Requests, History,
   Request rules, Who can request, Blocked, Questions and Messages under its Songs. Here there's one page that leads there.

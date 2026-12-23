@@ -336,7 +336,7 @@ class Twitch:
                 self.connect()
             self._show()
             self.extras.changed()
-            if second and not more and self.window is not None and not self.extras.powerups.asked:
+            if second and not more and self.window_alive() and not self.extras.powerups.asked:
                 self.window.show_points()
         self.api.run_in_background(work, done)
         self._show()
@@ -375,11 +375,11 @@ class Twitch:
                     self._told_role = False
                 elif not self._told_role:
                     self._told_role = True
-                    if self.window is None:     # (that one shows it)
+                    if not self.window_alive():     # (that one shows it)
                         self.api.notify("Twitch announcements don't work",
                                         f"{self.account.name} isn't a moderator of your channel. They're sent as "
                                         "normal messages now.")
-            if self.window is not None:
+            if self.window_alive():
                 self.window.refresh_messages()
         self.api.run_in_background(work, done)
 
@@ -452,16 +452,19 @@ class Twitch:
         hosted = self._managed and bool(self.extras.manage("hosts_twitch", default=False))
         if hosted != self._hosted:
             self._hosted = hosted
+            if self.window_alive():             # (they're in the pages of the other plugin, or in ours that go now)
+                self.window.closed()
+            self.window = None
             if hosted:
                 self.api.add_settings(["Twitch"], self.make_moved, sidebar=True)
             else:
                 self.api.add_settings(PAGES, self.make_pages, sidebar=True)
         self.extras.changed()
-        if self.window is not None:
+        if self.window_alive():
             self.window.refresh_managed()
 
     def texts_changed(self):
-        if self.window is not None:
+        if self.window_alive():
             self.window.refresh_texts()
 
     def open_settings(self, index):
@@ -527,7 +530,7 @@ class Twitch:
         self.api.run_in_background(work, done)
 
     def _show(self):
-        if self.window is not None:
+        if self.window_alive():
             self.window.refresh()
 
     # ------------------------------------------------------------ what happens
@@ -544,7 +547,7 @@ class Twitch:
                     if self.allowing:
                         self.extras.changed()
                         self.open_code()
-                    elif self.window is not None:
+                    elif self.window_alive():
                         self.window.open_login_page()
             elif source is None or source not in (self.chat, self.second_chat):
                 continue                 # from a connection we've left
@@ -586,7 +589,7 @@ class Twitch:
                 self.announce_problem = values[0]
                 if values[0]:
                     self.check_role()
-                if self.window is not None:
+                if self.window_alive():
                     self.window.refresh_messages()
             elif kind == "stream":
                 self.extras.is_live(values[0], told=True)
@@ -600,7 +603,7 @@ class Twitch:
             elif kind == "problem":
                 self.api.log(f"a message wasn't sent: {values[0]}")
                 self.note("", "", f"Not sent: {values[0]}")
-                if self.window is not None and time.monotonic() - self._tested < 10:
+                if self.window_alive() and time.monotonic() - self._tested < 10:
                     self.window.test_failed(values[0])
         self.api.after(100, self._poll)
 
@@ -638,7 +641,7 @@ class Twitch:
         self.change(**{"shared_" + name: bool(on)})
         if self.chat is not None:
             self.chat.everywhere = self.settings["shared_everywhere"]
-        if self.window is not None:
+        if self.window_alive():
             self.window.refresh_shared()
 
     def _shared_changed(self, names):
@@ -649,7 +652,7 @@ class Twitch:
         else:
             how = "answers stay in this chat" if self.account.secret else "Twitch shows the answers in every channel"
             self.api.log(f"in a shared chat with {', '.join(names) or 'other channels'}: {how}")
-        if self.window is not None:
+        if self.window_alive():
             self.window.refresh_shared()
 
     def _not_own_only(self, why):
@@ -657,7 +660,7 @@ class Twitch:
         self.api.log(f"an answer wasn't sent during the shared chat: {why}")
         self.note("", "", f"Not sent (shared chat): {why}")
         self.shared_problem = why
-        if self.window is not None:
+        if self.window_alive():
             self.window.refresh_shared()
         elif not self._told_shared:
             self._told_shared = True
@@ -667,7 +670,7 @@ class Twitch:
     def _tidy(self):
         """The user can change Up next at any time: follow that."""
         self.requests.tidy()
-        if self.window is not None:
+        if self.window_alive():
             self.window.update_places()
         self.api.after(1000, self._tidy)
 
@@ -767,7 +770,7 @@ class Twitch:
 
     def note(self, user, typed, answer):
         self.recent.appendleft((time.strftime("%H:%M"), user, typed, answer))
-        if self.window is not None:
+        if self.window_alive():
             self.window.refresh_recent()
 
     def _command_named(self, word):
@@ -918,7 +921,7 @@ class Twitch:
         self.change(requests=on)
         self.points.sync()                      # its reward is paused while requests are closed
         self.bit_song.look_again()
-        if self.window is not None:
+        if self.window_alive():
             self.window.refresh_open()
 
     def do_sr(self, message, rest, answer):
@@ -1007,10 +1010,16 @@ class Twitch:
     def open(self):
         self.open_settings(TwitchWindow.first_page(self))
 
+    def window_alive(self):
+        """Are our pages there? Those in another plugin's pages go when that plugin is turned off."""
+        if self.window is not None and not self.window.alive():
+            self.window = None
+        return self.window is not None
+
     def make_pages(self, host):
         """Also for the plugin that manages the commands, with our pages among its own: host has frames (one for each of PAGES), win
         and show(index)."""
-        if self.window is not None:
+        if self.window_alive():
             self.window.closed()
         self.window = TwitchWindow(self, COMMANDS, host)
         return self.window
@@ -1026,7 +1035,7 @@ class Twitch:
     def close(self):
         self._login += 1
         self.disconnect(show=False)
-        if self.window is not None:
+        if self.window_alive():
             self.window.closed()
 
 

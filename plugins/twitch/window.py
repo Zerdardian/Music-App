@@ -1487,6 +1487,13 @@ class TwitchWindow:
         self.plugin.bit_song.change(cooldown=self.bits_wait.seconds[self.bits_wait.current()])
 
     # ------------------------------------------------------------ Settings is closed
+    def alive(self):
+        """Are its pages still there? (Not when they were in those of another plugin that was turned off.)"""
+        try:
+            return all(page.winfo_exists() for page in self.pages)
+        except tk.TclError:
+            return False
+
     def closed(self):
         """(What's still being typed is kept.)"""
         if not self.plugin.extras.managed:      # (otherwise they were changed in that plugin's list, not here)
