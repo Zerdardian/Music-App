@@ -936,6 +936,7 @@ class PluginManager:
         info.lookalike = standard is not None and not info.standard
         info.changed = trusted is not None and now != trusted and not info.standard
         if info.changed and now is not None and not info.lookalike and pluginupdates.is_ours(info):
+            # FOR TESTING ONLY: remove before publishing (with is_ours() in core/pluginupdates.py).
             # One of the maker's own plugins (Stream helper, YouTube, Sound effects) that the user said yes to before:
             # new files of it (an update, or work on it) don't turn it off.
             self.trusted[info.id] = now
