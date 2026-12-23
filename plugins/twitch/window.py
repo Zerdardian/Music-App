@@ -712,7 +712,7 @@ class TwitchWindow:
                   text="The best one is one of your favourites, or else what you play the most. Either way, viewers can "
                        f"choose another one from the answer by its number, such as {self.plugin.command('sr')[1]} 2."
                   ).pack(anchor="w", pady=(0, 8))
-        self._choice(page, "links", "Links to YouTube and Spotify", list(LINKS), list(LINKS.values()))
+        self._choice(page, "links", "Links to YouTube, Spotify and SoundCloud", list(LINKS), list(LINKS.values()))
         ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
                   text="A song that isn't in your library yet is downloaded first. That needs the YouTube plugin, with "
                        "a download folder. “Only music” takes nothing but songs that are on YouTube Music."

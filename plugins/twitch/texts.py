@@ -85,7 +85,7 @@ GROUPS = (
         ("went_wrong", "Something went wrong", "Something went wrong with that request.", ()))),
     ("Links", (
         ("no_links", "Links are off", "Links don't work here. Type the artist and title of the song.", ()),
-        ("other_link", "Another website", "Only links to a song on YouTube or Spotify work here.", ()),
+        ("other_link", "Another website", "Only links to a song on YouTube, Spotify or SoundCloud work here.", ()),
         ("link_not_one", "Not a link to a song", "That isn't a link to one song.", ()),
         ("link_whole", "An album or playlist", "That's a whole album or playlist. Send a link to one song.", ()),
         ("link_not_music", "It isn't music", "That isn't a song on YouTube Music.", ()),

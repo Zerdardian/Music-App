@@ -18,7 +18,7 @@ from .texts import TEXTS, song_values
 from .viewers import SAID, allowed, most_waiting
 
 _RANDOM = re.compile(r"^\s*random\b\s*(.*)$", re.IGNORECASE | re.DOTALL)     # !sr random, !sr random kirby
-_LINK = re.compile(r"https?://|www\.|\b(?:youtu\.be|youtube\.com|spotify\.com)\b", re.IGNORECASE)
+_LINK = re.compile(r"https?://|www\.|\b(?:youtu\.be|youtube\.com|spotify\.com|soundcloud\.com)\b", re.IGNORECASE)
 _NUMBER = re.compile(r"\s*#?([1-9])\s*")
 _PRIVATE = re.compile(r"[A-Za-z]:[\\/]|\\\\|/\w+/")      # a path on this computer isn't for chat
 MOST_LINKS = 10          # songs from a link being looked up or downloaded at the same time

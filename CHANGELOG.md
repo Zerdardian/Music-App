@@ -13,6 +13,7 @@ wasn't kept.
 - Up next on the big screen: OBS overlay 1.8.0 shows the songs that come next on the big screen, in a column on the right or
   a strip at the bottom, with who requested them and “!sr to request a song” while requests are open. In every look;
   ?next=right, bottom or off in the link. - 1.22.0
+- Song requests take a link to SoundCloud too, with the YouTube plugin 1.4.0 (Twitch 1.10.3). - 1.22.0
 
 ### 1.21.8 (2026-12-24)
 - An emote wall for your stream: OBS overlay 1.7.0 has a source of its own for it (/chat/wall), over your whole screen. Stream
@@ -542,6 +543,9 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - The song that's playing as a wide bar, a card or only text, with colours from the cover. - 0.1.0
 
 ### Twitch
+**1.10.3** (2026-12-24)
+- !sr takes a link to a song on SoundCloud too (needs the YouTube plugin 1.4.0): “Links to YouTube, Spotify and SoundCloud”.
+
 **1.10.2** (2026-12-24)
 - Another plugin can say something as a reply to a message (Stream helper's welcome for a first-time chatter).
 
