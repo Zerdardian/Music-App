@@ -196,6 +196,11 @@ class SettingsWindow:
         self.title_label.pack(anchor="w", side="left")
         holder = self.holder = ttk.Frame(right, padding=(26, 6, 22, 0))
         holder.pack(fill="both", expand=True)
+        # A plugin's page that is higher than the window scrolls (see _fit).
+        self.page_bar = ttk.Scrollbar(holder, orient="vertical", command=self._bar_moved)
+        self._page_top = 0
+        win.bind("<MouseWheel>", self._page_wheel, add="+")
+        win.after(400, self._fit_loop)
 
         self.pages = {}
         builders = {"library": self._build_library, "playback": self._build_playback,
@@ -237,6 +242,9 @@ class SettingsWindow:
             old = self._page_frame(self.page)
             if old is not None:
                 old.pack_forget()
+                old.place_forget()
+        self.page_bar.place_forget()
+        self._page_top = 0
         self.page = SettingsWindow.last_page = page_id
         if page_id == "plugins":
             self._look_for_plugins()
@@ -253,6 +261,7 @@ class SettingsWindow:
             self.sidebar_check.pack(side="right", anchor="s", pady=(0, 8))
             self.bottom.pack_forget()       # (a plugin's page has the whole height, as in its own window before)
             frame.pack(fill="both", expand=True, pady=(0, 18))
+            self._fit()
         else:
             self.title_label.configure(text=dict((p[0], p[2]) for p in PAGES)[page_id], padding=(0, 14, 0, 4))
             self.path_label.pack_forget()
@@ -318,6 +327,68 @@ class SettingsWindow:
         """"plugin/<id>/<number>" -> (id, number). Without a number: the first page."""
         pid, _, index = page_id[len(PLUGIN):].partition("/")
         return pid, int(index) if index.isdigit() else 0
+
+    # ------------------------------------------------------------ a high plugin page scrolls
+    def _fit(self):
+        """Packed as before when the page fits; otherwise placed at its full height and moved by the scroll bar."""
+        page = self.page
+        frame = self._page_frame(page) if isinstance(page, str) and page.startswith(PLUGIN) else None
+        if frame is None or not frame.winfo_exists():
+            return
+        holder = self.holder
+        room = holder.winfo_height() - 6 - 18
+        need = frame.winfo_reqheight()
+        if room < 50:
+            return
+        if need <= room:
+            if frame.winfo_manager() == "place":
+                frame.place_forget()
+                self.page_bar.place_forget()
+                self._page_top = 0
+                frame.pack(fill="both", expand=True, pady=(0, 18))
+            return
+        if frame.winfo_manager() == "pack":
+            frame.pack_forget()
+        self._page_top = max(0, min(self._page_top, need - room))
+        width = holder.winfo_width() - 26 - 22                # (placing starts inside the padding)
+        frame.place(x=0, y=-self._page_top, width=max(50, width), height=need)
+        self.page_bar.place(x=width + 6, y=0, width=12, height=room)
+        self.page_bar.lift()
+        self.page_bar.set(self._page_top / need, (self._page_top + room) / need)
+
+    def _fit_loop(self):
+        if self.win.winfo_exists():
+            self._fit()
+            self.win.after(400, self._fit_loop)
+
+    def _scroll_page(self, to):
+        if not self.page_bar.winfo_ismapped():
+            return
+        self._page_top = int(to)
+        self._fit()
+
+    def _bar_moved(self, how, amount, unit=None):
+        frame = self._page_frame(self.page)
+        need = frame.winfo_reqheight() if frame is not None else 1
+        room = self.holder.winfo_height() - 24
+        if how == "moveto":
+            self._scroll_page(float(amount) * need)
+        else:
+            self._scroll_page(self._page_top + int(amount) * (room - 40 if unit == "pages" else 40))
+
+    def _page_wheel(self, event):
+        """The wheel over a high page, but not over a list or a text in it that scrolls by itself."""
+        if not self.page_bar.winfo_ismapped():
+            return
+        widget = event.widget
+        frame = self._page_frame(self.page)
+        if not isinstance(widget, tk.Misc) or frame is None or not (str(widget) + ".").startswith(str(frame) + "."):
+            return
+        if widget.winfo_class() in ("Treeview", "Text", "Listbox", "TCombobox"):
+            return
+        if widget.winfo_class() == "Canvas" and widget.cget("yscrollcommand"):
+            return
+        self._scroll_page(self._page_top - event.delta / 120 * 48)
 
     def _page_frame(self, page_id):
         """The frame of a page; a plugin's pages are made the first time. None if there's no such page."""

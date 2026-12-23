@@ -37,6 +37,8 @@ wasn't kept.
   radios and older players can't play (with ffmpeg). Next time only what's new or changed is copied, and it can remove what's
   no longer in the lists: only songs it put there itself. It remembers the choices for each stick. Your songs and Steam
   soundtracks are only read. - 1.22.0
+- A page of a plugin in Settings that is higher than the window scrolls now (with the wheel or its scroll bar), such as Stream
+  helper's League of Legends, Read aloud and Moderation. - 1.22.0
 
 ### 1.21.8 (2026-12-24)
 - An emote wall for your stream: OBS overlay 1.7.0 has a source of its own for it (/chat/wall), over your whole screen. Stream
