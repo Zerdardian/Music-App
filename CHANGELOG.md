@@ -39,6 +39,8 @@ wasn't kept.
   soundtracks are only read. - 1.22.0
 - A page of a plugin in Settings that is higher than the window scrolls now (with the wheel or its scroll bar), such as Stream
   helper's League of Legends, Read aloud and Moderation. - 1.22.0
+- The plugins of the player's maker from GitHub (Stream helper, YouTube, Sound effects) stay on when their files change,
+  once you said yes to them: no more turning them on again after an update. Other plugins still ask. - 1.22.0
 
 ### 1.21.8 (2026-12-24)
 - An emote wall for your stream: OBS overlay 1.7.0 has a source of its own for it (/chat/wall), over your whole screen. Stream
