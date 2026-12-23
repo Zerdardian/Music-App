@@ -8,7 +8,8 @@ HOWS = {"float": "Float up", "rain": "Rain", "pile": "Pile up"}
 SIZES = {"mixed": "Different ones", "small": "Small", "medium": "Medium", "large": "Large"}
 WHERE = {"all": "The whole screen", "left": "The left side", "right": "The right side", "bottom": "The lower half", "top": "The upper half"}
 COMBO = {"bottomleft": "Bottom left", "bottomright": "Bottom right", "topleft": "Top left", "topright": "Top right", "middle": "In the middle"}
-LOOK = {"how": "float", "size": "mixed", "stays": 6, "most": 40, "where": "all", "combo": "bottomleft"}
+LOOK = {"how": "float", "size": "mixed", "stays": 6, "most": 40, "where": "all", "combo": "bottomleft",
+        "only": ""}             # "combos": only those (in a scene where the other emotes don't show)
 MOST = 60                       # at once, so the stream doesn't slow down
 KEEP = 120                      # of the last ones, for the page to pick up
 

@@ -434,8 +434,8 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 **1.8.0** (2026-12-24)
 - Emote wall: a combo shows in a corner now (bottom left as standard; bottom right, top left, top right, or in the middle as
   before), as a card with the emote, ×14 COMBO, its name and a bar with the time left to join. With Stream helper 1.7.0 it
-  counts up while more viewers join, and ends with “COMBO!” when nobody joined for a while. Two combos at once stack. While the source is hidden, a combo goes
-  on counting unseen, and shows with its number when the source is back.
+  counts up while more viewers join, and ends with “COMBO!” when nobody joined for a while. Two combos at once stack. In a scene where Stream helper shows no
+  emotes, combos still show (without the other emotes); while the source is hidden, a combo goes on counting unseen.
 - The emote wall has its own styling (Settings › OBS › Styling › The emote wall), such as the colour of the combo.
 - The emote wall reloads itself in OBS when the player has a newer version of it, so an update shows without refreshing
   the source by hand.

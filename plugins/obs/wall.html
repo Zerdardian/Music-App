@@ -110,9 +110,9 @@ function fly(one, look) {
   img.animate(frames, options).onfinish = () => img.remove();
 }
 
-function combo(one, look, unseen = false) {
+function combo(one, look, unseen = false, alone = false) {
   const where = look.combo || "bottomleft";
-  if (where === "middle") return unseen ? undefined : middle(one, look);
+  if (where === "middle") return unseen ? undefined : middle(one, look, alone);
   const going = one.combo && combos[one.combo];
   if (going && going.box.isConnected && !going.ended) return more(going, one);
   let holder = document.querySelector(".combos." + where);
@@ -134,7 +134,7 @@ function combo(one, look, unseen = false) {
   if (one.combo) combos[one.combo] = card;
   requestAnimationFrame(() => requestAnimationFrame(() => box.classList.remove("in")));
   wait(card);
-  if (!unseen) for (let n = 0; n < 6; n++) setTimeout(() => fly({ e: one.e }, { ...look, how: "float" }), n * 110);
+  if (!unseen && !alone) for (let n = 0; n < 6; n++) setTimeout(() => fly({ e: one.e }, { ...look, how: "float" }), n * 110);
 }
 
 function wait(card) {
@@ -167,7 +167,7 @@ function end(card) {
   for (const name in combos) if (combos[name] === card) delete combos[name];
 }
 
-function middle(one, look) {
+function middle(one, look, alone = false) {
   if (one.combo && combos[one.combo]) return;    // (a combo that counts up shows once, in the middle)
   if (one.combo) { combos[one.combo] = { box: document.body, ended: false }; setTimeout(() => delete combos[one.combo], (one.within || 10) * 1000); }
   const [ax, ay, bx, by] = AREAS[look.where] || AREAS.all;
@@ -183,7 +183,7 @@ function middle(one, look) {
   box.animate([{ transform: at(.2, -12), opacity: 0 }, { transform: at(1.15, 4), opacity: 1, offset: .06 }, { transform: at(1, 0), opacity: 1, offset: .1 },
                { transform: at(1.04, 0), opacity: 1, offset: .55 }, { transform: at(1, 0), opacity: 1, offset: .85 }, { transform: at(1.3, 0), opacity: 0 }],
               { duration: Math.max(3000, look.stays * 1000), easing: "ease-out", fill: "forwards" }).onfinish = () => box.remove();
-  for (let n = 0; n < 8; n++) setTimeout(() => fly({ e: one.e }, { ...look, how: "float" }), n * 90);
+  if (!alone) for (let n = 0; n < 8; n++) setTimeout(() => fly({ e: one.e }, { ...look, how: "float" }), n * 90);
 }
 
 async function refresh() {
@@ -198,8 +198,9 @@ async function refresh() {
     }
     if (last === null || s.last < last) last = s.last;            // (what came before the page was opened isn't shown)
     for (const one of s.thrown) if (one.id > last) {
-      if (on) (one.burst ? combo : fly)(one, s.look);
-      else if (one.burst && one.combo) combo(one, s.look, true);    // (hidden: a combo goes on counting, and shows when it's back)
+      // (hidden: a combo goes on counting, and shows when it's back; "only": combos, without the other emotes)
+      if (one.burst && (on || one.combo)) combo(one, s.look, !on, s.look.only === "combos");
+      else if (on && !one.burst && s.look.only !== "combos") fly(one, s.look);
     }
     last = s.last;
   } catch { on = false; }                       // the player is closed
