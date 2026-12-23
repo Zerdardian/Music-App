@@ -27,7 +27,6 @@ NEWS = 700                  # characters of what's new, at most
 _REPOSITORY = re.compile(r"https://github\.com/([A-Za-z0-9-]{1,39})/([A-Za-z0-9._-]{1,100}?)(?:\.git)?/?$")
 # Where plugins of the player's maker went, for versions that don't say so yet.
 HOMES = {"youtube": "Zerdardian/Music-App-Youtube", "soundeffects": "Zerdardian/Music-App-SoundEffects"}
-MAKER = "zerdardian"         # the player's maker on GitHub: see is_ours()
 
 
 def repository(text):
@@ -38,11 +37,6 @@ def repository(text):
 
 def home(info):
     return repository(info.repository) or HOMES.get(info.id, "")
-
-
-def is_ours(info):
-    """A plugin of the player's maker, from a GitHub repository of their own."""
-    return home(info).partition("/")[0].casefold() == MAKER
 
 
 def numbers(version):

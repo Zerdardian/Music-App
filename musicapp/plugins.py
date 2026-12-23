@@ -32,7 +32,7 @@ import types
 from collections import Counter
 
 from . import __version__
-from .core import addplugin, pluginupdates, trust
+from .core import addplugin, trust
 from .core.addplugin import AddError
 from .core.artists import split_names
 from .core.jsonfile import replace
@@ -935,14 +935,7 @@ class PluginManager:
         info.standard = now is not None and now == standard
         info.lookalike = standard is not None and not info.standard
         info.changed = trusted is not None and now != trusted and not info.standard
-        if info.changed and now is not None and not info.lookalike and pluginupdates.is_ours(info):
-            # FOR TESTING ONLY: remove before publishing (with is_ours() in core/pluginupdates.py).
-            # One of the maker's own plugins (Stream helper, YouTube, Sound effects) that the user said yes to before:
-            # new files of it (an update, or work on it) don't turn it off.
-            self.trusted[info.id] = now
-            info.changed = False
-            self.log(f"[{info.id}] its files changed; it stays on (a plugin of the player's maker)")
-        return info.standard or (now is not None and now == self.trusted.get(info.id))
+        return info.standard or (now is not None and now == trusted)
 
     def trust(self, info):
         """The user said yes to the files as they were when may_run() looked."""
