@@ -7,6 +7,7 @@
     big.html      the same for the big screen: the song and the countdown on a whole screen
     chat.html     the chat, and one message of it, large, for Stream helper; see chat.py
     wall.html     the emote wall of Stream helper: emotes of chat over the screen; see wall.py
+    league.html   League of Legends for Stream helper: the rank card, the KDA or one line; see league.py
     queue.html    the same for the songs that come next; queue.py has what's in it
     alert.html    the same for alerts of other plugins, such as a sound; see alerts.py. variations.py has the ways it can look, and
                   alertdraw.py draws them for Settings
@@ -26,6 +27,7 @@ import time
 from .alerts import Alerts
 from .chat import ChatBox
 from .wall import EmoteWall
+from .league import LeagueSource
 from .effects import Effects
 from .golive import GoLive
 from .eventlist import EventList
@@ -191,6 +193,9 @@ class Overlay:
         self.wall = EmoteWall(self)
         api.share("wall", self.wall)
         self.wall_changed()
+        self.league = LeagueSource(self)
+        api.share("league", self.league)
+        self.league_changed()
         self.poll = PollBox(self)
         api.share("polls", self.poll)
         api.share("event_list", self.event_list)
@@ -236,6 +241,7 @@ class Overlay:
         self.chat_link = self._link("chat.html", self.chat_page, "Chat")
         self.chatone_link = self._link("chatone.html", self.chat_page + "/one", "One message of the chat")
         self.wall_link = self._link("wall.html", self.chat_page + "/wall", "Emote wall")
+        self.league_link = self._link("league.html", self.page + "league", "League of Legends")
         self.poll_link = self._link("poll.html", self.page + "poll", "Polls and predictions")
 
     def style_of(self, part):
@@ -416,6 +422,7 @@ class Overlay:
 
         self.chat_changed()
         self.poll_changed()
+        self.league_changed()
         self.server.states["eventlist"] = {**self.event_list.state(), "style": self._styles["eventlist"], "colors": colors}
         self.server.states["queue"] = {
             **self.queue.state(), "style": self._styles["queue"], "colors": colors,
@@ -429,6 +436,9 @@ class Overlay:
 
     def wall_changed(self):
         self.server.states["wall"] = self.wall.state()
+
+    def league_changed(self):
+        self.server.states["league"] = {**self.league.state(), "colors": self.colors}
 
     def poll_changed(self):
         self.server.states["poll"] = {**self.poll.state(), "style": self._styles["poll"], "colors": self.colors}

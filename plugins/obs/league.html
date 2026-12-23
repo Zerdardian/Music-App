@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>League of Legends</title>
+<style>
+/* League of Legends for Stream helper (see league.py): a see-through source, 800 × 200. 1rem = 1/10 of the design's size unit: the
+   script scales it to the height of the source. The rank is a shape of our own in the colour of the tier, not a picture of Riot. */
+* { box-sizing: border-box; margin: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; }
+body { font-family: "Segoe UI", sans-serif; color: var(--text); --text: #fff; --soft: #ffffffb8; --accent: #1db954; --back: 18 20 26; --tier: #c8a040;
+       --win: #4cd08a; --loss: #ff6b6b; padding: 1.4rem; display: flex; align-items: flex-start; }
+.box { display: none; align-items: center; gap: 1.6rem; background: rgb(var(--back) / .86); border-radius: 1.2rem; padding: 1.4rem 2rem;
+       opacity: 0; transform: translateY(-1rem); transition: opacity .5s ease, transform .5s ease; }
+body.shown .box { opacity: 1; transform: none; }
+body.rank #rank, body.kda #kda, body.line #line { display: flex; }
+/* the rank card */
+#emblem { width: 7rem; height: 7rem; flex: none; }
+#emblem .outer { fill: rgb(var(--back)); stroke: var(--tier); stroke-width: 6; }
+#emblem .inner { fill: var(--tier); opacity: .55; }
+#rank b { display: block; font-size: 3rem; font-weight: 700; line-height: 1.15; }
+#today { font-size: 1.9rem; color: var(--soft); margin-top: .3rem; }
+.w { color: var(--win); font-weight: 700; } .l { color: var(--loss); font-weight: 700; }
+/* the KDA */
+#champ { width: 6rem; height: 6rem; flex: none; border-radius: 50%; background: var(--accent); display: flex; align-items: center; justify-content: center;
+         font-size: 1.6rem; font-weight: 700; color: #fff; text-shadow: 0 .1rem .3rem #0008; overflow: hidden; }
+#score { font-size: 4rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+#more { font-size: 1.8rem; color: var(--soft); line-height: 1.3; }
+/* one line */
+#line { border-radius: .6rem; padding: .9rem 1.8rem; gap: 2.8rem; font-size: 2.2rem; white-space: nowrap; }
+#line .tierword { color: var(--tier); font-weight: 800; }
+/* the tiers: their own colours */
+body.iron { --tier: #8a7f78; } body.bronze { --tier: #b5774a; } body.silver { --tier: #b8c4cc; } body.gold { --tier: #e0b040; }
+body.platinum { --tier: #4fc0b0; } body.emerald { --tier: #3cc878; } body.diamond { --tier: #7aa8ff; } body.master { --tier: #c070e0; }
+body.grandmaster { --tier: #e05050; } body.challenger { --tier: #f0d070; }
+/* ?preview: something behind it, instead of your stream */
+html.preview { background: linear-gradient(120deg, #1d2a24, #2a2140); }
+</style>
+<style id="colors"></style>
+</head>
+<body>
+<div class="box" id="rank">
+  <svg id="emblem" viewBox="0 0 54 54"><polygon class="outer" points="27,3 49,15 49,39 27,51 5,39 5,15"/>
+    <polygon class="inner" points="27,13 40,20 40,34 27,41 14,34 14,20"/></svg>
+  <div><b id="rankname"></b><div id="today"></div></div>
+</div>
+<div class="box" id="kda">
+  <div id="champ"></div>
+  <div id="score"></div>
+  <div id="more"></div>
+</div>
+<div class="box" id="line"></div>
+<script>
+"use strict";
+const ASK = 1000;
+const LOOKS = ["rank", "kda", "line"];
+const $ = id => document.getElementById(id);
+const asked = new URLSearchParams(location.search), preview = asked.has("preview");
+if (preview) document.documentElement.classList.add("preview");
+
+function scale() { document.documentElement.style.fontSize = (innerHeight / 200 * 10 / 1.6) + "px"; }
+
+function example(s) {
+  return { ...s, on: true, rank: "Gold II", lp: 64, tier: "gold", today: { wins: 3, losses: 1, lp: 38 },
+           game: { champion: "Ahri", kda: "7 / 2 / 9", cs: 182, minutes: 24, seconds: 10 }, main: "Ahri" };
+}
+
+const put = (box, html) => { if (box.innerHTML !== html) box.innerHTML = html; };
+const esc = text => String(text ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+function todayText(t) {
+  if (!t) return "";
+  const lp = t.lp ? ` · ${t.lp > 0 ? "+" : ""}${t.lp} LP` : "";
+  return `Today <span class="w">${t.wins} W</span> – <span class="l">${t.losses} L</span>${lp}`;
+}
+
+function kdaRatio(kda) {
+  const [k, d, a] = String(kda).split("/").map(n => parseInt(n) || 0);
+  return ((k + a) / Math.max(1, d)).toFixed(1);
+}
+
+function fill(s) {
+  const body = document.body.classList;
+  const wanted = (s.look || {}).look || asked.get("look");
+  let look = LOOKS.includes(wanted) ? wanted : "rank";
+  if (look === "kda" && !s.game) look = s.rank ? "rank" : "kda";         // (between games: the rank card)
+  for (const one of LOOKS) body.toggle(one, look === one);
+  for (const tier of ["iron", "bronze", "silver", "gold", "platinum", "emerald", "diamond", "master", "grandmaster", "challenger"]) body.toggle(tier, s.tier === tier);
+  const rank = s.rank ? `${esc(s.rank)}${s.lp !== "" && s.lp !== undefined ? " · " + esc(s.lp) + " LP" : ""}` : "";
+  put($("rankname"), rank || (s.game ? esc(s.game.champion) : "League of Legends"));
+  put($("today"), s.game && !s.today ? `${esc(s.game.kda)} · ${s.game.minutes} min` : todayText(s.today));
+  if (s.game) {
+    put($("champ"), esc(s.game.champion));
+    put($("score"), esc(s.game.kda));
+    put($("more"), `KDA ${kdaRatio(s.game.kda)}<br>CS ${esc(s.game.cs)} · ${s.game.minutes}:${String(s.game.seconds).padStart(2, "0")}`);
+  } else {
+    put($("champ"), esc(s.main || "?"));
+    put($("score"), "– / – / –");
+    put($("more"), "No game now");
+  }
+  const parts = [];
+  if (s.rank) parts.push(`<span class="tierword">${esc(s.rank.toUpperCase())}${s.lp !== "" ? " " + esc(s.lp) + " LP" : ""}</span>`);
+  if (s.today) parts.push(`Today ${s.today.wins}–${s.today.losses}`);
+  if (s.game) parts.push(`${esc(s.game.champion)} ${esc(s.game.kda)}`);
+  if (s.main && !s.game) parts.push(`Main: ${esc(s.main)}`);
+  put($("line"), parts.map(p => `<span>${p}</span>`).join("") || "<span>League of Legends</span>");
+  const colors = Object.entries(s.colors || {}).map(([name, value]) => `--${name}: ${value};`).join(" ");
+  const text = colors ? `body { ${colors} }` : "";
+  if ($("colors").textContent !== text) $("colors").textContent = text;
+}
+
+async function refresh() {
+  let shown = false;
+  try {
+    let s = await (await fetch("/league/state" + location.search, { cache: "no-store" })).json();
+    if (preview && !s.on) s = example(s);
+    shown = s.on;
+    if (shown) fill(s);
+  } catch { }                           // the player is closed
+  document.body.classList.toggle("shown", shown);
+}
+
+addEventListener("resize", scale);
+scale();
+(async () => { for (;;) { await refresh(); await new Promise(done => setTimeout(done, ASK)); } })();
+</script>
+</body>
+</html>
