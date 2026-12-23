@@ -53,6 +53,22 @@ html.preview { background: linear-gradient(120deg, #35506b, #6b4a63 55%, #97724f
 <div class="part" id="cards"><div class="top" id="top"></div><div id="deck"></div></div>
 <div class="part" id="ticker"><div id="line"></div></div>
 <script>
+// Reload when the player has a newer version of this page: OBS keeps a source that's open on the page it loaded first.
+(() => {
+  const real = window.fetch.bind(window);
+  let seen = null;
+  window.fetch = async (...args) => {
+    const answer = await real(...args);
+    if (String(args[0]).split("?")[0].endsWith("/state")) answer.clone().json().then(s => {
+      if (!s || !s.v) return;
+      if (seen === null) seen = s.v;
+      else if (s.v !== seen) location.reload();
+    }).catch(() => {});
+    return answer;
+  };
+})();
+</script>
+<script>
 "use strict";
 const ASK = 1500;
 const SPEED = { slow: 50, normal: 80, fast: 130 };           // Roll: rem a second (×10 pixels at 1080 high)

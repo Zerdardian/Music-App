@@ -76,6 +76,22 @@ html.preview { background: linear-gradient(120deg, #1d2a24, #2a2140); }
   <div id="endorsed">Not endorsed by Riot Games</div>
 </div>
 <script>
+// Reload when the player has a newer version of this page: OBS keeps a source that's open on the page it loaded first.
+(() => {
+  const real = window.fetch.bind(window);
+  let seen = null;
+  window.fetch = async (...args) => {
+    const answer = await real(...args);
+    if (String(args[0]).split("?")[0].endsWith("/state")) answer.clone().json().then(s => {
+      if (!s || !s.v) return;
+      if (seen === null) seen = s.v;
+      else if (s.v !== seen) location.reload();
+    }).catch(() => {});
+    return answer;
+  };
+})();
+</script>
+<script>
 "use strict";
 const ASK = 1000;
 const LOOKS = ["rank", "kda", "line"], CARDS = ["standard", "glass", "bare"], QUEUES = { solo: "SOLO/DUO", flex: "FLEX" };

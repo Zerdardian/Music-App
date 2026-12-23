@@ -82,6 +82,22 @@ html.preview { background: linear-gradient(120deg, #35506b, #6b4a63 55%, #97724f
 <body class="clean">
 <div id="chat"><div id="head"><div id="title">CHAT</div></div><div id="rows"></div></div>
 <script>
+// Reload when the player has a newer version of this page: OBS keeps a source that's open on the page it loaded first.
+(() => {
+  const real = window.fetch.bind(window);
+  let seen = null;
+  window.fetch = async (...args) => {
+    const answer = await real(...args);
+    if (String(args[0]).split("?")[0].endsWith("/state")) answer.clone().json().then(s => {
+      if (!s || !s.v) return;
+      if (seen === null) seen = s.v;
+      else if (s.v !== seen) location.reload();
+    }).catch(() => {});
+    return answer;
+  };
+})();
+</script>
+<script>
 "use strict";
 const ASK = 250, MOVE = 300, FADE = 900;        // milliseconds
 const preview = new URLSearchParams(location.search).has("preview");
