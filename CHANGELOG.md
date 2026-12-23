@@ -437,6 +437,8 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
   counts up while more viewers join, and ends with “COMBO!” when nobody joined for a while. Two combos at once stack. While the source is hidden, a combo goes
   on counting unseen, and shows with its number when the source is back.
 - The emote wall has its own styling (Settings › OBS › Styling › The emote wall), such as the colour of the combo.
+- The emote wall reloads itself in OBS when the player has a newer version of it, so an update shows without refreshing
+  the source by hand.
 - Credits: a source of its own (/credits, 1920 × 1080, see-through) for Stream helper 1.7.0, with who followed, subscribed,
   raided, cheered, modded and chatted, and the songs of the stream. Three looks (a roll like a film, cards, a ticker along the
   bottom; ?look=roll, cards or ticker) and its own styling. It rolls when the source is shown.

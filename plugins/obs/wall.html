@@ -56,7 +56,7 @@ const SIZES = { small: 56, medium: 84, large: 120 }, MIXED = [56, 72, 96, 128]; 
 const AREAS = { all: [0, 0, 1, 1], left: [0, 0, .36, 1], right: [.64, 0, 1, 1], bottom: [0, .5, 1, 1], top: [0, 0, 1, .5] };
 const asked = new URLSearchParams(location.search), preview = asked.has("preview");
 if (preview) document.documentElement.classList.add("preview");
-let last = null, on = true, style = -1;
+let last = null, on = true, style = -1, version = null;
 const combos = {};                               // the name of a combo that counts up -> its card
 
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -189,6 +189,8 @@ function middle(one, look) {
 async function refresh() {
   try {
     const s = await (await fetch("/wall/state" + location.search, { cache: "no-store" })).json();
+    if (version === null) version = s.v;
+    else if (s.v && s.v !== version) return location.reload();       // (the player has a newer version of this page)
     on = s.on;
     if (s.style !== undefined && s.style !== style) {
       document.getElementById("own").textContent = await (await fetch("/wall/style" + location.search, { cache: "no-store" })).text();

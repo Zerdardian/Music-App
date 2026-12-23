@@ -10,6 +10,20 @@ from urllib.parse import urlparse
 
 from . import links
 
+_versions = {}                  # a page's file -> (when it was looked at, its version)
+
+
+def version(file):
+    """The version of a page's file (when it was changed), looked at once a minute at most."""
+    now = time.monotonic()
+    known = _versions.get(file)
+    if known is None or now - known[0] > 60:
+        try:
+            known = _versions[file] = (now, int(os.path.getmtime(os.path.join(HERE, file))))
+        except OSError:
+            known = (now, 0)
+    return known[1]
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGES = {"": "overlay.html", "countdown": "countdown.html", "big": "big.html",         # address -> file
          "queue": "queue.html", "alert": "alert.html", "events": "alert.html", "leaguealerts": "alert.html",      # (events: the alerts of Stream helper)
@@ -106,7 +120,10 @@ class Server:
                     if "preview" not in urlparse(self.path).query:
                         owner.asked[page] = time.monotonic()
                     state = owner.states[page]
-                    return self.answer(200, json.dumps(links.look(page, state, asked) if asked else state).encode(), "application/json")
+                    state = links.look(page, state, asked) if asked else state
+                    if isinstance(state, dict):         # (the page's own version: a page that's older reloads, see wall.html)
+                        state = {**state, "v": version(PAGES[page])}
+                    return self.answer(200, json.dumps(state).encode(), "application/json")
                 if page in PAGES and what == "style":
                     css = owner.style_for(page, asked["style"]) if asked.get("style") and owner.style_for is not None else None
                     return self.answer(200, (owner.styles[page] if css is None else css).encode(), "text/css; charset=utf-8")
