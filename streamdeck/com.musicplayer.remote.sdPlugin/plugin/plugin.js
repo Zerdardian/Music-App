@@ -179,6 +179,9 @@ function keyDown(context, a) {
       return;
     }
     case "shuffle": return run(context, "shuffle");
+    case "reshuffle":
+      if (!(state && state.shuffle)) return send("showAlert", context);     // (only while shuffle is on)
+      return run(context, "reshuffle", {}, true);
     case "repeat": return run(context, "repeat");
     case "volume": {
       const mode = s.mode || "up";
@@ -472,6 +475,12 @@ const DRAW = {
     const on = state && state.shuffle;
     setImage(ctx, a, drawKey({ glyph: G.shuffle, color: on ? ACCENT : FG,
                                label: on ? "On" : "Off", labelColor: on ? ACCENT : MUTED }));
+  },
+
+  reshuffle: (ctx, a) => {
+    const on = state && state.shuffle;
+    setImage(ctx, a, drawKey({ glyph: G.shuffle, color: on ? FG : DIM, badge: G.refresh, badgeColor: on ? ACCENT : DIM,
+                               label: on ? "Reshuffle" : "Shuffle off", labelColor: MUTED }));
   },
 
   repeat: (ctx, a) => {

@@ -22,7 +22,7 @@ GLYPHS = {
     "shuffle": "\uE8B1", "repeat": "\uE8EE", "volume": "\uE995", "note": "\uEC4F",
     "playlist": "\uE142", "random": "\uF158", "speaker": "\uE7F5", "add": "\uE710",
     "heart": "\uEB51", "album": "\uE93C", "moon": "\uE708", "cup": "\uEC32",
-    "bell": "\uEA8F", "stop": "\uE71A", "shield": "\uEA18", "bolt": "\uE945", "talk": "\uE8BD",
+    "refresh": "\uE72C", "bell": "\uEA8F", "stop": "\uE71A", "shield": "\uEA18", "bolt": "\uE945", "talk": "\uE8BD",
 }
 
 
@@ -51,7 +51,7 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     actions = {
         "playpause": ("play", None), "next": ("next", None), "previous": ("previous", None),
-        "nowplaying": ("note", None), "shuffle": ("shuffle", None), "repeat": ("repeat", None),
+        "nowplaying": ("note", None), "shuffle": ("shuffle", None), "reshuffle": ("shuffle", "refresh"), "repeat": ("repeat", None),
         "volume": ("volume", None), "random": ("random", None), "playlist": ("playlist", None),
         "addtoplaylist": ("playlist", "add"), "output": ("speaker", None),
         "favourite": ("heart", None), "nextalbum": ("album", "next"), "sleep": ("moon", None),

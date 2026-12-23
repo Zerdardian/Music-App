@@ -853,6 +853,10 @@ https://github.com/Zerdardian/Music-App-Youtube
 
 ## Stream Deck plugin
 
+### 1.10 (2026-12-23)
+- Reshuffle: a key that lets other songs of the list come next in shuffle. Up next (queued and requested songs) stays as it is.
+  Dimmed while shuffle is off. Needs player 1.22.0. - 1.10
+
 ### 1.9 (2026-12-24)
 - Only music: the keys Break, Sound Effect, Stop Sounds, Shield, Plugin Action, Skip What Is Read and Pause Everything are
   gone, and the Volume Dial is for the music only. They move to Stream Deck plugins of their own (Stream helper 1.6.0 has

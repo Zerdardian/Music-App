@@ -10,6 +10,7 @@ const HELP = {
   previous: "Goes back a song, or restarts the song when it's more than 3 seconds in.",
   nowplaying: "Shows the album cover and title of the song that's playing.",
   shuffle: "Turns shuffle on or off. Green means on.",
+  reshuffle: "Other songs of the list come next in shuffle. Up next (queued and requested songs) stays as it is. Only while shuffle is on.",
   repeat: "Switches between repeat off, all songs, and one song.",
   volume: "Hold the key to keep changing the volume.",
   random: "Plays a random song. Next and previous then carry on in that list.",

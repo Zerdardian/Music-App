@@ -2,7 +2,7 @@
   "SDKVersion": 2,
   "UUID": "com.musicplayer.remote",
   "Name": "Music Player",
-  "Version": "1.9.0.0",
+  "Version": "1.10.0.0",
   "Author": "Music Player",
   "Description": "Control the Music Player app: play/pause, skip, shuffle, repeat, volume, playlists, Favourites and smart lists, next album, sleep timer, audio output, and the song that's playing with its album cover (keys, dials and touch strip). Needs the app to be running with Settings › Allow Stream Deck control turned on.",
   "Icon": "imgs/plugin-icon",
@@ -97,6 +97,21 @@
       "States": [
         {
           "Image": "imgs/key-shuffle",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.musicplayer.remote.reshuffle",
+      "Name": "Reshuffle",
+      "Tooltip": "Other songs of the list come next in shuffle. Up next (queued and requested songs) stays as it is.",
+      "Icon": "imgs/action-reshuffle",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key-reshuffle",
           "ShowTitle": false
         }
       ]

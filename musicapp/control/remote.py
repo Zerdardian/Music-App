@@ -14,6 +14,7 @@ Endpoints, all under /api/. Reading (GET):
 Actions (POST only, so a link or picture on a website can't trigger them):
   play-pause, play, pause, next, previous, stop
   shuffle?on=1|0                 (no parameter = toggle)
+  reshuffle                      (other songs come next in shuffle)
   repeat?mode=off|all|one        (no parameter = cycle)
   volume?set=50 | volume?change=-5,  mute (toggle)
   seek?to=30 | seek?change=10
