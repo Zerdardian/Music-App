@@ -32,6 +32,11 @@ wasn't kept.
   you chose last. - 1.22.0
 - Plugins can play a song with a fade and read the songs of a playlist (for the raid song and the credits of Stream helper
   1.7.0). - 1.22.0
+- Copy to a USB stick or phone (right-click a playlist, Favourites, All music or songs): choose lists, a stick or SD card
+  (they show up by themselves) or another folder, folders Artist › Album › song, playlists as .m3u files, and MP3 of what car
+  radios and older players can't play (with ffmpeg). Next time only what's new or changed is copied, and it can remove what's
+  no longer in the lists: only songs it put there itself. It remembers the choices for each stick. Your songs and Steam
+  soundtracks are only read. - 1.22.0
 
 ### 1.21.8 (2026-12-24)
 - An emote wall for your stream: OBS overlay 1.7.0 has a source of its own for it (/chat/wall), over your whole screen. Stream

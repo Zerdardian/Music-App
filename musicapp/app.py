@@ -59,6 +59,7 @@ from .control.tray import PAUSED, PLAYING, Tray
 from .control.filedrop import FileDrop
 from .control import autostart, streamdeck
 from .ui.checkup import CheckupWindow
+from .ui.copystick import CopyWindow
 from .ui.duplicates import DuplicatesWindow
 from .ui.equalizer import EqualizerPanel
 from .ui.settings import SettingsWindow
@@ -564,6 +565,7 @@ class MusicApp:
         self.duplicates_window = None
         self.checkup = checkup.Choices(os.path.join(library_dir, "checkup.json"))
         self.checkup_window = None
+        self.copy_window = None
         # The same song in two formats: only the best one is shown (see core/formats.py)
         self.doubles = Doubles(os.path.join(library_dir, "hidden.json"))
         self.best_var = tk.BooleanVar(value=True)    # Settings › Library
@@ -2345,6 +2347,7 @@ class MusicApp:
         menu.add_separator()
         menu.add_command(label="Save all playlists as files…", command=self.save_all_playlist_files,
                          state="normal" if self.playlists else "disabled")
+        menu.add_command(label="Copy to a USB stick or phone…", command=self.open_copy)
         button = self.new_pl_btn
         menu.tk_popup(button.winfo_rootx(), button.winfo_rooty() + button.winfo_height())
 
@@ -2523,6 +2526,7 @@ class MusicApp:
         menu.add_command(label="Copy as a normal playlist", command=lambda: self.copy_smart(name))
         menu.add_command(label="Save as playlist file…",
                          command=lambda: self.save_playlist_file(name, self._list_songs(view)))
+        menu.add_command(label="Copy to a USB stick or phone…", command=lambda: self.open_copy(["smart:" + name]))
         menu.add_separator()
         menu.add_command(label="Delete", command=lambda: self.delete_smart(name))
         menu.tk_popup(event.x_root, event.y_root)
@@ -2786,6 +2790,7 @@ class MusicApp:
             menu.add_separator()
             menu.add_command(label="Rename…", command=lambda: self.rename_playlist(name))
             menu.add_command(label="Save as playlist file…", command=lambda: self.save_playlist_file(name))
+            menu.add_command(label="Copy to a USB stick or phone…", command=lambda: self.open_copy(["list:" + name]))
             menu.add_command(label="Clear…", command=lambda: self.clear_playlist(name))
             menu.add_command(label="Delete", command=lambda: self.delete_playlist(name))
             menu.add_separator()
@@ -2818,6 +2823,9 @@ class MusicApp:
             if view is LIBRARY:
                 menu.add_command(label="Find duplicates…", command=self.open_duplicates)
                 menu.add_command(label="Library check-up…", command=self.open_checkup)
+                menu.add_command(label="Copy to a USB stick or phone…", command=self.open_copy)
+            if view == FAVOURITES:
+                menu.add_command(label="Copy to a USB stick or phone…", command=lambda: self.open_copy(["favourites"]))
             if view == SERIES:
                 menu.add_command(label="New series…", command=self.new_series)
                 hidden = self.series.hidden()
@@ -2897,6 +2905,7 @@ class MusicApp:
                          command=lambda: self.edit_songs(songs), accelerator="Ctrl+I")
         menu.add_command(label="Rename file…" if n == 1 else f"Rename {plural(n, 'file')}…",
                          command=lambda: self.rename_songs(songs), accelerator="Ctrl+R")
+        menu.add_command(label="Copy to a USB stick or phone…", command=lambda: self.open_copy(songs=songs))
         menu.add_separator()
         if self.view == QUEUE:
             menu.add_command(label="Remove from Up next", command=self.remove_selected)
@@ -4002,6 +4011,20 @@ class MusicApp:
             self.duplicates_window.lift()
         else:
             self.duplicates_window = DuplicatesWindow(self, (BG, PANEL, FG, MUTED, TRACK_BG, ACCENT))
+
+    # ---------------------------------------------- copy to a USB stick or phone
+    def open_copy(self, ticked=(), songs=()):
+        """ticked: keys of lists to tick ("favourites", "list:<name>", "smart:<name>", "most"); songs: chosen by hand."""
+        if self.copy_window is not None and (not songs or self.copy_window.job is not None):
+            self.copy_window.lift(ticked)
+            return
+        if self.copy_window is not None:
+            self.copy_window.close()
+        lists = [("favourites", "Favourites", FAVOURITES)]
+        lists += [("list:" + name, name, name) for name in self.playlists]
+        lists += [("smart:" + name, f"{name} (smart)", ("smart", name)) for name in self.smart]
+        lists.append(("most", "Most played (smart)", MOST))
+        self.copy_window = CopyWindow(self, lists, ticked, songs)
 
     # ---------------------------------------------------- library check-up
     def open_checkup(self):
@@ -6746,6 +6769,10 @@ class MusicApp:
             self.duplicates_window.close()
         if self.checkup_window is not None:
             self.checkup_window.close()
+        if self.copy_window is not None:
+            self.copy_window.stop()
+            self.copy_window.job = None
+            self.copy_window.close()
         # Cancel pending timers (tick, scan steps) so none fire after the window is gone.
         # (Cancelled in Tcl directly: root.after_cancel() would also delete the
         # callback of a timer owned by another widget, which then fails to clean up.)
