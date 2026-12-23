@@ -12,6 +12,7 @@ wasn't kept.
 ### 1.21.7 (2026-12-24)
 - Fixed: turning Stream helper off stopped Twitch 1.10.0 with an error (“invalid command name …”). Twitch 1.10.1 keeps
   running and gets its own pages back. - 1.21.7
+- Stream Deck plugin 1.8.1: the key Plugin Action finds the actions of Stream helper again. - 1.21.7
 
 ### 1.21.6 (2026-12-23)
 - Settings: a plugin can put its pages in groups, one level deeper in the sidebar, such as Stream helper › Settings › General.
@@ -758,6 +759,9 @@ https://github.com/Zerdardian/Music-App-Youtube
 - A small plugin to start from.
 
 ## Stream Deck plugin
+
+### 1.8.1 (2026-12-24)
+- Fixed: the settings of Plugin Action said “No plugin offers actions now” while Stream helper was on. - 1.8.1
 
 ### 1.8 (2026-12-23)
 - Plugin Action: a key that does something a plugin offers. Stream helper offers your commands (such as !clip, as if you typed it

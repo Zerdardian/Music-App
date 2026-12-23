@@ -247,7 +247,8 @@ async function refresh() {
     status.className = "ok";
     status.textContent = "✓ Connected to Music Player";
     if (kind === "pluginaction") {
-      const state = await get("state");
+      const answer = await get("state");
+      const state = answer && (answer.state || answer);     // (the app answers {"ok", "state": {…, "plugins"}})
       const found = [];
       for (const [plugin, now] of Object.entries((state && state.plugins) || {})) {
         if (!now || !now.keys) continue;
