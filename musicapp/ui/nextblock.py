@@ -48,7 +48,7 @@ class NextBlock:
         self.scroll = BlockScroll(block.frame, self.draw)
         for event, call in (("<Motion>", self._move), ("<Leave>", self._leave), ("<Button-1>", self._press),
                             ("<B1-Motion>", self._dragged), ("<ButtonRelease-1>", self._release),
-                            ("<Double-Button-1>", self._double), ("<MouseWheel>", self._wheel),
+                            ("<Double-Button-1>", self._double), ("<MouseWheel>", self._wheel), ("<Button-3>", self._right_click),
                             ("<Configure>", lambda e: self.draw())):
             canvas.bind(event, call)
         try:
@@ -381,6 +381,10 @@ class NextBlock:
         if self._drag is None:
             self._mouse = None
             self.draw()
+
+    def _right_click(self, event):
+        """Reshuffle (or shuffle on or off) for the songs that come after Up next."""
+        self.app.shuffle_menu(event.x_root, event.y_root)
 
     def _press(self, event):
         self._move(event)

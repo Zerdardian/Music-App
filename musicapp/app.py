@@ -1227,6 +1227,7 @@ class MusicApp:
 
         bottom = ttk.Frame(controls)
         shuffle = IconButton(bottom, SHUFFLE, lambda: self.shuffle.set(not self.shuffle.get()))
+        shuffle.bind("<Button-3>", lambda e: self.shuffle_menu(e.x_root, e.y_root))
         repeat = IconButton(bottom, REPEAT, self.cycle_repeat)
         self.sleep_btn = IconButton(bottom, SLEEP, self._sleep_menu)
         self.sleep_btn.tell("Sleep: off", False)
@@ -2220,6 +2221,27 @@ class MusicApp:
         self.up_next[:] = songs + [p for p in self.up_next if p not in self.meta]
         self._sorts.pop(QUEUE, None)
         self._queue_changed(f"Shuffled {plural(len(songs))}")
+
+    def reshuffle(self):
+        """Other songs of the list come next in shuffle. Up next (queued and requested songs) stays as it is."""
+        if not self.shuffle.get():
+            return
+        before = list(self._plan)
+        for _ in range(5):              # (with a short list it can come out the same)
+            self._plan.clear()
+            if self._shuffled(max(1, len(before))) != before[:max(1, len(before))] or not before:
+                break
+        self._flash("Reshuffled: other songs come next")
+
+    def shuffle_menu(self, x, y):
+        """Right-click on the shuffle button, or on the songs that come next."""
+        menu = tk.Menu(self.root, tearoff=False)
+        if self.shuffle.get():
+            menu.add_command(label="Reshuffle", command=self.reshuffle)
+            menu.add_command(label="Shuffle off", command=lambda: self.shuffle.set(False))
+        else:
+            menu.add_command(label="Shuffle on", command=lambda: self.shuffle.set(True))
+        menu.tk_popup(x, y)
 
     def save_queue(self):
         """Make a playlist of the songs in Up next. They stay in Up next too."""
@@ -6456,6 +6478,8 @@ class MusicApp:
         elif command == "shuffle":
             want = on("on")
             self.shuffle.set(not self.shuffle.get() if want is None else want)
+        elif command == "reshuffle":
+            self.reshuffle()
         elif command == "repeat":
             mode = p.get("mode", "")
             if mode in ("off", "all", "one"):
