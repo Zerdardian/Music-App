@@ -110,9 +110,9 @@ function fly(one, look) {
   img.animate(frames, options).onfinish = () => img.remove();
 }
 
-function combo(one, look) {
+function combo(one, look, unseen = false) {
   const where = look.combo || "bottomleft";
-  if (where === "middle") return middle(one, look);
+  if (where === "middle") return unseen ? undefined : middle(one, look);
   const going = one.combo && combos[one.combo];
   if (going && going.box.isConnected && !going.ended) return more(going, one);
   let holder = document.querySelector(".combos." + where);
@@ -134,7 +134,7 @@ function combo(one, look) {
   if (one.combo) combos[one.combo] = card;
   requestAnimationFrame(() => requestAnimationFrame(() => box.classList.remove("in")));
   wait(card);
-  for (let n = 0; n < 6; n++) setTimeout(() => fly({ e: one.e }, { ...look, how: "float" }), n * 110);
+  if (!unseen) for (let n = 0; n < 6; n++) setTimeout(() => fly({ e: one.e }, { ...look, how: "float" }), n * 110);
 }
 
 function wait(card) {
@@ -195,7 +195,10 @@ async function refresh() {
       style = s.style;
     }
     if (last === null || s.last < last) last = s.last;            // (what came before the page was opened isn't shown)
-    if (on) for (const one of s.thrown) if (one.id > last) (one.burst ? combo : fly)(one, s.look);
+    for (const one of s.thrown) if (one.id > last) {
+      if (on) (one.burst ? combo : fly)(one, s.look);
+      else if (one.burst && one.combo) combo(one, s.look, true);    // (hidden: a combo goes on counting, and shows when it's back)
+    }
     last = s.last;
   } catch { on = false; }                       // the player is closed
   document.body.classList.toggle("off", !on);
