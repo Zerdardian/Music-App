@@ -20,6 +20,7 @@ Actions (POST only, so a link or picture on a website can't trigger them):
   random?list=current|all|<playlist name>
   play-playlist?name=<name>,  add-current?playlist=<name>
   output?device=<name>|default
+  break?on=1|0&minutes=N,  starting-soon?on=1|0&minutes=N   (no on = toggle; no minutes = as chosen last)
   plugin/<plugin>?...            something a plugin does, see PluginAPI.add_remote()
 Requests from web pages (an Origin header other than a local file or
 localhost) are refused. Actions answer with {"ok": true, "state": {...}}, so a caller sees the result at once.

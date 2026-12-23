@@ -66,7 +66,7 @@ from .ui.tools import ToolsPanel
 from .ui.playlistfiles import ADD, KEEP, REPLACE, DropSign, ImportCheck, SaveChoice
 from .core import playlistfile
 from .core import smartlists
-from .core.soon import DRIFT, Soon, clock
+from .core.soon import DRIFT, Soon, clock, in_minutes, starts_at
 from .ui.soon import MINUTES as SOON_MINUTES
 from .ui.soon import SoonDialog, SoonPanel
 from .ui.stream import Breaks, Ending
@@ -5204,6 +5204,35 @@ class MusicApp:
             self.plugins.guard(info, choice["chosen"], value, "start" if running is None else "change")
         self._save_state()
 
+    def soon_now(self, minutes=None):
+        """Starting soon without the window (the Stream Deck): with what was chosen last. False if it can't."""
+        if self.scanning or self.breaks.on:
+            return False
+        choice = dict(self.soon_choice)
+        if not self._view_there(choice["source"]):
+            choice["source"] = LIBRARY
+        if choice["then"] is not None and not self._view_there(choice["then"][0]):
+            choice["then"] = None
+        if minutes is None:
+            chosen = choice.get("time", 15)
+            end = starts_at(chosen) if isinstance(chosen, str) else in_minutes(chosen)
+            if end is None or not 60 < end - time.time() <= 6 * 3600:
+                end = in_minutes(15)
+        else:
+            end = time.time() + minutes * 60
+        soon = self.make_soon(end, choice)
+        soon.pick(time.time(), None)
+        if not soon.plan:
+            return False
+        self.start_soon(soon)
+        for info, extra in self.plugins.soon_choices():         # (what plugins do with it, as chosen last)
+            value = self.plugins.guard(info, extra["now"])
+            usable = info.running and value in extra["choices"] and (self.plugins.guard(info, extra["note"], value) or ("", False))[1]
+            if usable:
+                self.plugins.guard(info, extra["chosen"], value, "start")
+        self._flash(f"Starting soon: your stream starts at {time.strftime('%H:%M', time.localtime(end))}")
+        return True
+
     def _view_there(self, view):
         return self._valid_view(view) and view not in GRIDS and view not in (QUEUE, STATS, MOODS)
 
@@ -6389,6 +6418,16 @@ class MusicApp:
             if want is None or want != bool(self.breaks.on):
                 if not self.breaks.toggle(minutes):
                     return {"ok": False, "error": "not while your “starting soon” music plays"}
+        elif command == "starting-soon":
+            # on: start or end it; without that it changes. minutes: instead of the time chosen last.
+            want, minutes = on("on"), number("minutes")
+            if minutes is not None and not 0 < minutes <= 360:
+                return {"ok": False, "error": "how many minutes?"}
+            if want is None or want != self._soon_plays():
+                if self._soon_plays():
+                    self.stop_soon()
+                elif not self.soon_now(minutes):
+                    return {"ok": False, "error": "not now" if not self.scanning else "the library is still loading"}
         elif command == "stop":
             self.stop()
         elif command == "shuffle":

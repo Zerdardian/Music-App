@@ -9,7 +9,7 @@ Every function asks Twitch in the background and calls done(answer, problem) on 
 import time
 from datetime import datetime
 
-from .account import ADS, AUTOMOD, CLIPS, FOLLOWERS, SHOUTOUTS, SNOOZE, TITLE, LoginNeeded, TwitchError
+from .account import ADS, AUTOMOD, CLIPS, COMMERCIAL, FOLLOWERS, SHOUTOUTS, SNOOZE, TITLE, LoginNeeded, TwitchError
 from .moderation import Moderation
 from .polls import Polls
 
@@ -195,3 +195,21 @@ class Channel(Moderation, Polls):
             return {"next": when(about.get("next_ad_at")), "snoozes": int(about.get("snooze_count") or 0),
                     "snooze_back": when(about.get("snooze_refresh_at")), "seconds": 0}
         self._ask(work, done, SNOOZE)
+
+    def run_ad(self, seconds, done):
+        """An ad now, of 30 to 180 seconds. The answer: {"seconds" (how long it is), "again" (seconds until another can run)}."""
+        seconds = max(30, min(180, int(seconds)))
+
+        def work(account, channel):
+            found = account.api("POST", "channels/commercial", body={"broadcaster_id": channel, "length": seconds})["data"]
+            about = found[0] if found else {}
+            return {"seconds": int(about.get("length") or seconds), "again": int(about.get("retry_after") or 0)}
+        self._ask(work, done, COMMERCIAL)
+
+    def marker(self, text, done):
+        """A marker in the recording of the stream, to find this moment later (only while live). The answer: seconds into the stream."""
+        def work(account, channel):
+            body = {"user_id": channel, **({"description": str(text)[:140]} if text else {})}
+            found = account.api("POST", "streams/markers", body=body)["data"]
+            return int((found[0] if found else {}).get("position_seconds") or 0)
+        self._ask(work, done, TITLE)

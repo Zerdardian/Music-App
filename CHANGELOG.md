@@ -28,6 +28,8 @@ wasn't kept.
   if you like, at a volume of its own; when the game closes, the music goes back to what played before. Up next (song
   requests) still goes first, Starting soon and Break keep their own music, and League is left to Stream helper. Undo under
   the message. Nothing is sent anywhere. - 1.22.0
+- Starting soon can be started from the Stream Deck (the key Starting Soon of Stream helper's Stream Deck plugin), with what
+  you chose last. - 1.22.0
 
 ### 1.21.8 (2026-12-24)
 - An emote wall for your stream: OBS overlay 1.7.0 has a source of its own for it (/chat/wall), over your whole screen. Stream
@@ -562,6 +564,7 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 ### Twitch
 **1.10.3** (2026-12-24)
 - !sr takes a link to a song on SoundCloud too (needs the YouTube plugin 1.4.0): “Links to YouTube, Spotify and SoundCloud”.
+- For the Stream Deck plugin of Stream helper 1.6.0: a stream marker, and running an ad (Twitch asks for permission the first time).
 
 **1.10.2** (2026-12-24)
 - Another plugin can say something as a reply to a message (Stream helper's welcome for a first-time chatter).
@@ -810,8 +813,8 @@ https://github.com/Zerdardian/Music-App-Youtube
 
 ### 1.9 (2026-12-24)
 - Only music: the keys Break, Sound Effect, Stop Sounds, Shield, Plugin Action, Skip What Is Read and Pause Everything are
-  gone, and the Volume Dial is for the music only. They move to Stream Deck plugins of their own. Keys of these kinds that
-  are still on your Stream Deck stop working. - 1.9
+  gone, and the Volume Dial is for the music only. They move to Stream Deck plugins of their own (Stream helper 1.6.0 has
+  the stream keys, Break included). Keys of these kinds that are still on your Stream Deck stop working. - 1.9
 
 ### 1.8.1 (2026-12-24)
 - Fixed: the settings of Plugin Action said “No plugin offers actions now” while Stream helper was on. - 1.8.1
