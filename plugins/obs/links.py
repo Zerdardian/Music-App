@@ -26,7 +26,8 @@ WORDS = {"": {"look": ("layout", tuple(SONG)), "side": ("side", SIDES), "back": 
          "big": {"look": ("look", tuple(BIG)), "back": ("back", ("cover", "color", "dark", "none")), "next": ("next", ("right", "bottom", "off"))},
          "chat": {"look": ("look", ("clean", "bubbles", "panel", "blocky")), "new": ("new", ("bottom", "top"))},
          "chatone": {"look": ("look", ("clean", "bubbles", "panel", "blocky"))},
-         "league": {"look": ("look", ("rank", "kda", "line"))},
+         "league": {"look": ("look", ("rank", "kda", "line")), "queue": ("queue", ("auto", "solo", "flex")),
+                    "card": ("card", ("standard", "glass", "bare"))},
          "poll": {"look": ("look", tuple(POLL)), "side": ("side", ("left", "center", "right")), "back": ("back", BACK)},
          "alert": {"side": ("from", ("left", "right", "top", "bottom")), "size": ("size", ("large", "small"))}}
 WORDS["events"] = WORDS["alert"]

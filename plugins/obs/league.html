@@ -5,30 +5,51 @@
 <title>League of Legends</title>
 <style>
 /* League of Legends for Stream helper (see league.py): a see-through source, 800 × 200. 1rem = 1/10 of the design's size unit: the
-   script scales it to the height of the source. The rank is a shape of our own in the colour of the tier, not a picture of Riot. */
+   script scales it to the height of the source. The emblem is Riot's (downloaded by the plugin, see riotpics.py) or a drawing of our own;
+   pictures of champions and profile icons come from Data Dragon. */
 * { box-sizing: border-box; margin: 0; }
 html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; }
 body { font-family: "Segoe UI", sans-serif; color: var(--text); --text: #fff; --soft: #ffffffb8; --accent: #1db954; --back: 18 20 26; --tier: #c8a040;
        --win: #4cd08a; --loss: #ff6b6b; padding: 1.4rem; display: flex; align-items: flex-start; }
-.box { display: none; align-items: center; gap: 1.6rem; background: rgb(var(--back) / .86); border-radius: 1.2rem; padding: 1.4rem 2rem;
-       opacity: 0; transform: translateY(-1rem); transition: opacity .5s ease, transform .5s ease; }
-body.shown .box { opacity: 1; transform: none; }
+#wrap { display: flex; flex-direction: column; align-items: flex-start; gap: .5rem;
+        opacity: 0; transform: translateY(-1rem); transition: opacity .5s ease, transform .5s ease; }
+body.shown #wrap { opacity: 1; transform: none; }
+.box { display: none; align-items: center; gap: 1.6rem; background: rgb(var(--back) / .86); border-radius: 1.2rem; padding: 1.4rem 2rem; }
 body.rank #rank, body.kda #kda, body.line #line { display: flex; }
+/* the cards */
+body.glass .box { background: linear-gradient(135deg, rgb(255 255 255 / .24), rgb(255 255 255 / .1)); border: .15rem solid rgb(255 255 255 / .45);
+                  border-radius: 1.8rem; text-shadow: 0 .1rem .4rem rgb(0 0 0 / .45); }
+body.bare .box { background: none; padding: .6rem .8rem; text-shadow: 0 .1rem .3rem #000, 0 0 .8rem #000c; }
+body.bare #emblem { filter: drop-shadow(0 .2rem .5rem #000a); }
 /* the rank card */
-#emblem { width: 7rem; height: 7rem; flex: none; }
-#emblem .outer { fill: rgb(var(--back)); stroke: var(--tier); stroke-width: 6; }
-#emblem .inner { fill: var(--tier); opacity: .55; }
-#rank b { display: block; font-size: 3rem; font-weight: 700; line-height: 1.15; }
-#today { font-size: 1.9rem; color: var(--soft); margin-top: .3rem; }
+#emblem { width: 9rem; height: 9rem; flex: none; display: flex; align-items: center; justify-content: center; }
+#emblem img { max-width: 100%; max-height: 100%; }
+#emblem svg { width: 100%; height: 100%; }
+#queue { display: block; font-size: 1.5rem; font-weight: 700; color: var(--soft); letter-spacing: .08em; }
+#rankname { display: block; font-size: 3rem; font-weight: 700; line-height: 1.15; }
+#rankname .tiername { color: var(--tier); }
+#today { font-size: 1.9rem; color: var(--soft); margin-top: .2rem; }
+#me { display: none; align-items: center; gap: .8rem; margin-top: .6rem; font-size: 1.9rem; }
+body.who #me { display: flex; }
+#icon { width: 3rem; height: 3rem; border-radius: 50%; border: .2rem solid var(--tier); background: rgb(255 255 255 / .15) center / cover; flex: none; }
+#riotid b { font-weight: 700; } #riotid span { color: var(--soft); }
 .w { color: var(--win); font-weight: 700; } .l { color: var(--loss); font-weight: 700; }
 /* the KDA */
-#champ { width: 6rem; height: 6rem; flex: none; border-radius: 50%; background: var(--accent); display: flex; align-items: center; justify-content: center;
-         font-size: 1.6rem; font-weight: 700; color: #fff; text-shadow: 0 .1rem .3rem #0008; overflow: hidden; }
+#champ { width: 7rem; height: 7rem; flex: none; border-radius: 50%; background: var(--accent) center / cover; display: flex; align-items: center;
+         justify-content: center; font-size: 1.6rem; font-weight: 700; color: #fff; text-shadow: 0 .1rem .3rem #0008; overflow: hidden;
+         border: .25rem solid var(--tier); }
+#champ.picture { font-size: 0; }
 #score { font-size: 4rem; font-weight: 800; font-variant-numeric: tabular-nums; }
 #more { font-size: 1.8rem; color: var(--soft); line-height: 1.3; }
 /* one line */
-#line { border-radius: .6rem; padding: .9rem 1.8rem; gap: 2.8rem; font-size: 2.2rem; white-space: nowrap; }
+#line { border-radius: .6rem; padding: .9rem 1.8rem; gap: 2.8rem; font-size: 2.2rem; white-space: nowrap; align-items: center; }
 #line .tierword { color: var(--tier); font-weight: 800; }
+#line .mini { display: inline-flex; width: 3.4rem; height: 3.4rem; vertical-align: middle; align-items: center; justify-content: center; margin-right: .6rem; }
+#line .mini img { max-width: 100%; max-height: 100%; }
+#line .mini svg { width: 100%; height: 100%; }
+/* what Riot asks for */
+#endorsed { display: none; font-size: 1.2rem; color: var(--soft); opacity: .8; padding-left: .6rem; text-shadow: 0 .1rem .2rem #000; }
+body.riot #endorsed { display: block; }
 /* the tiers: their own colours */
 body.iron { --tier: #8a7f78; } body.bronze { --tier: #b5774a; } body.silver { --tier: #b8c4cc; } body.gold { --tier: #e0b040; }
 body.platinum { --tier: #4fc0b0; } body.emerald { --tier: #3cc878; } body.diamond { --tier: #7aa8ff; } body.master { --tier: #c070e0; }
@@ -37,36 +58,68 @@ body.grandmaster { --tier: #e05050; } body.challenger { --tier: #f0d070; }
 html.preview { background: linear-gradient(120deg, #1d2a24, #2a2140); }
 </style>
 <style id="colors"></style>
+<style id="own"></style>
 </head>
 <body>
-<div class="box" id="rank">
-  <svg id="emblem" viewBox="0 0 54 54"><polygon class="outer" points="27,3 49,15 49,39 27,51 5,39 5,15"/>
-    <polygon class="inner" points="27,13 40,20 40,34 27,41 14,34 14,20"/></svg>
-  <div><b id="rankname"></b><div id="today"></div></div>
+<div id="wrap">
+  <div class="box" id="rank">
+    <div id="emblem"></div>
+    <div><span id="queue"></span><b id="rankname"></b><div id="today"></div>
+      <div id="me"><div id="icon"></div><div id="riotid"></div></div></div>
+  </div>
+  <div class="box" id="kda">
+    <div id="champ"></div>
+    <div id="score"></div>
+    <div id="more"></div>
+  </div>
+  <div class="box" id="line"></div>
+  <div id="endorsed">Not endorsed by Riot Games</div>
 </div>
-<div class="box" id="kda">
-  <div id="champ"></div>
-  <div id="score"></div>
-  <div id="more"></div>
-</div>
-<div class="box" id="line"></div>
 <script>
 "use strict";
 const ASK = 1000;
-const LOOKS = ["rank", "kda", "line"];
+const LOOKS = ["rank", "kda", "line"], CARDS = ["standard", "glass", "bare"], QUEUES = { solo: "SOLO/DUO", flex: "FLEX" };
+const TIERS = ["iron", "bronze", "silver", "gold", "platinum", "emerald", "diamond", "master", "grandmaster", "challenger"];
+const COLORS = ["#8a7f78", "#b5774a", "#b8c4cc", "#e0b040", "#4fc0b0", "#3cc878", "#7aa8ff", "#c070e0", "#e05050", "#f0d070"];
+const DD = "https://ddragon.leagueoflegends.com/cdn/";
 const $ = id => document.getElementById(id);
 const asked = new URLSearchParams(location.search), preview = asked.has("preview");
 if (preview) document.documentElement.classList.add("preview");
+let style = -1;
 
 function scale() { document.documentElement.style.fontSize = (innerHeight / 200 * 10 / 1.6) + "px"; }
 
 function example(s) {
-  return { ...s, on: true, rank: "Gold II", lp: 64, tier: "gold", today: { wins: 3, losses: 1, lp: 38 },
-           game: { champion: "Ahri", kda: "7 / 2 / 9", cs: 182, minutes: 24, seconds: 10 }, main: "Ahri" };
+  const one = { rank: "Gold II", lp: 64, tier: "gold", today: { wins: 3, losses: 1, lp: 38 } };
+  return { ...s, on: true, ...one, ranks: { solo: one, flex: { ...one, today: null } }, queue: "solo",
+           game: { champion: "Ahri", key: "Ahri", kda: "7 / 2 / 9", cs: 182, minutes: 24, seconds: 10 }, main: "Ahri", main_key: "Ahri",
+           me: { name: "PixelFox #EUW", icon: 29 } };
 }
 
 const put = (box, html) => { if (box.innerHTML !== html) box.innerHTML = html; };
 const esc = text => String(text ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const safe = text => /^[A-Za-z0-9_.]{1,40}$/.test(String(text ?? "")) ? String(text) : "";    // (a name in a link of Data Dragon)
+
+/* Our own emblem: a hexagon that gets more parts with each tier (n: 0 iron … 9 challenger). */
+function ownEmblem(n) {
+  const c = COLORS[n] || "#c8a040", s = [];
+  if (n >= 3) s.push(`<path d="M14,30 L2,22 L6,36 L14,40 Z M50,30 L62,22 L58,36 L50,40 Z" fill="${c}" opacity=".8"/>`);
+  if (n >= 7) s.push(`<polyline points="${n >= 8 ? "20,12 24,2 28,10 32,0 36,10 40,2 44,12" : "22,12 27,4 32,10 37,4 42,12"}" fill="${c}" stroke="${c}" stroke-width="1.5" stroke-linejoin="round"/>`);
+  if (n === 9) for (const [dx, dy] of [[-1, -.2], [1, -.2], [-.8, .9], [.8, .9]])
+    s.push(`<line x1="32" y1="34" x2="${32 + 30 * dx}" y2="${34 + 30 * dy}" stroke="${c}" stroke-width="1.5" opacity=".45"/>`);
+  s.push(`<polygon points="32,10 52,21 52,45 32,56 12,45 12,21" fill="#1c2030" stroke="${c}" stroke-width="${3 + (n >= 4)}"/>`);
+  if (n >= 1) s.push(`<polygon points="32,18 45,25 45,41 32,48 19,41 19,25" fill="${c}" opacity="${(.35 + n * .04).toFixed(2)}"/>`);
+  if (n >= 4) s.push(`<polygon points="32,4 36,11 28,11" fill="${c}"/>`);
+  if (n >= 5) { const b = n < 6 ? 7 : 9; s.push(`<polygon points="32,${33 - b} ${32 + b},33 32,${33 + b} ${32 - b},33" fill="#ffffff" opacity=".85"/>`); }
+  if (n >= 6) s.push(`<circle cx="40" cy="24" r="1.6" fill="#fff"/><circle cx="24" cy="42" r="1.2" fill="#fff"/>`);
+  return `<svg viewBox="0 0 64 64">${s.join("")}</svg>`;
+}
+
+function emblemOf(tier, riot) {
+  const n = TIERS.indexOf(tier);
+  if (n < 0) return ownEmblem(0).replace(/#8a7f78/g, "#777");
+  return riot ? `<img src="/league/emblem/${tier}" alt="" onerror="this.outerHTML=ownEmblem(${n})">` : ownEmblem(n);
+}
 
 function todayText(t) {
   if (!t) return "";
@@ -79,45 +132,104 @@ function kdaRatio(kda) {
   return ((k + a) / Math.max(1, d)).toFixed(1);
 }
 
+/* The rank that's shown: of the queue chosen (?queue= in the link, or the setting); "As I play": the one played now or last time. */
+function shown(s) {
+  if (!s.ranks) return { one: s.rank ? { rank: s.rank, lp: s.lp, tier: s.tier, today: s.today } : null, queue: "" };   // (Stream helper before 1.7.0)
+  const wanted = (s.look || {}).queue;
+  if (wanted === "solo" || wanted === "flex") return { one: s.ranks[wanted] || null, queue: wanted, fixed: true };
+  const first = s.queue === "flex" ? "flex" : "solo", other = first === "solo" ? "flex" : "solo";
+  return s.ranks[first] ? { one: s.ranks[first], queue: first } : { one: s.ranks[other] || null, queue: s.ranks[other] ? other : first };
+}
+
+function champion(box, key, name, s) {
+  const url = s.champions !== "names" && s.dd && safe(key) ? `${DD}${s.dd}/img/champion/${safe(key)}.png` : "";
+  if (box.dataset.url !== url || box.dataset.name !== String(name || "")) {
+    box.dataset.url = url; box.dataset.name = String(name || "");
+    box.textContent = name || "?";
+    box.classList.remove("picture");
+    box.style.backgroundImage = "";
+    if (url) {
+      const test = new Image();
+      test.onload = () => { if (box.dataset.url === url) { box.style.backgroundImage = `url("${url}")`; box.classList.add("picture"); } };
+      test.src = url;
+    }
+  }
+  return !!url;
+}
+
 function fill(s) {
-  const body = document.body.classList;
-  const wanted = (s.look || {}).look || asked.get("look");
-  let look = LOOKS.includes(wanted) ? wanted : "rank";
-  if (look === "kda" && !s.game) look = s.rank ? "rank" : "kda";         // (between games: the rank card)
-  for (const one of LOOKS) body.toggle(one, look === one);
-  for (const tier of ["iron", "bronze", "silver", "gold", "platinum", "emerald", "diamond", "master", "grandmaster", "challenger"]) body.toggle(tier, s.tier === tier);
-  const rank = s.rank ? `${esc(s.rank)}${s.lp !== "" && s.lp !== undefined ? " · " + esc(s.lp) + " LP" : ""}` : "";
-  put($("rankname"), rank || (s.game ? esc(s.game.champion) : "League of Legends"));
-  put($("today"), s.game && !s.today ? `${esc(s.game.kda)} · ${s.game.minutes} min` : todayText(s.today));
+  const body = document.body.classList, look = s.look || {};
+  const wanted = look.look || asked.get("look");
+  let view = LOOKS.includes(wanted) ? wanted : "rank";
+  if (view === "kda" && !s.game) view = s.rank || s.ranks ? "rank" : "kda";         // (between games: the rank card)
+  for (const one of LOOKS) body.toggle(one, view === one);
+  const card = CARDS.includes(look.card) ? look.card : "standard";
+  for (const one of CARDS) body.toggle(one, card === one);
+  const { one, queue, fixed } = shown(s);
+  const tier = one && TIERS.includes(one.tier) ? one.tier : "";
+  for (const t of TIERS) body.toggle(t, tier === t);
+  body.toggle("solo", queue === "solo"); body.toggle("flex", queue === "flex");
+  const riotEmblem = s.emblems === "riot";
+  // the rank card
+  if ($("emblem").dataset.tier !== tier + riotEmblem) {
+    $("emblem").dataset.tier = tier + riotEmblem;
+    $("emblem").innerHTML = emblemOf(tier, riotEmblem);
+  }
+  put($("queue"), QUEUES[queue] || "");
+  const lp = one && one.lp !== "" && one.lp !== undefined ? " · " + esc(one.lp) + " LP" : "";
+  const words = one ? String(one.rank).split(" ") : [];
+  put($("rankname"), one ? `<span class="tiername">${esc(words[0])}</span> ${esc(words.slice(1).join(" "))}${lp}`
+                         : fixed || s.ranks ? "Unranked" : s.game ? esc(s.game.champion) : "League of Legends");
+  const today = one && one.today !== undefined ? one.today : s.today;
+  put($("today"), s.game && !today ? `${esc(s.game.kda)} · ${s.game.minutes} min` : todayText(today));
+  const me = s.who && s.me && s.me.name ? s.me : null;
+  body.toggle("who", !!me);
+  let icon = false;
+  if (me) {
+    const [name, tag] = String(me.name).split("#");
+    put($("riotid"), `<b>${esc(name.trim())}</b>${tag ? ` <span>#${esc(tag)}</span>` : ""}`);
+    const url = s.dd && Number.isInteger(me.icon) ? `url("${DD}${s.dd}/img/profileicon/${me.icon}.png")` : "";
+    if ($("icon").style.backgroundImage !== url) $("icon").style.backgroundImage = url;
+    icon = !!url;
+  }
+  // the KDA
+  let pictures = false;
   if (s.game) {
-    put($("champ"), esc(s.game.champion));
+    pictures = champion($("champ"), s.game.key, s.game.champion, s);
     put($("score"), esc(s.game.kda));
     put($("more"), `KDA ${kdaRatio(s.game.kda)}<br>CS ${esc(s.game.cs)} · ${s.game.minutes}:${String(s.game.seconds).padStart(2, "0")}`);
   } else {
-    put($("champ"), esc(s.main || "?"));
+    pictures = champion($("champ"), s.main_key, s.main, s);
     put($("score"), "– / – / –");
     put($("more"), "No game now");
   }
+  // one line
   const parts = [];
-  if (s.rank) parts.push(`<span class="tierword">${esc(s.rank.toUpperCase())}${s.lp !== "" ? " " + esc(s.lp) + " LP" : ""}</span>`);
-  if (s.today) parts.push(`Today ${s.today.wins}–${s.today.losses}`);
+  if (one) parts.push(`<span class="mini">${emblemOf(tier, riotEmblem)}</span><span class="tierword">${esc(String(one.rank).toUpperCase())}${lp ? " " + esc(one.lp) + " LP" : ""}</span>`);
+  if (today) parts.push(`Today ${today.wins}–${today.losses}`);
   if (s.game) parts.push(`${esc(s.game.champion)} ${esc(s.game.kda)}`);
   if (s.main && !s.game) parts.push(`Main: ${esc(s.main)}`);
   put($("line"), parts.map(p => `<span>${p}</span>`).join("") || "<span>League of Legends</span>");
+  // Riot's pictures are shown: the line that Riot asks for
+  body.toggle("riot", view === "rank" && (riotEmblem && !!tier || icon) || view === "kda" && pictures || view === "line" && riotEmblem && !!tier);
   const colors = Object.entries(s.colors || {}).map(([name, value]) => `--${name}: ${value};`).join(" ");
   const text = colors ? `body { ${colors} }` : "";
   if ($("colors").textContent !== text) $("colors").textContent = text;
 }
 
 async function refresh() {
-  let shown = false;
+  let shownNow = false;
   try {
     let s = await (await fetch("/league/state" + location.search, { cache: "no-store" })).json();
     if (preview && !s.on) s = example(s);
-    shown = s.on;
-    if (shown) fill(s);
+    shownNow = s.on;
+    if (s.style !== undefined && s.style !== style) {
+      $("own").textContent = await (await fetch("/league/style" + location.search, { cache: "no-store" })).text();
+      style = s.style;
+    }
+    if (shownNow) fill(s);
   } catch { }                           // the player is closed
-  document.body.classList.toggle("shown", shown);
+  document.body.classList.toggle("shown", shownNow);
 }
 
 addEventListener("resize", scale);

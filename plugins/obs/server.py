@@ -37,6 +37,7 @@ class Server:
         # They're replaced as a whole by the app's thread.
         self.states = {page: {} for page in PAGES}
         self.styles = {page: "" for page in PAGES}
+        self.emblem = None           # a function: tier -> the PNG of Riot's emblem, or None (see riotpics.py)
         self.style_for = None        # a function: (page, the name of a style in a link) -> its CSS, or None
         self.cover = (0, None)       # (song number, PNG bytes or None)
         self.covers = {}             # of the songs in the queue: number -> JPEG bytes
@@ -89,6 +90,9 @@ class Server:
                 if path.startswith("/fonts/") and path[7:] in FONTS:
                     with open(os.path.join(HERE, "fonts", path[7:]), "rb") as f:
                         return self.answer(200, f.read(), FONTS[path[7:]])
+                if path.startswith("/league/emblem/"):
+                    png = owner.emblem(path.rpartition("/")[2]) if owner.emblem is not None else None
+                    return self.answer(200, png, "image/png") if png else self.answer(404)
                 if path.startswith(("/alert/picture/", "/events/picture/")):
                     number, picture = owner.pictures[path.split("/")[1]]
                     return self.answer(200, *picture) if picture and path.endswith(f"/{number}") else self.answer(404)

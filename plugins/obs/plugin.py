@@ -102,6 +102,13 @@ DEFAULTS = {"port": 8767,
             "chat_own_style": True,     # for the chat of Stream helper
             "poll_own_style": True,     # and for its polls and predictions
             "credits_own_style": True,  # and for its credits
+            # The source for League of Legends (from Stream helper), see league.py
+            "league_card": "standard",  # one of league.CARDS
+            "league_queue": "auto",     # one of league.QUEUES
+            "league_emblems": "riot",   # Riot's, or our own
+            "league_who": True,         # the profile icon and Riot ID under the rank
+            "league_champions": "dd",   # pictures from Data Dragon, or only the name
+            "league_own_style": True,
             "variations": [],       # the user's own ones of an alert, see variations.py
             "style": "standard",    # for all of them, see styles.py
             **dict.fromkeys(STYLE_OF, ""),      # one for only the song, the countdown, …
@@ -117,11 +124,11 @@ DEFAULTS = {"port": 8767,
             "undo": []}             # what effects.py still has to put back in OBS
 # part of a style -> page of the server, and the setting that turns the user's own CSS on
 PAGE_OF = {"song": "", "countdown": "countdown", "queue": "queue", "big": "big", "alert": "alert", "events": "events", "eventlist": "eventlist",
-           "chat": "chat", "poll": "poll", "credits": "credits"}      # (the page with one message, "chatone", has the CSS of "chat")
+           "chat": "chat", "poll": "poll", "credits": "credits", "league": "league"}      # (the page with one message, "chatone", has the CSS of "chat")
 OWN = {"song": "own_style", "countdown": "countdown_own_style", "queue": "queue_own_style", "big": "big_own_style",
        "alert": "alert_own_style", "events": "events_own_style",
        "eventlist": "eventlist_own_style", "chat": "chat_own_style", "poll": "poll_own_style",
-       "credits": "credits_own_style"}
+       "credits": "credits_own_style", "league": "league_own_style"}
 LOOKS_LIKE = {"events": "alert", "eventlist": "queue", "chat": "queue", "poll": "queue", "credits": "queue"}     # which part of a style those get
 OVER = 30                           # seconds that the text at the end shows
 LOOK = ("layout", "side", "opacity", "seconds", "paused", "progress", "picture", "example")
@@ -166,7 +173,7 @@ class Overlay:
         start = int(time.time())
         self._number = start        # of the song
         self._picture = start       # of the profile picture
-        self._styles = dict.fromkeys((*PARTS, "events", "eventlist", "chat", "poll", "credits"), start)      # of the styling of each page
+        self._styles = dict.fromkeys((*PARTS, "events", "eventlist", "chat", "poll", "credits", "league"), start)      # of the styling of each page
         self._started = 0.0
         self._counted = None        # the last countdown: {"left", "end", "began"}
         self._cover = 0             # 0 = no cover (yet), else it goes up when there's a new one
@@ -181,12 +188,14 @@ class Overlay:
         self.chat_styling = Styling(api, self._styled, "chat.scss")
         self.poll_styling = Styling(api, self._styled, "poll.scss")
         self.credits_styling = Styling(api, self._styled, "credits.scss")
+        self.league_styling = Styling(api, self._styled, "league.scss")
         self.queue = Queue(self)
         self.colors = DARK
         self.alerts = Alerts(self)
         self.events = Alerts(self, "events")
         self.styles = Styles(api)
         self.server.style_for = self._style_for
+        self.server.emblem = lambda tier: self.league.pictures.emblem(tier) if hasattr(self, "league") else None
         self._styled()
         self._make_link()
         api.share("alerts", self.alerts)
@@ -299,7 +308,7 @@ class Overlay:
         return {"song": self.styling, "countdown": self.count_styling, "queue": self.queue_styling,
                 "big": self.big_styling, "alert": self.alert_styling, "events": self.events_styling,
                 "eventlist": self.eventlist_styling, "chat": self.chat_styling, "poll": self.poll_styling,
-                "credits": self.credits_styling}
+                "credits": self.credits_styling, "league": self.league_styling}
 
     @property
     def own_variations(self):
@@ -447,7 +456,8 @@ class Overlay:
         self.server.states["wall"] = self.wall.state()
 
     def league_changed(self):
-        self.server.states["league"] = {**self.league.state(), "colors": self.colors}
+        if hasattr(self, "league"):
+            self.server.states["league"] = {**self.league.state(), "style": self._styles["league"], "colors": self.colors}
 
     def credits_changed(self):
         if hasattr(self, "credits"):

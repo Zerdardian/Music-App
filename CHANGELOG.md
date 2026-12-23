@@ -434,6 +434,18 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
   raided, cheered, modded and chatted, and the songs of the stream. Three looks (a roll like a film, cards, a ticker along the
   bottom; ?look=roll, cards or ticker) and its own styling. It rolls when the source is shown.
 - Settings › OBS › Styling chooses the source from a list now (the row of choices didn't fit any more).
+- League ranks: the League source shows Riot's own emblems of the ranks. They are downloaded once from Riot's developer site
+  (only the ten emblems are read from Riot's zip, about 8 MB) and kept on this PC; nothing of Riot's is in the plugin. If that
+  fails, or if you choose them, our own emblems are shown: a hexagon that gets more parts with each tier. Champions and your
+  profile icon come from Data Dragon. With Riot's pictures the source says “Not endorsed by Riot Games”, as Riot asks.
+- League ranks: one queue at a time. “As I play” shows Solo/Duo or Flex, whichever you're playing now (Riot says which), or
+  the queue of your last ranked game; a normal game or ARAM keeps the last one. Or always Solo/Duo, or always Flex.
+  ?queue=solo or flex in the link. Needs Stream helper 1.7.0.
+- League ranks: your profile icon and Riot ID under the rank (a tick turns it off).
+- Settings › OBS › Styling › League of Legends: three cards (Standard, Glass, Bare; ?card= in the link), the queue, the
+  emblems, champion pictures or only their name, your own CSS like every other source, and Try it: an example rank in OBS
+  for 30 seconds, without a key.
+- Settings › OBS › Styling no longer goes wrong when it's opened before the page Overlay.
 - Up next on the big screen (Big screen › Up next on the big screen): a column on the right or a strip at the bottom, with
   covers, who requested a song and how to request one. Departures shows it as more rows of its board. ?next=right, bottom or off.
 - League of Legends: a source of its own (/league, 800 × 200, see-through) for Stream helper 1.5.0: your rank in a hexagon of

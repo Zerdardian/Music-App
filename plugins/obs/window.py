@@ -10,6 +10,7 @@ from tkinter import messagebox, ttk
 from PIL import Image, ImageTk
 
 from . import styling
+from .league import CARDS, CHAMPIONS, EMBLEMS, EXAMPLES, LOOKS as LEAGUE_LOOKS, QUEUES
 from .links import BIG as BIG_LOOKS, COUNTDOWN as COUNTDOWN_LOOKS, QUEUE as QUEUE_LOOKS, SONG as SONG_LOOKS, WORDS, write
 from .pages import ScenesPage, StylesPage, SwitchesPage
 from .variationpanel import VariationPanel
@@ -302,6 +303,7 @@ class OverlayWindow:
         self._typing = None
         self.style_boxes = []       # (part, a list of styles for it, their ids): on its page, and on the page Styles
         self.texts = {}             # setting -> what's in its box
+        self.boxes, self.ticks = {}, {}     # setting -> its list or tick (on several pages)
         # The pages are made in three groups, the one that's shown first and the others right after it, a group at a time:
         # all at once took almost a second. Whatever needs a group that isn't there yet makes it first.
         self._groups = {"sources": ((OVERLAY, COUNTDOWN, QUEUE, BIG), self._make_sources), "looks": ((STYLING, STYLES), self._make_looks),
@@ -366,13 +368,11 @@ class OverlayWindow:
         self.problem = ttk.Label(page, wraplength=WIDTH, justify="left")
 
         self.look_heading = self._heading(page, "LOOK")
-        self.boxes = {}
         self.song_looks = self._look_tiles(page, SONG_LOOKS, "song", lambda look: self._choose("layout", look))
         left, right = self._halves(page)
         self._style_row(left, "song", 26)
         for key, (label, values) in CHOICES.items():
             self._choice_row(left, key, label, values, 26)
-        self.ticks = {}
         self._ticks(right, TICKS)
 
     def _choose(self, setting, look):
@@ -471,7 +471,7 @@ class OverlayWindow:
             page, link = {"song": ("", plugin.link), "countdown": ("countdown", plugin.count_link), "queue": ("queue", plugin.queue_link),
                           "big": ("big", plugin.big_link), "chat": ("chat", plugin.chat_link), "eventlist": ("eventlist", plugin.eventlist_link),
                           "alert": ("", plugin.alert_link), "events": ("", plugin.events_link), "poll": ("poll", plugin.poll_link),
-                          "credits": ("credits", plugin.credits_link)}[part]
+                          "credits": ("credits", plugin.credits_link), "league": ("league", plugin.league_link)}[part]
             look = plugin.server.states[page]["look"]
             # (Each alert has a look, side and size of its own.)
             words = {} if part in ("alert", "events") else {word: look[key] for word, (key, _) in WORDS[page].items()}
@@ -713,7 +713,7 @@ class OverlayWindow:
         self.style_frames = {}
         parts = {"song": "The song", "countdown": "The countdown", "queue": "The queue", "big": "The big screen",
                  "alert": "The alerts of sounds", "events": "The alerts of the stream", "eventlist": "The events list", "chat": "The chat",
-                 "poll": "Polls and predictions", "credits": "The credits"}
+                 "poll": "Polls and predictions", "credits": "The credits", "league": "League of Legends"}
         # (A list: they don't fit next to each other any more.)
         chooser = ttk.Combobox(row, state="readonly", width=26, values=list(parts.values()))
         chooser.pack(side="left")
@@ -729,6 +729,7 @@ class OverlayWindow:
             self.style_frames[key] = ttk.Frame(page)
         plugin, frames = self.plugin, self.style_frames
         left = ttk.Frame(frames["alert"])
+        league = self._build_league(frames["league"])
         self.editors = {
             "song": StyleEditor(plugin, frames["song"], self.win, plugin.styling, "own_style",
                                 (styling.OVERVIEW, "overlay.html"), self._preview, example=True),
@@ -749,10 +750,69 @@ class OverlayWindow:
             "poll": StyleEditor(plugin, frames["poll"], self.win, plugin.poll_styling, "poll_own_style",
                                 (styling.POLL, "poll.html"), lambda: self._preview(plugin.poll.page)),
             "credits": StyleEditor(plugin, frames["credits"], self.win, plugin.credits_styling, "credits_own_style",
-                                   (styling.CREDITS, "credits.html"), lambda: self._preview(plugin.credits.page))}
+                                   (styling.CREDITS, "credits.html"), lambda: self._preview(plugin.credits.page)),
+            "league": StyleEditor(plugin, league, self.win, plugin.league_styling, "league_own_style",
+                                  (styling.LEAGUE, "league.html"), lambda: self._preview(plugin.league.page))}
         self.variations = VariationPanel(plugin, frames["alert"], self.win, self.editors["alert"])
         left.pack(side="left", fill="both", expand=True)
         self._show_style()
+
+    def _build_league(self, page):
+        """The choices of the League source, and “Try it”, above its CSS. Returns the frame for the CSS."""
+        plugin, settings = self.plugin, self.plugin.settings
+        top = ttk.Frame(page)
+        top.pack(fill="x", pady=(0, 10))
+        left, right = ttk.Frame(top), ttk.Frame(top)
+        left.pack(side="left", fill="x", expand=True, anchor="n")
+        right.pack(side="left", fill="x", expand=True, anchor="n", padx=(28, 0))
+        self._choice_row(left, "league_card", "Style", CARDS, 20)
+        self._choice_row(left, "league_queue", "Queue", QUEUES, 20)
+        self._choice_row(left, "league_emblems", "Emblems", EMBLEMS, 20)
+        var = self.ticks["league_who"] = tk.BooleanVar(self.win, settings["league_who"])
+        ttk.Checkbutton(left, text="My icon and Riot ID under the rank", variable=var, takefocus=0,
+                        command=lambda: plugin.change(league_who=var.get())).pack(anchor="w", pady=(0, 6))
+        self._choice_row(left, "league_champions", "Champions", CHAMPIONS, 20)
+        self.league_told = ttk.Label(left, style="Muted.TLabel", wraplength=WIDTH // 2, justify="left")
+        self.league_told.pack(anchor="w", pady=(2, 0))
+        self._always_button(left, "league").pack(anchor="w", pady=(8, 0))
+        ttk.Label(right, text="TRY IT (30 SECONDS, NO KEY NEEDED)", style="Section.TLabel").pack(anchor="w", pady=(0, 6))
+        boxes = []
+        for label, values in (("Rank", EXAMPLES), ("Show", list(LEAGUE_LOOKS.values()))):
+            row = ttk.Frame(right)
+            row.pack(fill="x", pady=(0, 6))
+            ttk.Label(row, text=label).pack(side="left")
+            box = ttk.Combobox(row, state="readonly", width=16, values=values)
+            box.pack(side="right")
+            box.bind("<<ComboboxSelected>>", lambda e, b=box: b.selection_clear())
+            boxes.append(box)
+        rank, show = boxes
+        rank.current(EXAMPLES.index("Gold II"))
+        show.current(0)
+        buttons = ttk.Frame(right)
+        buttons.pack(fill="x", pady=(4, 0))
+        ttk.Button(buttons, text="Show it in OBS", style="Accent.TButton", takefocus=0,
+                   command=lambda: plugin.league.try_it(rank.get(), list(LEAGUE_LOOKS)[show.current()])).pack(side="left")
+        ttk.Button(buttons, text="Back to mine", takefocus=0, command=plugin.league.stop_trying).pack(side="left", padx=8)
+        ttk.Label(right, style="Muted.TLabel", wraplength=WIDTH // 2, justify="left",
+                  text="An example, in the source in OBS and the preview. Without a key of Riot or Stream helper.").pack(anchor="w", pady=(8, 0))
+        self._league_note()
+        below = ttk.Frame(page)
+        below.pack(fill="both", expand=True)
+        return below
+
+    def _league_note(self):
+        if not getattr(self, "league_told", None) or not self.league_told.winfo_exists():
+            return
+        status = self.plugin.league.pictures.status
+        riot = self.plugin.settings["league_emblems"] == "riot"
+        self.league_told.configure(text=(
+            "Riot's emblems are downloaded from Riot's developer site the first time the source is used (about 8 MB) and kept on this PC. "
+            "Champion pictures and profile icons come from Data Dragon. Nothing of Riot's is in the plugin. With Riot's pictures the source "
+            "says “Not endorsed by Riot Games”, as Riot asks. ")
+            + ({"getting": "Downloading Riot's emblems now…", "ready": "Riot's emblems are on this PC.",
+                "failed": "Riot's emblems couldn't be downloaded: our own are shown. It's tried again later."}.get(status, "")
+               if riot else "Our own emblems are shown."))
+        self.win.after(2000, self._league_note)
 
     def _show_style(self):
         OverlayWindow.last_style = self.which.get()

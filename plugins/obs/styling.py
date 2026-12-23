@@ -505,3 +505,26 @@ CREDITS = """/* The credits of Stream helper: a source of its own in OBS (/credi
   color: var(--accent);
 }
 """
+
+
+LEAGUE = """/* League of Legends, from Stream helper: a source of its own in OBS (/league, 800 × 200). This comes on top of the card you chose
+   there. The parts:
+
+   #rank        the rank card: #emblem (Riot's picture, or our own drawing), #queue (SOLO/DUO or FLEX), #rankname, #today, #me (#icon, #riotid)
+   #kda         the KDA: #champ (a picture, or the name), #score, #more
+   #line        one line: a span for each part, .tierword for the rank
+   #endorsed    the line that Riot asks for when its pictures are shown
+
+   body.rank  body.kda  body.line                     the look
+   body.standard  body.glass  body.bare               the card
+   body.solo  body.flex                               the queue that's shown
+   body.iron … body.challenger                        the tier
+   body.shown                                         while it's shown
+
+   var(--tier)  the colour of the tier;  var(--accent)  var(--text)  var(--soft)   the colours
+   1rem grows along with the height of the source */
+
+#queue {
+  letter-spacing: .1em;
+}
+"""
