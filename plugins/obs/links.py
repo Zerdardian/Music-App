@@ -28,6 +28,7 @@ WORDS = {"": {"look": ("layout", tuple(SONG)), "side": ("side", SIDES), "back": 
          "poll": {"look": ("look", tuple(POLL)), "side": ("side", ("left", "center", "right")), "back": ("back", BACK)},
          "alert": {"side": ("from", ("left", "right", "top", "bottom")), "size": ("size", ("large", "small"))}}
 WORDS["events"] = WORDS["alert"]
+WORDS["wall"] = {"look": ("how", ("float", "rain", "pile"))}
 
 
 def plain(name):

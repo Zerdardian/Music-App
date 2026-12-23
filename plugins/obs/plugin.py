@@ -6,6 +6,7 @@
     countdown.html  the same for the countdown to the start of the stream, or a break: a source of its own
     big.html      the same for the big screen: the song and the countdown on a whole screen
     chat.html     the chat, and one message of it, large, for Stream helper; see chat.py
+    wall.html     the emote wall of Stream helper: emotes of chat over the screen; see wall.py
     queue.html    the same for the songs that come next; queue.py has what's in it
     alert.html    the same for alerts of other plugins, such as a sound; see alerts.py. variations.py has the ways it can look, and
                   alertdraw.py draws them for Settings
@@ -24,6 +25,7 @@ import time
 
 from .alerts import Alerts
 from .chat import ChatBox
+from .wall import EmoteWall
 from .effects import Effects
 from .golive import GoLive
 from .eventlist import EventList
@@ -180,6 +182,9 @@ class Overlay:
         self.event_list = EventList(self)
         self.chat = ChatBox(self)
         api.share("chat", self.chat)
+        self.wall = EmoteWall(self)
+        api.share("wall", self.wall)
+        self.wall_changed()
         self.poll = PollBox(self)
         api.share("polls", self.poll)
         api.share("event_list", self.event_list)
@@ -224,6 +229,7 @@ class Overlay:
         self.eventlist_link = self._link("eventlist.html", self.page + "events/list", "Events of Stream helper")
         self.chat_link = self._link("chat.html", self.chat_page, "Chat")
         self.chatone_link = self._link("chatone.html", self.chat_page + "/one", "One message of the chat")
+        self.wall_link = self._link("wall.html", self.chat_page + "/wall", "Emote wall")
         self.poll_link = self._link("poll.html", self.page + "poll", "Polls and predictions")
 
     def style_of(self, part):
@@ -413,6 +419,9 @@ class Overlay:
         same = {"style": self._styles["chat"], "colors": self.colors}
         self.server.states["chat"] = {**self.chat.state(), **same}
         self.server.states["chatone"] = {**self.chat.one_state(), **same}
+
+    def wall_changed(self):
+        self.server.states["wall"] = self.wall.state()
 
     def poll_changed(self):
         self.server.states["poll"] = {**self.poll.state(), "style": self._styles["poll"], "colors": self.colors}

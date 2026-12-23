@@ -9,7 +9,13 @@ wasn't kept.
 
 ## Music Player
 
-### 1.21.7 (2026-12-24)
+### 1.21.8 (2026-12-24)
+- An emote wall for your stream: OBS overlay 1.7.0 has a source of its own for it (/chat/wall), over your whole screen. Stream
+  helper 1.4.0 sends the emotes of chat there: they float up, rain down or pile up, and a burst when many viewers use the same
+  one. - 1.21.8
+- Twitch 1.10.2 can answer as a reply to a message for another plugin, such as the welcome of Stream helper for a first-time
+  chatter. - 1.21.8
+- Fixed: closing Settings right after opening it could leave an error in the log (about the Stream Deck line). - 1.21.8
 - Fixed: turning Stream helper off stopped Twitch 1.10.0 with an error (“invalid command name …”). Twitch 1.10.1 keeps
   running and gets its own pages back. - 1.21.7
 - Stream Deck plugin 1.8.1: the key Plugin Action finds the actions of Stream helper again. - 1.21.7
@@ -390,6 +396,11 @@ wasn't kept.
 A plugin to download, with a changelog of its own: https://github.com/Zerdardian/Music-App-SoundEffects
 
 ### OBS overlay
+**1.7.0** (2026-12-24)
+- The emote wall of Stream helper: a source of its own (/chat/wall, 1920 × 1080, see-through), where emotes of chat float up,
+  rain down or pile up, and a burst comes large with how many used it. ?look=rain (or float, pile) in its link chooses for that
+  source. Never more than 60 at once.
+
 **1.6.2** (2026-12-21)
 - Its pages in Settings open more than twice as fast: the one you open first, and the others right after it.
 
@@ -518,6 +529,9 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - The song that's playing as a wide bar, a card or only text, with colours from the cover. - 0.1.0
 
 ### Twitch
+**1.10.2** (2026-12-24)
+- Another plugin can say something as a reply to a message (Stream helper's welcome for a first-time chatter).
+
 **1.10.1** (2026-12-24)
 - Fixed: turning Stream helper off while our pages were among its pages stopped this plugin with an error.
 

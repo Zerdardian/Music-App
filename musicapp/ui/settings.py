@@ -1444,6 +1444,8 @@ class SettingsWindow:
 
     def _update_deck(self):
         """Runs while Settings is open: the plugin in the Stream Deck app, and the one that comes with the player."""
+        if not self.deck_text.winfo_exists():         # (Settings was closed meanwhile)
+            return
         here, new = streamdeck.installed(), streamdeck.included()
         can_install = new is not None and (here is None or here < new)
         if here is None:

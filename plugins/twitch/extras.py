@@ -201,12 +201,13 @@ class Extras:
         else:
             plugin.open_connection()
 
-    def say(self, text, user, way="message", everywhere=None):
-        """way: "message", or "announce" (an ordinary message if that isn't allowed). Returns what was said.
-        everywhere: during a shared chat, also in its other channels (True) or not (False); None: as the user chose."""
+    def say(self, text, user, way="message", everywhere=None, reply_to=None):
+        """way: "message", "mention" (@user before it) or "announce" (an ordinary message if that isn't allowed). Returns what was said.
+        everywhere: during a shared chat, also in its other channels (True) or not (False); None: as the user chose.
+        reply_to: the id of a message: it's a reply to that one (1.10.2)."""
         said = Said.made(text, "")
-        said.way = way
-        return self.plugin.send(said, user, everywhere=everywhere)
+        said.way = "reply" if reply_to else way
+        return self.plugin.send(said, user, reply_to, everywhere=everywhere)
 
     def type(self, text, reply_to="", announce=False):
         """Say what the user typed, so a command in it works too. reply_to: the id of a message. Returns False if that can't now."""
