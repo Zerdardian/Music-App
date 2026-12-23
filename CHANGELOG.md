@@ -10,6 +10,8 @@ wasn't kept.
 ## Music Player
 
 ### 1.22.0 (2026-12-24)
+- Settings: one plugin is open at a time in the sidebar. Opening one folds the others, also with the arrow or the keys.
+  With Stream helper 1.7.0, its 29 pages in the sidebar are 9, with tabs. - 1.22.0
 - Up next on the big screen: OBS overlay 1.8.0 shows the songs that come next on the big screen, in a column on the right or
   a strip at the bottom, with who requested them and “!sr to request a song” while requests are open. In every look;
   ?next=right, bottom or off in the link. - 1.22.0

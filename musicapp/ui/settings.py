@@ -174,8 +174,8 @@ class SettingsWindow:
         self.nav.pack(fill="both", expand=True, padx=(8, 0), pady=(0, 12))
         self.nav.bind("<<TreeviewSelect>>", self._on_nav)
         self.nav.bind("<Button-1>", self._on_nav_press)
-        for event in ("<<TreeviewOpen>>", "<<TreeviewClose>>"):        # (also with the arrow keys)
-            self.nav.bind(event, lambda e: self.win.after_idle(self._nav_arrows))
+        self.nav.bind("<<TreeviewOpen>>", lambda e: self.win.after_idle(self._one_open))
+        self.nav.bind("<<TreeviewClose>>", lambda e: self.win.after_idle(self._nav_arrows))    # (also with the arrow keys)
         self._plugin_hosts = {}             # plugin id -> SettingsHost, once one of its pages was shown
         self._plugin_titles = {}            # plugin id -> (its name, the titles of its pages)
         self._nav_names = {}                # row -> its name, for a plugin or group with pages under it (see _nav_arrows)
@@ -307,6 +307,15 @@ class SettingsWindow:
             self._nav_arrows()
             return "break"
         return None
+
+    def _one_open(self):
+        """One plugin open at a time in the sidebar, and one group of its pages: opening one folds the others."""
+        row = self.nav.focus()
+        if row.startswith(PLUGIN) and self.nav.item(row, "open") and self.nav.get_children(row):
+            for other in self.nav.get_children(self.nav.parent(row)):
+                if other != row and self.nav.get_children(other):
+                    self.nav.item(other, open=False)
+        self._nav_arrows()
 
     def _nav_arrows(self):
         for row, name in self._nav_names.items():
