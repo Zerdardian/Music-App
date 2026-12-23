@@ -22,6 +22,12 @@ wasn't kept.
   “Lullaby”. Right-click songs › Mood sets them yourself, and that always wins. Edit moods… renames them, gives them
   another colour or order, and adds your own. Also a rule for smart playlists: “Mood is Chill”. Nothing changes in your
   files. - 1.22.0
+- Music for a game: when a game starts, its music plays (Settings › Games). Steam tells which of its games runs; other games
+  by their program, which you add once; while you're live, your Twitch category counts too. Its soundtrack is found by
+  name (or choose another album, a playlist, a smart playlist or a mood). Switches after this song or right away, shuffled
+  if you like, at a volume of its own; when the game closes, the music goes back to what played before. Up next (song
+  requests) still goes first, Starting soon and Break keep their own music, and League is left to Stream helper. Undo under
+  the message. Nothing is sent anywhere. - 1.22.0
 
 ### 1.21.8 (2026-12-24)
 - An emote wall for your stream: OBS overlay 1.7.0 has a source of its own for it (/chat/wall), over your whole screen. Stream

@@ -26,6 +26,7 @@ from .core.listens import ListenLog, fmt_duration
 from .core.artistinfo import ArtistInfo
 from .core.series import Series, is_series
 from .core.moods import MoodStore, is_mood
+from .gamemusic import GameMusic
 from .core.watcher import FolderWatcher, is_there
 from . import __version__
 from .plugins import PluginManager
@@ -544,6 +545,8 @@ class MusicApp:
         self.favourites = Favourites(os.path.join(library_dir, "favourites.json"))
         self.loudness = LoudnessStore(os.path.join(library_dir, "loudness.json"))
         self.moods = MoodStore(os.path.join(library_dir, "moods.json"))
+        self.game_music = GameMusic(self, os.path.join(library_dir, "games.json"))     # Settings › Games
+        self.game_music.start()
         self.listens = ListenLog(os.path.join(library_dir, "listens.jsonl"))   # for the stats
         self.artist_info = ArtistInfo(library_dir)  # pictures, names and texts the user gave artists
         self.series = Series(os.path.join(library_dir, "series.json"))
@@ -644,6 +647,7 @@ class MusicApp:
         self._plan_for = None       # from which list, and how many songs that had
         self._level_urgent = set()  # songs about to play, being measured
         self._level_pending = set()  # background measurements in progress
+        self._carry_on = None        # after this song, carry on from this place in the list (see _current_pos)
         self._mood_todo = None       # songs still to measure for moods (an iterator; False: all done)
         self._mood_pending = {}      # measuring for moods: path -> since (time.monotonic())
         self._level_todo = None     # iterator over songs still to measure (False: all done)
@@ -4259,6 +4263,7 @@ class MusicApp:
             return False
         self._playing_queued = queued
         if not queued:
+            self._carry_on = None
             self.queue_src = source
             queue_list = self._queue()
             if path in queue_list:
@@ -4390,6 +4395,8 @@ class MusicApp:
     def _current_pos(self, queue_list):
         """Position of the current song in the list, or where it used to be."""
         current = self.player.current
+        if self._carry_on is not None:
+            return self._carry_on       # (another list was chosen to carry on with: see gamemusic.py)
         if self._playing_queued:
             return self._queue_pos      # an Up next song: carry on after the list's last song
         if current in queue_list:
@@ -5349,6 +5356,7 @@ class MusicApp:
         self._count_listening(min(now - self._last_tick, 1.0))
         self._last_tick = now
         self._handle_analysis()
+        self.game_music.tick()
         self._crossfade_step()
         self._sleep_step()
         self._soon_step()
@@ -6680,6 +6688,7 @@ class MusicApp:
         if self.instance_guard is not None:
             self.instance_guard.close()
         self.analyzer.close()
+        self.game_music.close()
         self.watcher.close()
         self._log_listen()
         self.loudness.save(force=True)

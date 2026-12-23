@@ -39,6 +39,7 @@ UP_TO_DATE = "Everything's up to date"         # (the downloaded plugins)
 PAGES = (
     ("library", "  ♫   Library", "Library"),
     ("playback", "  ▷   Playback", "Playback"),
+    ("games", "  ◈   Games", "Games"),
     ("history", "  ◷   Listening history", "Listening history"),
     ("appearance", "  ◐   Appearance", "Appearance"),
     ("layout", "  ◫   Layout", "Layout"),
@@ -198,7 +199,7 @@ class SettingsWindow:
 
         self.pages = {}
         builders = {"library": self._build_library, "playback": self._build_playback,
-                    "history": self._build_history, "window": self._build_window,
+                    "history": self._build_history, "window": self._build_window, "games": self._build_games,
                     "controls": self._build_controls, "about": self._build_about, "updates": self._build_updates, "backup": self._build_backup,
                     "appearance": self._build_appearance, "layout": self._build_layout, "plugins": self._build_plugins}
         self.zip_drop = None
@@ -510,6 +511,10 @@ class SettingsWindow:
         row.pack(fill="x", pady=(8, 0))
         ttk.Label(row, text="Equalizer: more or less bass, voices and treble").pack(side="left")
         ttk.Button(row, text="Open…", command=app.open_equalizer).pack(side="right")
+
+    def _build_games(self, page, panel, fg, track_bg):
+        from .gamespage import GamesPage
+        self.games_page = GamesPage(self, page)
 
     def _build_history(self, page, panel, fg, track_bg):
         self._section(page, "WHAT'S RECORDED", first=True)
