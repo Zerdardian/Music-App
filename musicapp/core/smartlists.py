@@ -13,7 +13,7 @@ import random
 import re
 import time
 
-TEXT, NUMBER, DATE, YESNO, LIST = "text", "number", "date", "yesno", "list"
+TEXT, NUMBER, DATE, YESNO, LIST, MOOD = "text", "number", "date", "yesno", "list", "mood"
 
 # key: (label, group, kind)
 FIELDS = {
@@ -24,6 +24,7 @@ FIELDS = {
     "genre": ("Genre", "SONG", TEXT),
     "year": ("Year", "SONG", NUMBER),
     "length": ("Length", "SONG", NUMBER),
+    "mood": ("Mood", "SONG", MOOD),
     "plays": ("Times played", "LISTENING", NUMBER),
     "last_played": ("Last played", "LISTENING", DATE),
     "added": ("Added to the library", "LISTENING", DATE),
@@ -42,6 +43,7 @@ OPS = {
     DATE: (("in_last", "in the last"), ("not_in_last", "not in the last"), ("never", "never")),
     YESNO: (("is", "is"), ("is_not", "isn't")),
     LIST: (("in", "is in"), ("not_in", "isn't in")),
+    MOOD: (("is", "is"), ("is_not", "isn't")),
 }
 UNITS = (("days", "days", 86400), ("weeks", "weeks", 7 * 86400), ("months", "months", 30.44 * 86400),
          ("years", "years", 365.25 * 86400))
@@ -146,8 +148,9 @@ class Context:
     """What the rules look at, besides the songs' details. Built once per refresh."""
 
     def __init__(self, meta, plays, last_heard, added, favourite, playlists, artist_names, plugin_fields=None,
-                 now=None, album_by=None):
+                 now=None, album_by=None, moods=None):
         self.meta = meta
+        self.moods = moods or (lambda path: ())         # path -> its moods (see moods.py)
         self.album_by = album_by or (lambda path: None)     # path -> who its album is by, to sort albums
         self.plays = plays                  # path -> times played
         self.last_heard = last_heard        # path -> epoch seconds, 0 = never
@@ -252,6 +255,9 @@ def matches(rule, path, ctx):
     if kind == LIST:
         inside = ctx.in_playlist(rule["value"], path)
         return inside if op == "in" else not inside
+    if kind == MOOD:
+        has = rule["value"] in ctx.moods(path)
+        return has if op == "is" else not has
     return False
 
 
@@ -334,6 +340,8 @@ def describe(rule):
         return name if op == "is" else f"Not: {name.lower() if field == 'favourite' else name}"
     if kind == LIST:
         return f"{words.capitalize()} “{rule['value']}”"
+    if kind == MOOD:
+        return f"Mood {words} {rule['value']}"
     return name
 
 

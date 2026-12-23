@@ -170,6 +170,16 @@ class SmartEditor(_Dialog):
             box.bind("<<ComboboxSelected>>", lambda e, r=row, b=box: (r["rule"].__setitem__("value", b.get()),
                                                                       self.changed()))
             row["value"] = box
+        elif kind == S.MOOD:
+            names = self.app.moods.names
+            if rule.get("value") not in names:
+                rule["value"] = names[0] if names else ""
+            box = ttk.Combobox(value, state="readonly", width=16, values=names)
+            box.set(rule["value"])
+            box.pack(side="left")
+            box.bind("<<ComboboxSelected>>", lambda e, r=row, b=box: (r["rule"].__setitem__("value", b.get()),
+                                                                      self.changed()))
+            row["value"] = box
         ttk.Button(frame, text="✕", width=3, command=lambda r=row: self.remove_rule(r)).pack(side="left", padx=(8, 0))
 
     def _field_menu(self, row, box):
@@ -191,7 +201,7 @@ class SmartEditor(_Dialog):
         if field == old["field"]:
             return
         new = S.new_rule(field)
-        if S.kind_of(field) == S.kind_of(old["field"]) and S.kind_of(field) != S.LIST:
+        if S.kind_of(field) == S.kind_of(old["field"]) and S.kind_of(field) not in (S.LIST, S.MOOD):
             new.update({k: v for k, v in old.items() if k != "field"})
         row["rule"] = new
         self._fill_row(row)

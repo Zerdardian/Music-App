@@ -25,12 +25,14 @@ from .core.analysis import MAX_LEVEL_SECONDS, MAX_TAIL_SECONDS, Analyzer
 from .core.listens import ListenLog, fmt_duration
 from .core.artistinfo import ArtistInfo
 from .core.series import Series, is_series
+from .core.moods import MoodStore, is_mood
 from .core.watcher import FolderWatcher, is_there
 from . import __version__
 from .plugins import PluginManager
 from .core.themes import (ACCENTS, DEFAULT_ACCENT, DEFAULT_THEME, ROLES, THEMES, accent_from_cover,
                           palette, set_title_bar)
 from .ui.stats import StatsPanel
+from .ui.moods import MoodsEditor, MoodsPanel, mood_menu
 from .core.history import HEARD_SECONDS, PLAY_FRACTION, PLAY_SECONDS, PlayHistory
 from .core import checkup, equalizer, layouts, mythemes
 from .core.jsonfile import load_json, write_json
@@ -144,6 +146,7 @@ LIBRARY = None          # "All music"
 ALBUMS = ("albums",)    # the grid of album covers
 ARTISTS = ("artists",)  # the grid of artists
 SERIES = ("series",)    # the grid of game series (see core/series.py)
+MOODS = ("moods",)      # the page of moods (see core/moods.py); one mood's songs: ("mood", name)
 QUEUE = ("queue",)      # "Up next": songs queued with Play next / Add to queue
 RECENT = ("recent",)    # songs heard lately, newest first
 MOST = ("most",)        # most played songs
@@ -157,7 +160,7 @@ STATS = ("stats",)              # listening stats (a page, not a list of songs)
 HISTORY_VIEWS = (RECENT, MOST)
 SMART_VIEWS = (ADDED, RECENT, MOST, NEVER, REDISCOVER, FORGOTTEN)   # the sidebar's SMART LISTS
 LIST_VIEWS = (FAVOURITES,) + SMART_VIEWS   # lists the app puts together (with an extra column)
-NAV_VIEWS = (LIBRARY, ALBUMS, ARTISTS, SERIES, FAVOURITES, QUEUE, STATS)   # the sidebar's LIBRARY list, top to bottom
+NAV_VIEWS = (LIBRARY, ALBUMS, ARTISTS, SERIES, MOODS, FAVOURITES, QUEUE, STATS)   # the sidebar's LIBRARY list, top to bottom
 FAVOURITES_NAV_INDEX = NAV_VIEWS.index(FAVOURITES)
 # Remote names for the app's own lists ("smart:favourites" etc.), so they can't clash with playlists.
 REMOTE_LISTS = {"smart:" + view[0]: view for view in LIST_VIEWS}
@@ -195,7 +198,7 @@ def is_check(view):
 def is_list(view):
     """A list the app puts together (with an extra column): Favourites, the smart lists, own smart playlists.
     And what the check-up found (without one)."""
-    return view in LIST_VIEWS or is_smart(view) or is_check(view)
+    return view in LIST_VIEWS or is_smart(view) or is_check(view) or is_mood(view)
 
 
 def fmt_when(timestamp):
@@ -249,6 +252,10 @@ def view_to_json(view):
         return {"special": "queue"}
     if view == STATS:
         return {"special": "stats"}
+    if view == MOODS:
+        return {"special": "moods"}
+    if is_mood(view):
+        return {"mood": view[1]}
     if is_album(view):
         return {"album": list(view)}
     if is_artist(view):
@@ -281,6 +288,10 @@ def view_from_json(value):
             return QUEUE
         if value.get("special") == "stats":
             return STATS
+        if value.get("special") == "moods":
+            return MOODS
+        if isinstance(value.get("mood"), str):
+            return ("mood", value["mood"])
         if isinstance(value.get("album"), list) and len(value["album"]) == 3:
             return tuple(value["album"])
         return LIBRARY
@@ -532,6 +543,7 @@ class MusicApp:
         self.added = AddedDates(os.path.join(library_dir, "added.json"))
         self.favourites = Favourites(os.path.join(library_dir, "favourites.json"))
         self.loudness = LoudnessStore(os.path.join(library_dir, "loudness.json"))
+        self.moods = MoodStore(os.path.join(library_dir, "moods.json"))
         self.listens = ListenLog(os.path.join(library_dir, "listens.jsonl"))   # for the stats
         self.artist_info = ArtistInfo(library_dir)  # pictures, names and texts the user gave artists
         self.series = Series(os.path.join(library_dir, "series.json"))
@@ -632,6 +644,8 @@ class MusicApp:
         self._plan_for = None       # from which list, and how many songs that had
         self._level_urgent = set()  # songs about to play, being measured
         self._level_pending = set()  # background measurements in progress
+        self._mood_todo = None       # songs still to measure for moods (an iterator; False: all done)
+        self._mood_pending = {}      # measuring for moods: path -> since (time.monotonic())
         self._level_todo = None     # iterator over songs still to measure (False: all done)
         self._after_scan = []       # dropped files, to put in a playlist once they're loaded: (kind, name, songs)
         self._stat_width = COLUMNS["stat"][1]
@@ -742,6 +756,7 @@ class MusicApp:
     def make_backup(self, kind=backup.BY_HAND, wait=False):
         self._save_state()
         self.loudness.save(force=True)
+        self.moods.save(force=True)
         self.added.save(force=True)
         self.backups.make(kind, {"songs": len(self.library), "playlists": len(self.playlists)}, wait)
 
@@ -999,6 +1014,7 @@ class MusicApp:
                                      on_menu=self._on_series_right_click)
         self.stats_panel = StatsPanel(main, self, (BG, PANEL, FG, MUTED, ACCENT, TRACK_BG))
         self.stats_panel.hover = ACCENT_ACTIVE
+        self.moods_panel = MoodsPanel(main, self)
 
         # Only there in an own smart playlist: its rules
         self.smart_bar = SmartBar(main, self, lambda: self.edit_smart(self.view[1]) if is_smart(self.view) else None)
@@ -1109,7 +1125,7 @@ class MusicApp:
         ttk.Label(side, text="LIBRARY", style="SideHead.TLabel", font=fonts.SIDE_HEAD,
                   padding=(16, 16, 16, 4)).pack(anchor="w")
         self.nav_lib = tk.Listbox(side, height=len(NAV_VIEWS), **box_opts)
-        for label in ("  ♫   All music", "  ▦   Albums", "  ◉   Artists", "  ❖   Series", "  ♥   Favourites", "  ☰   Up next",
+        for label in ("  ♫   All music", "  ▦   Albums", "  ◉   Artists", "  ❖   Series", "  ☀   Moods", "  ♥   Favourites", "  ☰   Up next",
                       "  ◔   Listening stats"):
             self.nav_lib.insert("end", label)
         self.nav_lib.pack(fill="x", padx=8)
@@ -1347,8 +1363,10 @@ class MusicApp:
 
     # --------------------------------------------------------------- views
     def _valid_view(self, view):
-        if view is LIBRARY or view in GRIDS or view in (QUEUE, STATS) or view in LIST_VIEWS:
+        if view is LIBRARY or view in GRIDS or view in (QUEUE, STATS, MOODS) or view in LIST_VIEWS:
             return True
+        if is_mood(view):
+            return view[1] in self.moods.names
         if is_album(view):
             return view in self.album_rows
         if is_artist(view):
@@ -1388,6 +1406,10 @@ class MusicApp:
             return "Up next"
         if view == STATS:
             return "Listening stats"
+        if view == MOODS:
+            return "Moods"
+        if is_mood(view):
+            return view[1]
         if is_album(view):
             return self._album_info(view)["title"]
         if is_artist(view):
@@ -1421,7 +1443,7 @@ class MusicApp:
                 self.side_scroll.see(box, box.curselection()[0])
         self._rebuild_rows()
         self.tree.yview_moveto(0)
-        if on_grid(view) or view == STATS:
+        if on_grid(view) or view in (STATS, MOODS):
             self._grid_for(view).scroll_to_top()
 
     def _select_nav(self):
@@ -1442,6 +1464,8 @@ class MusicApp:
             self.nav_lib.selection_set(NAV_VIEWS.index(ARTISTS))
         elif is_check(self.view):
             self.nav_lib.selection_set(NAV_VIEWS.index(LIBRARY))
+        elif is_mood(self.view):
+            self.nav_lib.selection_set(NAV_VIEWS.index(MOODS))
         else:
             names = list(self.playlists)
             if self.view in names:
@@ -1483,7 +1507,7 @@ class MusicApp:
         """Songs of a view that are loaded and can be shown/played."""
         if view is LIBRARY:
             return self.library
-        if view in GRIDS or view == STATS:
+        if view in GRIDS or view in (STATS, MOODS):
             return []
         if view == QUEUE:
             return [p for p in self.up_next if p in self.meta]
@@ -1591,9 +1615,15 @@ class MusicApp:
             self.view_label.configure(text="Listening stats")
             self.view_count.configure(text="")
             return
-        if is_album(view) or is_artist(view) or is_check(view) or is_series(view):
+        if view == MOODS:
+            self.back_btn.pack_forget()
+            self.view_label.configure(text="Moods")
+            with_one = self.moods.with_any(self.library, self.meta)
+            self.view_count.configure(text=f"a mood for {with_one:,} of {plural(len(self.library))}" if self.library else "")
+            return
+        if is_album(view) or is_artist(view) or is_check(view) or is_series(view) or is_mood(view):
             back = self._back_to if is_album(view) and self._back_to is not None else ALBUMS if is_album(view) else \
-                ARTISTS if is_artist(view) else SERIES
+                ARTISTS if is_artist(view) else MOODS if is_mood(view) else SERIES
             self.back_btn.configure(text="←  Check-up" if is_check(view) else f"←  {self._view_name(back)}")
             self.back_btn.pack(side="left", padx=(0, 14), pady=(4, 0), before=self.view_label)
         else:
@@ -1667,6 +1697,9 @@ class MusicApp:
         elif is_check(view):
             self.view_count.configure(text=f"{count} · select them and press Ctrl+I to edit their info"
                                       if total and view[1] != "broken" else count if total else "None left")
+        elif is_mood(view):
+            self.view_count.configure(text=f"Mood · {count}" if total else
+                                      "No songs yet: right-click songs › Mood, or wait for the guesses")
         else:
             self.view_count.configure(text=f"Smart playlist · {count}" if is_smart(view) else f"Playlist · {count}")
         shown_below = is_artist(view) and view != UNKNOWN_ARTIST and not self.query   # (see ArtistHead)
@@ -1749,11 +1782,14 @@ class MusicApp:
     def _grid_for(self, view):
         if is_series(view):
             return self.album_grid
-        return {ALBUMS: self.album_grid, ARTISTS: self.artist_grid, SERIES: self.series_grid, STATS: self.stats_panel}.get(view)
+        return {ALBUMS: self.album_grid, ARTISTS: self.artist_grid, SERIES: self.series_grid, STATS: self.stats_panel,
+                MOODS: self.moods_panel}.get(view)
 
     def _refresh_grid(self):
         if self.view == STATS:
             self._refresh_stats()
+        elif self.view == MOODS:
+            self.moods_panel.refresh()
         elif self.view == ARTISTS:
             self._refresh_artist_grid()
         elif self.view == SERIES:
@@ -1771,7 +1807,7 @@ class MusicApp:
         if is_album(self.view) and self._back_to is not None:
             self.show_view(self._back_to if self._valid_view(self._back_to) else SERIES)
             return
-        self.show_view(ARTISTS if is_artist(self.view) else SERIES if is_series(self.view) else ALBUMS)
+        self.show_view(ARTISTS if is_artist(self.view) else SERIES if is_series(self.view) else MOODS if is_mood(self.view) else ALBUMS)
 
     def play_album(self, key, shuffle=False):
         tracks = self._album_tracks(key)
@@ -2327,11 +2363,14 @@ class MusicApp:
     def _smart_views(self):
         return tuple(("smart", name) for name in self.smart)
 
+    def _mood_views(self):
+        return tuple(("mood", name) for name in self.moods.names)
+
     def _smart_context(self):
         return smartlists.Context(
             self.meta, self.history.plays, self.history.last_heard, self.added.get,
             lambda p: p in self.favourites, self.playlists, lambda p: self._artist_names_of(p),
-            self.plugins.rule_fields(), album_by=self._album_by)
+            self.plugins.rule_fields(), album_by=self._album_by, moods=lambda p: self.moods.of(p, self.meta))
 
     def _album_by(self, path):
         """Who a song's album is by, in small letters, to sort albums; None without an album."""
@@ -2676,6 +2715,13 @@ class MusicApp:
         Next/previous then carry on inside that list."""
         if view == STATS:
             view = LIBRARY
+        if view == MOODS:
+            names = [n for n, count in self.moods.counts(self.library, self.meta).items() if count]
+            if names:
+                self.play_mood(random.choice(names))
+            else:
+                self._flash("No songs with a mood yet")
+            return
         if view == ALBUMS:
             # (what's found while searching; the same grid also shows the albums of a series)
             albums = self.view == ALBUMS and [a["key"] for a in self.album_grid.albums] or self._all_albums()
@@ -2747,6 +2793,11 @@ class MusicApp:
         i = self.nav_lib.nearest(event.y)
         menu = tk.Menu(self.root, tearoff=False)
         if NAV_VIEWS[i] == STATS:
+            return
+        if NAV_VIEWS[i] == MOODS:
+            menu.add_command(label="Play a random mood", command=lambda: self.play_random(MOODS))
+            menu.add_command(label="Edit moods…", command=self.edit_moods)
+            menu.tk_popup(event.x_root, event.y_root)
             return
         if i == QUEUE_NAV_INDEX:
             state = "normal" if self.up_next else "disabled"
@@ -2821,6 +2872,7 @@ class MusicApp:
         menu.add_separator()
         menu.add_cascade(label=f"Add {'song' if n == 1 else plural(n)} to playlist",
                          menu=self._playlist_submenu(menu, songs))
+        menu.add_cascade(label="Mood", menu=mood_menu(menu, self, songs))
         key = self.track_album.get(songs[0])
         if n == 1 and is_album(key) and self.view != key:
             menu.add_command(label="Go to album", command=lambda: self.show_view(key))
@@ -2851,6 +2903,8 @@ class MusicApp:
             menu.add_command(label="Remove from listening history", command=self.remove_selected)
         elif self.view in (FAVOURITES, FORGOTTEN):
             menu.add_command(label="Remove from Favourites", command=self.remove_selected)
+        elif is_mood(self.view):
+            menu.add_command(label=f"Remove from “{self.view[1]}”", command=self.remove_selected)
         else:
             menu.add_command(label="Remove from All music", command=self.remove_selected)
         self._add_split_items(menu, songs)
@@ -3369,6 +3423,7 @@ class MusicApp:
         self.favourites.move(moved)
         self.added.move(moved)
         self.loudness.move(moved)
+        self.moods.move(moved)
         self.cache.move(moved)
         self.doubles.move(moved)
         for key in touched:
@@ -3417,6 +3472,7 @@ class MusicApp:
         With done: a few files at a time with the window working in between; progress(number so far) along
         the way, and done([(path, error message)]) at the end."""
         todo, details, failed = list(paths), {}, []
+        self.moods.forget_meta()        # (a title or album can change the guess)
 
         def write(path):
             # The playing song's file is open: let go of it while it's rewritten.
@@ -3726,7 +3782,7 @@ class MusicApp:
         self.covers.save_thumb_cache(self.album_rows)
         self._level_todo = None     # new songs to measure for volume levelling
         self.added.save()
-        for view in (ADDED, NEVER, *self._smart_views()):
+        for view in (ADDED, NEVER, *self._smart_views(), *self._mood_views()):
             if self.queue_src != view:
                 self._history_lists.pop(view, None)   # put together again, now that every song is loaded
         if is_list(self.view):
@@ -4102,6 +4158,8 @@ class MusicApp:
             return
         if self.view in (FAVOURITES, FORGOTTEN):
             self.remove_favourites(paths)
+        elif is_mood(self.view):
+            self.set_mood(paths, self.view[1], False)
         elif self.view is LIBRARY or is_album(self.view) or is_artist(self.view) or is_smart(self.view) or \
                 is_check(self.view) or self.view in (ADDED, NEVER, REDISCOVER):
             self._remove_from_library(paths)
@@ -4538,7 +4596,7 @@ class MusicApp:
     def _lists_changed(self, *views):
         """What these lists are made of changed: they're put together again (the user's own smart
         playlists too: they can look at anything)."""
-        views = views + self._smart_views()
+        views = views + self._smart_views() + self._mood_views()
         for view in views:
             if view != self.queue_src:   # the list the music plays from keeps its order
                 self._history_lists.pop(view, None)
@@ -4563,6 +4621,10 @@ class MusicApp:
                 self._history_lists[view] = rows
         if rows is None and is_check(view):
             rows = self._history_lists[view] = self.songs_to_check(view[1])
+        if rows is None and is_mood(view):
+            rows = self.moods.songs(view[1], self.library, self.meta)
+            if self.library and not self.scanning:
+                self._history_lists[view] = rows
         if rows is None:
             make = {ADDED: self._recently_added, RECENT: self.history.recent, MOST: self.history.most,
                     FAVOURITES: self.favourites.newest_first, NEVER: self._never_played,
@@ -4703,8 +4765,15 @@ class MusicApp:
                 _, path, start, pcm = result
                 if path == self.player.current and pcm:
                     self._tail = (path, start, pcm)
+            elif result[0] == "mood":
+                _, path, mtime, size, features = result
+                self.moods.put(path, mtime, size, features)
+                self._mood_pending.pop(path, None)
+                self._moods_measured = True
         self._feed_levelling()
+        self._feed_moods()
         self.loudness.save()
+        self.moods.save()
 
     def _feed_levelling(self):
         """Keep a few songs at a time measuring in the background, until all are done."""
@@ -4725,6 +4794,84 @@ class MusicApp:
                     self._level_todo = False   # the helper can't run: give up for now
                     return
                 self._level_pending.add(path)
+
+    def _feed_moods(self):
+        """Measure for moods in the background, a song or two at a time: when the player is idle (or always, as
+        chosen in Edit moods…), after volume levelling, which goes first."""
+        store = self.moods
+        if self._mood_todo is False or self.scanning or not store.guessing or store.measure == "never" \
+                or store.measure == "idle" and self.player.is_playing or self._level_pending:
+            return
+        if self._tail_asked is not None and self._tail is None and self._tail_asked == self.player.current:
+            return
+        now = time.monotonic()
+        for path, since in list(self._mood_pending.items()):
+            if now - since > 120:
+                del self._mood_pending[path]    # (dropped by the helper: asked again another time)
+        if self._mood_todo is None:
+            self._mood_todo = iter(list(self.library))
+        while len(self._mood_pending) < 2:
+            path = next(self._mood_todo, None)
+            if path is None:
+                self._mood_todo = False
+                return
+            if path in self.meta and store.wanted(path) and self.meta[path]["length"] <= MAX_LEVEL_SECONDS:
+                if not self.analyzer.mood(path):
+                    self._mood_todo = False
+                    return
+                self._mood_pending[path] = now
+
+    def play_mood(self, name):
+        """▶ on a mood: its songs, shuffled."""
+        view = ("mood", name)
+        self._history_lists.pop(view, None)
+        songs = self._view_paths(view)
+        if not songs:
+            self._flash(f"No songs with the mood {name} yet")
+            return
+        self.shuffle.set(True)
+        self.play_path(random.choice(songs), view)
+
+    def set_mood(self, songs, name, on):
+        self.moods.set(songs, name, on, self.meta)
+        self._moods_shown_again()
+        self._flash(f"{'Set' if on else 'Cleared'} the mood {name} for {plural(len(songs))}")
+
+    def mood_back_to_guess(self, songs):
+        self.moods.back_to_guess(songs)
+        self._moods_shown_again()
+
+    def mood_renamed(self, old, new):
+        """Edit moods…: a mood got another name. Its list, and smart playlists that look at it, go along."""
+        for spec in self.smart.values():
+            for rule in spec["rules"]:
+                if rule["field"] == "mood" and rule["value"] == old:
+                    rule["value"] = new
+        if self.view == ("mood", old):
+            self.view = ("mood", new)
+        if self.queue_src == ("mood", old):
+            self.queue_src = ("mood", new)
+        self._history_lists.pop(("mood", old), None)
+        self._save_state()
+
+    def moods_changed(self, measure=False):
+        """Edit moods… changed something."""
+        if measure:
+            self._mood_todo = None
+        self._moods_shown_again()
+
+    def _moods_shown_again(self):
+        self._lists_changed()
+        if self.view == MOODS:
+            self.moods_panel.refresh()
+            self._update_view_header()
+        elif is_mood(self.view) and not self._valid_view(self.view):
+            self.show_view(MOODS)
+        if self.settings_window is not None:
+            self._refresh_settings()
+
+    def edit_moods(self):
+        MoodsEditor(self).ask()
 
     def levelling_progress(self):
         """(songs measured, songs in the library) for Settings."""
@@ -5051,7 +5198,7 @@ class MusicApp:
         self._save_state()
 
     def _view_there(self, view):
-        return self._valid_view(view) and view not in GRIDS and view not in (QUEUE, STATS)
+        return self._valid_view(view) and view not in GRIDS and view not in (QUEUE, STATS, MOODS)
 
     def start_soon(self, soon):
         if self.sleep is not None:
@@ -5278,6 +5425,14 @@ class MusicApp:
                 self._refresh_stats()      # the song playing now keeps adding up
         if self.settings_window is not None and self._ticks % 10 == 0:
             self.settings_window.update_levelling()
+        if self._ticks % 25 == 0 and getattr(self, "_moods_measured", False):
+            self._moods_measured = False
+            if self.view == MOODS:
+                self.moods_panel.refresh()
+                self._update_view_header()
+            elif is_mood(self.view) and self.view != self.queue_src and not self.drag.active:
+                self._history_lists.pop(self.view, None)
+                self._rebuild_in_place()
 
         self._update_play_button()
         self._update_sleep_button()
@@ -5388,6 +5543,8 @@ class MusicApp:
             self._update_heart()
             if self.view == STATS:
                 self._refresh_stats()
+            if self.view == MOODS:
+                self.moods_panel.refresh()
             if self.settings_window is not None:
                 self.settings_window.theme_changed()
             for panel in opened:
@@ -6526,6 +6683,7 @@ class MusicApp:
         self.watcher.close()
         self._log_listen()
         self.loudness.save(force=True)
+        self.moods.save(force=True)
         self.added.save(force=True)
         self.cache.save(self.library + self._unloaded_saved, background=False)
         self.covers.save_thumb_cache(None if self.scanning else self.album_rows, background=False)

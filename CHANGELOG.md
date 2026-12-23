@@ -16,6 +16,12 @@ wasn't kept.
 - Song requests take a link to SoundCloud too, with the YouTube plugin 1.4.0 (Twitch 1.10.3). - 1.22.0
 - League of Legends on stream: with Stream helper 1.5.0, OBS overlay 1.8.0 has a source with your rank, or your KDA during a
   game. - 1.22.0
+- Moods: Library › Moods has a tile for each mood (Calm, Chill, Happy, Hype, Epic, Sad, Dark, Focus). Click one for its
+  songs, ▶ plays them shuffled. The player guesses one or two moods for each song, from tempo, energy and brightness
+  (measured in the background, when the player is idle) and from words in the title and album, such as “Boss” or
+  “Lullaby”. Right-click songs › Mood sets them yourself, and that always wins. Edit moods… renames them, gives them
+  another colour or order, and adds your own. Also a rule for smart playlists: “Mood is Chill”. Nothing changes in your
+  files. - 1.22.0
 
 ### 1.21.8 (2026-12-24)
 - An emote wall for your stream: OBS overlay 1.7.0 has a source of its own for it (/chat/wall), over your whole screen. Stream

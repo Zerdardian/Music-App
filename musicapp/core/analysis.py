@@ -1,5 +1,5 @@
-"""Audio analysis in a helper process: loudness for volume levelling, and the
-last seconds of a song for crossfades.
+"""Audio analysis in a helper process: loudness for volume levelling, the
+last seconds of a song for crossfades, and tempo, energy and the like for moods.
 
 Decoding a song takes ~0.3 s of CPU and holds Python's lock the whole time,
 which would make the window stutter, so it runs in a separate process
@@ -118,6 +118,11 @@ class Analyzer:
         """Ask for a song's loudness; the answer is ("level", path, mtime, size, lufs)."""
         return self._request(("level", URGENT if urgent else BACKGROUND, path))
 
+    def mood(self, path):
+        """Ask for what a song's mood is guessed from; the answer is ("mood", path, mtime, size, features)
+        (features: see mood_features; None if it couldn't be measured)."""
+        return self._request(("mood", BACKGROUND, path))
+
     def tail(self, path, audio_format, seconds):
         """Ask for the last `seconds` of a song decoded in the player's format; the
         answer is ("tail", path, start_seconds, pcm bytes) (pcm None if it failed)."""
@@ -191,6 +196,76 @@ def loudness(np, samples, rate):
     return round(float(-0.691 + MONO_CORRECTION + 10 * np.log10(gated.mean())), 2)
 
 
+# ------------------------------------------------------------------ moods
+MOOD_SECONDS = 90           # only the middle of a song is looked at
+_MAJOR = (6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88)    # Krumhansl's key profiles
+_MINOR = (6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17)
+
+
+def _clip(value):
+    return max(0.0, min(1.0, float(value)))
+
+
+def mood_features(np, samples, rate):
+    """{"bpm", "energy" 0-1, "bright" 0-1, "minor" -1 (major) … 1 (minor), "steady" 0-1} of mono float samples,
+    or None if it's too short or silent."""
+    most = MOOD_SECONDS * rate
+    if len(samples) > most:
+        start = (len(samples) - most) // 2
+        samples = samples[start:start + most]
+    size, hop = 2048, 512
+    count = (len(samples) - size) // hop
+    if count < 64:
+        return None
+    window = np.hanning(size).astype(np.float32)
+    freqs = np.fft.rfftfreq(size, 1.0 / rate)
+    pitch = np.full(len(freqs), -1)
+    usable = (freqs >= 55) & (freqs <= 2000)
+    pitch[usable] = np.round(12 * np.log2(freqs[usable] / 440.0)).astype(int) % 12
+    chroma = np.zeros(12)
+    flux, rms, centroid = [], [], []
+    previous = None
+    for first in range(0, count, 256):
+        frames = np.stack([samples[(first + i) * hop:(first + i) * hop + size] for i in range(min(256, count - first))])
+        rms.append(np.sqrt((frames ** 2).mean(axis=1) + 1e-12))
+        spectrum = np.abs(np.fft.rfft(frames * window, axis=1)).astype(np.float32)
+        total = spectrum.sum(axis=1) + 1e-9
+        centroid.append((spectrum * freqs).sum(axis=1) / total)
+        logs = np.log1p(spectrum * 10)
+        joined = logs if previous is None else np.vstack([previous[None, :], logs])
+        flux.append(np.maximum(np.diff(joined, axis=0), 0).sum(axis=1))
+        previous = logs[-1]
+        energy_by_bin = (spectrum ** 2).sum(axis=0)
+        np.add.at(chroma, pitch[usable], energy_by_bin[usable])
+    rms, centroid, flux = np.concatenate(rms), np.concatenate(centroid), np.concatenate(flux)
+    loud = rms > rms.max() * 0.05
+    if not loud.any() or rms.max() < 1e-4:
+        return None
+    level = 20 * np.log10(rms[loud])
+    # Tempo: how the onsets repeat (autocorrelation), between 60 and 180 beats a minute.
+    onset = flux - flux.mean()
+    corr = np.correlate(onset, onset, mode="full")[len(onset) - 1:]
+    fps = rate / hop
+    lags = np.arange(int(fps * 60 / 180), int(fps * 60 / 60) + 1)
+    weights = np.exp(-0.5 * (np.log2(60 * fps / lags / 120) / 1.0) ** 2)      # (a slight preference around 120)
+    strength = corr[lags] * weights
+    best = lags[int(np.argmax(strength))]
+    bpm = round(60 * fps / best, 1)
+    steady_beat = _clip(corr[best] / (corr[0] + 1e-9) * 2.5)
+    # Major or minor: the key profile that fits the notes best.
+    chroma = chroma / (chroma.sum() + 1e-12)
+    fits = [(np.corrcoef(chroma, np.roll(profile, key))[0, 1], kind) for key in range(12)
+            for profile, kind in ((np.array(_MAJOR), "major"), (np.array(_MINOR), "minor"))]
+    best_major = max(f for f, kind in fits if kind == "major")
+    best_minor = max(f for f, kind in fits if kind == "minor")
+    minor = max(-1.0, min(1.0, (best_minor - best_major) * 3))
+    return {"bpm": float(bpm),
+            "energy": round(_clip((level.mean() + 32) / 24) * 0.7 + _clip(flux.mean() / (flux.max() + 1e-9) * 3) * 0.3, 3),
+            "bright": round(_clip((np.median(centroid[loud]) - 700) / 2800), 3),
+            "minor": round(float(minor), 3),
+            "steady": round(steady_beat * 0.6 + _clip(1 - level.std() / 9) * 0.4, 3)}
+
+
 # ------------------------------------------------------------------ the helper process
 def _worker():
     import numpy as np
@@ -247,6 +322,15 @@ def _worker():
         del sound
         return stat, loudness(np, samples, LEVEL_FORMAT[0])
 
+    def moods(path):
+        stat = os.stat(path)
+        sound = decode(path, LEVEL_FORMAT)
+        if sound.get_length() > MAX_LEVEL_SECONDS:
+            return stat, None
+        samples = np.frombuffer(sound.get_raw(), dtype=np.int16).astype(np.float32) / 32768.0
+        del sound
+        return stat, mood_features(np, samples, LEVEL_FORMAT[0])
+
     def cut_tail(path, audio_format, seconds):
         sound = decode(path, audio_format)
         if sound.get_length() > MAX_TAIL_SECONDS:
@@ -270,11 +354,14 @@ def _worker():
             if kind == "level":
                 stat, lufs = measure(path)
                 result = ("level", path, stat.st_mtime, stat.st_size, lufs)
+            elif kind == "mood":
+                stat, features = moods(path)
+                result = ("mood", path, stat.st_mtime, stat.st_size, features)
             else:
                 start, pcm = cut_tail(path, message[3], message[4])
                 result = ("tail", path, start, pcm)
         except Exception:
-            result = ("level", path, None, None, None) if kind == "level" else ("tail", path, None, None)
+            result = (kind, path, None, None, None) if kind in ("level", "mood") else ("tail", path, None, None)
         try:
             _send(protocol_out, result)
         except (OSError, ValueError):
