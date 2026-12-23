@@ -123,7 +123,8 @@ class Requests:
         """Tell other plugins, such as the OBS overlay, who requested the song that's playing."""
         now = self.current
         self.api.share("request", now and {"path": now["path"], "user": now["user"],
-                                           "picture": self.pictures.get(now["user_id"])})
+                                           "picture": self.pictures.get(now["user_id"]),
+                                           "how": "bits" if now.get("bits") else "points" if now.get("paid") else "command"})
 
     def waiting(self):
         """For the queue in the OBS overlay: {"songs": {path: who requested it, "" for a blocked viewer}, "command": how

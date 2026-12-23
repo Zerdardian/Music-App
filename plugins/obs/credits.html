@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Credits</title>
+<style>
+/* The credits of Stream helper (see credits.py): a see-through source, 1920 × 1080. 1rem is 10 pixels at 1080 high, and grows along with
+   the size in OBS. They roll when the source shows (or when told: rolls goes up), and are gone at the end. */
+* { box-sizing: border-box; margin: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; }
+body { font-family: "Segoe UI", sans-serif; color: var(--text); --text: #fff; --soft: #ffffffb8; --accent: #1db954; --back: 18 20 26;
+       --head: #f2b84b; }
+.part { display: none; }
+body.roll #roll, body.cards #cards, body.ticker #ticker { display: block; }
+
+/* Roll: film credits, up the screen */
+#roll { position: absolute; inset: 0; }
+#rolling { position: absolute; left: 0; right: 0; top: 100%; text-align: center; text-shadow: 0 .2rem .8rem #000c; will-change: transform; }
+#rolling h1 { font-size: 6.4rem; font-weight: 700; margin-bottom: 6rem; }
+#rolling h2 { font-size: 2.6rem; font-weight: 700; letter-spacing: .3rem; color: var(--head); margin: 5rem 0 1.4rem; text-transform: uppercase; }
+#rolling .item { font-size: 3.4rem; line-height: 1.45; }
+#rolling .item small { font-size: 2.4rem; color: var(--soft); }
+#rolling .last { margin-top: 10rem; font-size: 4rem; font-weight: 700; }
+
+/* Song cards: the songs one at a time, with their covers */
+#cards { position: absolute; left: 6rem; top: 8rem; width: 64rem; }
+#cards .top { font-size: 2.4rem; font-weight: 700; letter-spacing: .2rem; color: var(--head); margin-bottom: 2rem; text-shadow: 0 .2rem .6rem #000a; }
+#deck { position: relative; height: 70rem; }
+.card { position: absolute; left: 0; right: 0; display: flex; gap: 2.4rem; align-items: center; background: rgb(var(--back) / .86);
+        border-radius: 1.4rem; padding: 1.8rem 2.2rem; opacity: 0; transform: translateX(-4rem); transition: opacity .6s ease, transform .6s ease, top .6s ease; }
+.card.in { opacity: 1; transform: none; }
+.card.out { opacity: 0; transform: translateX(4rem); }
+.card .cover { width: 12rem; height: 12rem; flex: none; border-radius: .8rem; background: linear-gradient(135deg, var(--accent), #1a1530) center / cover; }
+.card b { display: block; font-size: 3.6rem; line-height: 1.2; }
+.card span { display: block; font-size: 2.6rem; color: var(--soft); margin-top: .4rem; }
+.card.thanks { justify-content: center; text-align: center; font-size: 3.6rem; font-weight: 700; padding: 3rem; }
+
+/* Ticker: one line along the bottom */
+#ticker { position: absolute; left: 0; right: 0; bottom: 0; height: 7.2rem; background: rgb(var(--back) / .9); overflow: hidden; }
+#line { position: absolute; top: 0; left: 100%; height: 100%; display: flex; align-items: center; gap: 4.4rem; white-space: nowrap;
+        font-size: 3rem; will-change: transform; }
+#line b { color: var(--head); letter-spacing: .2rem; }
+
+body:not(.shown) .part { visibility: hidden; }
+/* ?preview: something behind it, instead of your stream */
+html.preview { background: linear-gradient(120deg, #35506b, #6b4a63 55%, #97724f); }
+</style>
+<style id="colors"></style>
+<style id="own"></style>
+</head>
+<body>
+<div class="part" id="roll"><div id="rolling"></div></div>
+<div class="part" id="cards"><div class="top" id="top"></div><div id="deck"></div></div>
+<div class="part" id="ticker"><div id="line"></div></div>
+<script>
+"use strict";
+const ASK = 1500;
+const SPEED = { slow: 50, normal: 80, fast: 130 };           // Roll: rem a second (×10 pixels at 1080 high)
+const CARD = { slow: 7, normal: 5, fast: 3.5 };              // Song cards: seconds each
+const ICON = { follow: "♥", sub: "★", gift: "🎁", raid: "⚑", bits: "◆", mods: "⚔", chat: "💬" };
+const $ = id => document.getElementById(id);
+const asked = new URLSearchParams(location.search), preview = asked.has("preview");
+if (preview) document.documentElement.classList.add("preview");
+const esc = text => String(text ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+let now = null, style = -1, rolls = null, running = null, active = true;    // (OBS says when it's hidden)
+
+function scale() { document.documentElement.style.fontSize = (innerHeight / 108) + "px"; }
+const rem = () => parseFloat(document.documentElement.style.fontSize) || 10;
+
+function example(s) {
+  return { ...s, on: true,
+    sections: [{ key: "follow", name: "New followers", items: ["Ann", "Mo", "PixelFox"] }, { key: "sub", name: "Subs", items: ["Bob (6 months)", "Zed"] },
+               { key: "raid", name: "Raided by", items: ["Afriend with 23"] }],
+    songs: [{ title: "Gourmet Race", artist: "Jun Ishikawa", for: "" }, { title: "Lofi Rain", artist: "Mellow Fox", for: "Ann" },
+            { title: "Neon Drive", artist: "Synth Club", for: "Zed" }, { title: "Night Market", artist: "Synth Club", for: "" }] };
+}
+
+const lookOf = s => asked.get("look") || s.look.look;
+const speedOf = s => SPEED[asked.get("speed") || s.look.speed] ? (asked.get("speed") || s.look.speed) : "normal";
+const songLine = (song, sep) => esc(song.title) + (song.artist ? sep + esc(song.artist) : "");
+
+function stop() {
+  if (running) { running.cancel(); running = null; }
+  document.body.classList.remove("shown");
+}
+
+function play() {
+  stop();
+  const s = now;
+  if (!s || !s.on) return;
+  const look = lookOf(s);
+  for (const one of ["roll", "cards", "ticker"]) document.body.classList.toggle(one, look === one);
+  document.body.classList.add("shown");
+  const speed = speedOf(s);
+  if (look === "cards") return cards(s, speed);
+  if (look === "ticker") return ticker(s, speed);
+  roll(s, speed);
+}
+
+function roll(s, speed) {
+  const parts = [`<h1>${esc(s.look.title)}</h1>`];
+  for (const section of s.sections) parts.push(`<h2>${esc(section.name)}</h2>` + section.items.map(i => `<div class="item">${esc(i)}</div>`).join(""));
+  if (s.songs.length) {
+    parts.push(`<h2>Music</h2>` + s.songs.map(song => `<div class="item">${songLine(song, " – ")}${song.for ? ` <small>(for ${esc(song.for)})</small>` : ""}</div>`).join(""));
+  }
+  const box = $("rolling");
+  box.innerHTML = parts.join("");
+  const far = box.offsetHeight + innerHeight;
+  const animation = box.animate([{ transform: "translateY(0)" }, { transform: `translateY(${-far}px)` }],
+                                { duration: far / (SPEED[speed] * rem()) * 1000, easing: "linear", fill: "forwards" });
+  running = animation;
+  frozen(animation);
+  animation.onfinish = () => { if (running === animation) finished(); };
+}
+
+function cards(s, speed) {
+  $("top").textContent = s.songs.length ? `Music tonight · ${s.songs.length} song${s.songs.length === 1 ? "" : "s"}` : "";
+  const deck = $("deck"), wait = CARD[speed] * 1000, list = [...s.songs.map(song => ({ song })), { thanks: s.look.title }];
+  deck.replaceChildren();
+  let i = 0, stopped = false;
+  running = { cancel() { stopped = true; } };
+  const mine = running;
+  const next = () => {
+    if (stopped) return;
+    if (i >= list.length) { setTimeout(() => { if (running === mine) finished(); }, wait); return; }
+    const one = list[i++], card = document.createElement("div");
+    card.className = "card" + (one.thanks ? " thanks" : "");
+    if (one.thanks) card.textContent = one.thanks;
+    else {
+      const cover = one.song.cover ? `style="background-image: url(/queue/cover/${one.song.cover})"` : "";
+      card.innerHTML = `<div class="cover" ${cover}></div><div><b>${esc(one.song.title)}</b><span>${esc(one.song.artist)}${one.song.for ? " · for " + esc(one.song.for) : ""}</span></div>`;
+    }
+    const shown = [...deck.children].filter(c => !c.classList.contains("out"));
+    if (shown.length >= 4) { const old = shown[0]; old.classList.add("out"); setTimeout(() => old.remove(), 700); }
+    deck.append(card);
+    [...deck.children].filter(c => !c.classList.contains("out")).forEach((c, n) => c.style.top = `${n * 17}rem`);
+    requestAnimationFrame(() => requestAnimationFrame(() => card.classList.add("in")));
+    setTimeout(next, wait);
+  };
+  next();
+}
+
+function ticker(s, speed) {
+  const parts = [`<b>${esc(s.look.title).toUpperCase()}</b>`];
+  for (const section of s.sections) parts.push(`<span>${ICON[section.key] || "•"} ${section.items.map(esc).join(", ")}</span>`);
+  for (const song of s.songs) parts.push(`<span>♪ ${songLine(song, " – ")}</span>`);
+  const line = $("line");
+  line.innerHTML = parts.join("");
+  const far = line.offsetWidth + innerWidth;
+  const animation = line.animate([{ transform: "translateX(0)" }, { transform: `translateX(${-far}px)` }],
+                                 { duration: far / (SPEED[speed] * 1.6 * rem()) * 1000, easing: "linear", fill: "forwards" });
+  running = animation;
+  frozen(animation);
+  animation.onfinish = () => { if (running === animation) finished(); };
+}
+
+function frozen(animation) {          // (?at=seconds: still, at that moment, for a picture)
+  if (asked.has("at")) { animation.currentTime = parseFloat(asked.get("at")) * 1000; animation.pause(); }
+}
+
+function finished() {
+  running = null;
+  document.body.classList.remove("shown");
+  if (preview) setTimeout(play, 1200);            // (the preview goes on)
+}
+
+function colors(s) {
+  const text = Object.entries(s.colors || {}).map(([name, value]) => `--${name}: ${value};`).join(" ");
+  const css = text ? `body { ${text} }` : "";
+  if ($("colors").textContent !== css) $("colors").textContent = css;
+}
+
+async function refresh() {
+  try {
+    let s = await (await fetch("/credits/state" + location.search, { cache: "no-store" })).json();
+    if (preview && !(s.sections.length || s.songs.length)) s = example(s);
+    if (s.style !== style) {
+      $("own").textContent = await (await fetch("/credits/style" + location.search, { cache: "no-store" })).text();
+      style = s.style;
+    }
+    colors(s);
+    const first = now === null;
+    now = s;
+    if (first) {
+      rolls = s.rolls;
+      if (preview || s.look.start === "shown" && active) play();
+    } else if (s.rolls !== rolls) {
+      rolls = s.rolls;
+      play();
+    }
+  } catch { }                           // the player is closed
+}
+
+// In OBS: it rolls each time the source shows (with “When its source shows”), and stops when it's hidden.
+addEventListener("obsSourceActiveChanged", event => {
+  active = event.detail.active;
+  if (!active) stop();
+  else if (now && now.look.start === "shown") play();
+});
+addEventListener("resize", scale);
+scale();
+(async () => { for (;;) { await refresh(); await new Promise(done => setTimeout(done, ASK)); } })();
+</script>
+</body>
+</html>

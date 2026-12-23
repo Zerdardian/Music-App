@@ -15,6 +15,7 @@ BIG = {"side": "Side by side", "middle": "In the middle", "turntable": "Record p
 EVENTS = {"list": "List", "bubbles": "Bubbles", "blocky": "Blocky", "arrivals": "Arrivals", "receipt": "Receipt", "guestbook": "Guest book",
           "line": "One line", "ticker": "Ticker"}           # of the events list (in queue.html)
 POLL = {"card": "Card", "bar": "One bar", "columns": "Columns", "blocky": "Blocky"}         # (in poll.html)
+CREDITS = {"roll": "Roll", "cards": "Song cards", "ticker": "Ticker"}                       # (in credits.html)
 SIDES = ("left", "right")
 BACK = range(101)               # of the background, in %
 # page -> {what's in the link: (what it is in "look" of its state, what it can be)}
@@ -30,6 +31,7 @@ WORDS = {"": {"look": ("layout", tuple(SONG)), "side": ("side", SIDES), "back": 
          "alert": {"side": ("from", ("left", "right", "top", "bottom")), "size": ("size", ("large", "small"))}}
 WORDS["events"] = WORDS["alert"]
 WORDS["wall"] = {"look": ("how", ("float", "rain", "pile"))}
+WORDS["credits"] = {"look": ("look", tuple(CREDITS)), "speed": ("speed", ("slow", "normal", "fast"))}
 
 
 def plain(name):

@@ -32,6 +32,7 @@ from .effects import Effects
 from .golive import GoLive
 from .eventlist import EventList
 from .polls import PollBox
+from .credits import CreditsSource
 from .queue import Queue
 from .scenes import Scenes
 from .server import Server
@@ -100,6 +101,7 @@ DEFAULTS = {"port": 8767,
             "eventlist_own_style": True,    # and for its list of what happened (/events/list)
             "chat_own_style": True,     # for the chat of Stream helper
             "poll_own_style": True,     # and for its polls and predictions
+            "credits_own_style": True,  # and for its credits
             "variations": [],       # the user's own ones of an alert, see variations.py
             "style": "standard",    # for all of them, see styles.py
             **dict.fromkeys(STYLE_OF, ""),      # one for only the song, the countdown, …
@@ -115,11 +117,12 @@ DEFAULTS = {"port": 8767,
             "undo": []}             # what effects.py still has to put back in OBS
 # part of a style -> page of the server, and the setting that turns the user's own CSS on
 PAGE_OF = {"song": "", "countdown": "countdown", "queue": "queue", "big": "big", "alert": "alert", "events": "events", "eventlist": "eventlist",
-           "chat": "chat", "poll": "poll"}      # (the page with one message, "chatone", has the CSS of "chat")
+           "chat": "chat", "poll": "poll", "credits": "credits"}      # (the page with one message, "chatone", has the CSS of "chat")
 OWN = {"song": "own_style", "countdown": "countdown_own_style", "queue": "queue_own_style", "big": "big_own_style",
        "alert": "alert_own_style", "events": "events_own_style",
-       "eventlist": "eventlist_own_style", "chat": "chat_own_style", "poll": "poll_own_style"}
-LOOKS_LIKE = {"events": "alert", "eventlist": "queue", "chat": "queue", "poll": "queue"}     # which part of a style those get
+       "eventlist": "eventlist_own_style", "chat": "chat_own_style", "poll": "poll_own_style",
+       "credits": "credits_own_style"}
+LOOKS_LIKE = {"events": "alert", "eventlist": "queue", "chat": "queue", "poll": "queue", "credits": "queue"}     # which part of a style those get
 OVER = 30                           # seconds that the text at the end shows
 LOOK = ("layout", "side", "opacity", "seconds", "paused", "progress", "picture", "example")
 DARK = {"text": "#ffffff", "soft": "#ffffffb8", "accent": "#1db954", "back": "18 20 26"}
@@ -163,7 +166,7 @@ class Overlay:
         start = int(time.time())
         self._number = start        # of the song
         self._picture = start       # of the profile picture
-        self._styles = dict.fromkeys((*PARTS, "events", "eventlist", "chat", "poll"), start)      # of the styling of each page
+        self._styles = dict.fromkeys((*PARTS, "events", "eventlist", "chat", "poll", "credits"), start)      # of the styling of each page
         self._started = 0.0
         self._counted = None        # the last countdown: {"left", "end", "began"}
         self._cover = 0             # 0 = no cover (yet), else it goes up when there's a new one
@@ -177,6 +180,7 @@ class Overlay:
         self.eventlist_styling = Styling(api, self._styled, "eventlist.scss")
         self.chat_styling = Styling(api, self._styled, "chat.scss")
         self.poll_styling = Styling(api, self._styled, "poll.scss")
+        self.credits_styling = Styling(api, self._styled, "credits.scss")
         self.queue = Queue(self)
         self.colors = DARK
         self.alerts = Alerts(self)
@@ -198,6 +202,8 @@ class Overlay:
         self.league_changed()
         self.poll = PollBox(self)
         api.share("polls", self.poll)
+        self.credits = CreditsSource(self)
+        api.share("credits", self.credits)
         api.share("event_list", self.event_list)
         api.on("song_started", self._song_started)
         self.effects = Effects(self)
@@ -243,6 +249,7 @@ class Overlay:
         self.wall_link = self._link("wall.html", self.chat_page + "/wall", "Emote wall")
         self.league_link = self._link("league.html", self.page + "league", "League of Legends")
         self.poll_link = self._link("poll.html", self.page + "poll", "Polls and predictions")
+        self.credits_link = self._link("credits.html", self.page + "credits", "Credits")
 
     def style_of(self, part):
         """The style that this part has: one of its own, or the one for all of them."""
@@ -291,7 +298,8 @@ class Overlay:
         """The user's own CSS for each page."""
         return {"song": self.styling, "countdown": self.count_styling, "queue": self.queue_styling,
                 "big": self.big_styling, "alert": self.alert_styling, "events": self.events_styling,
-                "eventlist": self.eventlist_styling, "chat": self.chat_styling, "poll": self.poll_styling}
+                "eventlist": self.eventlist_styling, "chat": self.chat_styling, "poll": self.poll_styling,
+                "credits": self.credits_styling}
 
     @property
     def own_variations(self):
@@ -422,6 +430,7 @@ class Overlay:
 
         self.chat_changed()
         self.poll_changed()
+        self.credits_changed()
         self.league_changed()
         self.server.states["eventlist"] = {**self.event_list.state(), "style": self._styles["eventlist"], "colors": colors}
         self.server.states["queue"] = {
@@ -439,6 +448,10 @@ class Overlay:
 
     def league_changed(self):
         self.server.states["league"] = {**self.league.state(), "colors": self.colors}
+
+    def credits_changed(self):
+        if hasattr(self, "credits"):
+            self.server.states["credits"] = {**self.credits.state(), "style": self._styles["credits"], "colors": self.colors}
 
     def poll_changed(self):
         self.server.states["poll"] = {**self.poll.state(), "style": self._styles["poll"], "colors": self.colors}

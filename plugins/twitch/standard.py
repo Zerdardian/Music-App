@@ -24,7 +24,7 @@ TEXTS_OF = {
     "queue": (("", ("queue", "queue_more", "queue_yours", "queue_empty", "queue_empty_closed")),),
     "when": (("", ("when", "when_yours")),),
     "wrongsong": (("", ("removed", "removed_link", "none_waiting", "paid_stays")),),
-    "skip": (("", ("skipped", "votes", "votes_mods", "voted", "just_skipped")),),
+    "skip": (("", ("skipped", "votes", "votes_mods", "voted", "just_skipped", "held")),),
     "requests": (("", ("requests_on", "requests_off")),)}
 OF_COMMANDS = {text for groups in TEXTS_OF.values() for _, them in groups for text in them}
 # The texts that mean that it worked: then more can happen

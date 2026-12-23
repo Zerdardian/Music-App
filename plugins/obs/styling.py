@@ -486,3 +486,22 @@ class Styling:
             self.changed()
         self.api.run_in_background(install, done)
         self.changed()
+
+
+CREDITS = """/* The credits of Stream helper: a source of its own in OBS (/credits, 1920 × 1080). This comes on top of the look you chose
+   there. The parts:
+
+   #roll  #rolling        Roll: everything that rolls up: h1 (the title), h2 (a heading), .item (a name or a song), small (for who)
+   #cards #top #deck      Song cards: .card with .cover, b (the song) and span (its artist); .card.thanks at the end
+   #ticker #line          Ticker: b (the title) and a span for each part
+
+   body.roll  body.cards  body.ticker     the look
+   body.shown                             while it rolls
+
+   var(--head)  the colour of the headings;  var(--accent)  var(--text)  var(--soft)   the colours
+   1rem is 10 pixels at 1080 high, and grows along with the size in OBS */
+
+#rolling h2 {
+  color: var(--accent);
+}
+"""

@@ -470,7 +470,8 @@ class OverlayWindow:
             style = plugin.style_of(part)
             page, link = {"song": ("", plugin.link), "countdown": ("countdown", plugin.count_link), "queue": ("queue", plugin.queue_link),
                           "big": ("big", plugin.big_link), "chat": ("chat", plugin.chat_link), "eventlist": ("eventlist", plugin.eventlist_link),
-                          "alert": ("", plugin.alert_link), "events": ("", plugin.events_link), "poll": ("poll", plugin.poll_link)}[part]
+                          "alert": ("", plugin.alert_link), "events": ("", plugin.events_link), "poll": ("poll", plugin.poll_link),
+                          "credits": ("credits", plugin.credits_link)}[part]
             look = plugin.server.states[page]["look"]
             # (Each alert has a look, side and size of its own.)
             words = {} if part in ("alert", "events") else {word: look[key] for word, (key, _) in WORDS[page].items()}
@@ -710,10 +711,21 @@ class OverlayWindow:
         ttk.Label(row, text="Styling of").pack(side="left", padx=(0, 10))
         self.which = tk.StringVar(self.win, OverlayWindow.last_style)
         self.style_frames = {}
-        for key, text in (("song", "The song"), ("countdown", "The countdown"), ("queue", "The queue"), ("big", "The big screen"),
-                          ("alert", "The alerts"), ("events", "Events"), ("eventlist", "Events list"), ("chat", "Chat"), ("poll", "Polls")):
-            ttk.Radiobutton(row, text=text, variable=self.which, value=key, takefocus=0,
-                            command=self._show_style).pack(side="left", padx=(0, 14))
+        parts = {"song": "The song", "countdown": "The countdown", "queue": "The queue", "big": "The big screen",
+                 "alert": "The alerts of sounds", "events": "The alerts of the stream", "eventlist": "The events list", "chat": "The chat",
+                 "poll": "Polls and predictions", "credits": "The credits"}
+        # (A list: they don't fit next to each other any more.)
+        chooser = ttk.Combobox(row, state="readonly", width=26, values=list(parts.values()))
+        chooser.pack(side="left")
+
+        def chosen(event=None):
+            chooser.selection_clear()
+            self.which.set(list(parts)[chooser.current()])
+            self._show_style()
+        chooser.bind("<<ComboboxSelected>>", chosen)
+        self.which.trace_add("write", lambda *a: chooser.current(list(parts).index(self.which.get())) if self.which.get() in parts else None)
+        chooser.current(list(parts).index(self.which.get()) if self.which.get() in parts else 0)
+        for key in parts:
             self.style_frames[key] = ttk.Frame(page)
         plugin, frames = self.plugin, self.style_frames
         left = ttk.Frame(frames["alert"])
@@ -735,7 +747,9 @@ class OverlayWindow:
             "chat": StyleEditor(plugin, frames["chat"], self.win, plugin.chat_styling, "chat_own_style",
                                 (styling.CHAT, "chat.html"), lambda: self._preview(plugin.chat_page)),
             "poll": StyleEditor(plugin, frames["poll"], self.win, plugin.poll_styling, "poll_own_style",
-                                (styling.POLL, "poll.html"), lambda: self._preview(plugin.poll.page))}
+                                (styling.POLL, "poll.html"), lambda: self._preview(plugin.poll.page)),
+            "credits": StyleEditor(plugin, frames["credits"], self.win, plugin.credits_styling, "credits_own_style",
+                                   (styling.CREDITS, "credits.html"), lambda: self._preview(plugin.credits.page))}
         self.variations = VariationPanel(plugin, frames["alert"], self.win, self.editors["alert"])
         left.pack(side="left", fill="both", expand=True)
         self._show_style()

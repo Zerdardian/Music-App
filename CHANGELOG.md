@@ -30,6 +30,8 @@ wasn't kept.
   the message. Nothing is sent anywhere. - 1.22.0
 - Starting soon can be started from the Stream Deck (the key Starting Soon of Stream helper's Stream Deck plugin), with what
   you chose last. - 1.22.0
+- Plugins can play a song with a fade and read the songs of a playlist (for the raid song and the credits of Stream helper
+  1.7.0). - 1.22.0
 
 ### 1.21.8 (2026-12-24)
 - An emote wall for your stream: OBS overlay 1.7.0 has a source of its own for it (/chat/wall), over your whole screen. Stream
@@ -421,6 +423,10 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 
 ### OBS overlay
 **1.8.0** (2026-12-24)
+- Credits: a source of its own (/credits, 1920 × 1080, see-through) for Stream helper 1.7.0, with who followed, subscribed,
+  raided, cheered, modded and chatted, and the songs of the stream. Three looks (a roll like a film, cards, a ticker along the
+  bottom; ?look=roll, cards or ticker) and its own styling. It rolls when the source is shown.
+- Settings › OBS › Styling chooses the source from a list now (the row of choices didn't fit any more).
 - Up next on the big screen (Big screen › Up next on the big screen): a column on the right or a strip at the bottom, with
   covers, who requested a song and how to request one. Departures shows it as more rows of its board. ?next=right, bottom or off.
 - League of Legends: a source of its own (/league, 800 × 200, see-through) for Stream helper 1.5.0: your rank in a hexagon of
@@ -563,6 +569,7 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 
 ### Twitch
 **1.10.3** (2026-12-24)
+- !skip can't skip the song Stream helper plays for raiders while it is held for them.
 - !sr takes a link to a song on SoundCloud too (needs the YouTube plugin 1.4.0): “Links to YouTube, Spotify and SoundCloud”.
 - For the Stream Deck plugin of Stream helper 1.6.0: a stream marker, and running an ad (Twitch asks for permission the first time).
 

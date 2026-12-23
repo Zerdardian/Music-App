@@ -548,12 +548,25 @@ class PluginAPI:
         """Skip to the next song, like the Next button."""
         self._app.next()
 
-    def play(self, path):
+    def play(self, path, list_id=None, fade=False):
+        """Play a song of the library: in that list (it goes on with the list after it), or else in its album or the library.
+        fade: the song that plays fades out first. False if the song isn't there."""
         app = self._app
-        if path in app.meta:
-            app.play_path(path, app.view_for_stats_song(path))
-            return True
-        return False
+        if path not in app.meta:
+            return False
+        view = self._view(list_id) if list_id is not None else None
+        view = view if list_id is not None and self.list_name(list_id) is not None else app.view_for_stats_song(path)
+        if fade:
+            stream.fade_to(app, lambda: app.play_path(path, view))
+        else:
+            app.play_path(path, view)
+        return True
+
+    def list_songs(self, list_id):
+        """The paths of the songs in a list (see list_menu), in its order; [] if it's gone."""
+        if self.list_name(list_id) is None:
+            return []
+        return [p for p in self._app._view_paths(self._view(list_id)) if p not in self._app._broken]
 
     def up_next(self, unloaded=False):
         """The paths of the songs waiting in Up next, in order. unloaded=True: also songs the

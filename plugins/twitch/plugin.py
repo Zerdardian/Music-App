@@ -970,8 +970,12 @@ class Twitch:
             answer(self.texts.say("just_skipped"), False)
         else:
             song = self.api.current_song()
+            held = self.api.shared("streamhelper", "held_song")      # (a song that welcomes raiders, say)
             if song is None:
                 answer(self.texts.say("nothing_playing"), False)
+            elif callable(held) and held() == song["path"]:
+                answer(self.texts.say("held", song), False)
+                song = None
         return song
 
     def skip_now(self, answer):

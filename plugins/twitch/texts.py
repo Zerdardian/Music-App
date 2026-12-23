@@ -115,7 +115,8 @@ GROUPS = (
         ("votes", "A viewer votes", "{votes} of {needed} votes to skip {song}.", (*SONG, "votes", "needed")),
         ("votes_mods", "A mod votes", "{votes} of {needed} mods to skip {song}.", (*SONG, "votes", "needed")),
         ("voted", "Voted before (comes first)", "You already voted.", (), PART),
-        ("just_skipped", "Skipped just before", "That song was just skipped already.", ()))),
+        ("just_skipped", "Skipped just before", "That song was just skipped already.", ()),
+        ("held", "It can't be skipped", "{song} welcomes the raiders: it can't be skipped.", SONG))),
     ("Channel points", (
         ("points_back", "Points given back (added)", "You got your {points} back.", (), PART),
         ("points_stuck", "Giving back didn't work (added)",
