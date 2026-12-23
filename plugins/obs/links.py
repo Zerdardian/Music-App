@@ -30,7 +30,7 @@ WORDS = {"": {"look": ("layout", tuple(SONG)), "side": ("side", SIDES), "back": 
                     "card": ("card", ("standard", "glass", "bare"))},
          "poll": {"look": ("look", tuple(POLL)), "side": ("side", ("left", "center", "right")), "back": ("back", BACK)},
          "alert": {"side": ("from", ("left", "right", "top", "bottom")), "size": ("size", ("large", "small"))}}
-WORDS["events"] = WORDS["alert"]
+WORDS["events"] = WORDS["leaguealerts"] = WORDS["alert"]
 WORDS["wall"] = {"look": ("how", ("float", "rain", "pile"))}
 WORDS["credits"] = {"look": ("look", tuple(CREDITS)), "speed": ("speed", ("slow", "normal", "fast"))}
 
@@ -62,7 +62,7 @@ def look(page, state, asked):
             found[key] = value
     if found and "look" in state:
         state = {**state, "look": {**state["look"], **found}}
-    if page in ("alert", "events") and "look" in asked and state.get("on"):
+    if page in ("alert", "events", "leaguealerts") and "look" in asked and state.get("on"):
         name = find(asked["look"], {one: one for one in state["variations"]})
         if name is not None:
             state = {**state, "variation": name, "base": state["variations"][name]}

@@ -528,3 +528,29 @@ LEAGUE = """/* League of Legends, from Stream helper: a source of its own in OBS
   letter-spacing: .1em;
 }
 """
+
+
+LEAGUEALERTS = """/* The alerts of League of Legends, from Stream helper: a source of their own in OBS (/league/alerts), such as a kill, a
+   pentakill or Victory. This comes on top of the standard look. The parts:
+
+   #panel     everything together, with the background
+   #picture   the sign
+   #title     the big line
+   #text      the line under it (#text b: the name)
+   #label     the small line above it, for some variations
+
+   body.card  body.unlocked  body.bubble  body.banner
+   body.letters  body.line           the variation, or yours
+   body.left  body.right  body.top  body.bottom
+                                     where it comes from
+   body.small                        the small one
+   body.shown                        it's visible (opacity of #panel)
+
+   var(--own)                        the colour of this alert
+   var(--accent)  var(--text)  var(--soft)   the colours
+   1rem is 10 pixels, and grows along with the size in OBS */
+
+body {
+  --round: 2.4rem;                   /* its corners */
+}
+"""

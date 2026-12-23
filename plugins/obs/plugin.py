@@ -98,6 +98,7 @@ DEFAULTS = {"port": 8767,
             "big_own_style": True,
             "alert_own_style": True,    # (its choices are those of the plugin that shows it)
             "events_own_style": True,   # the same for the alerts of Stream helper (follows, subs, …)
+            "leaguealerts_own_style": True,     # and for its alerts of League of Legends (/league/alerts)
             "eventlist_own_style": True,    # and for its list of what happened (/events/list)
             "chat_own_style": True,     # for the chat of Stream helper
             "poll_own_style": True,     # and for its polls and predictions
@@ -124,12 +125,12 @@ DEFAULTS = {"port": 8767,
             "undo": []}             # what effects.py still has to put back in OBS
 # part of a style -> page of the server, and the setting that turns the user's own CSS on
 PAGE_OF = {"song": "", "countdown": "countdown", "queue": "queue", "big": "big", "alert": "alert", "events": "events", "eventlist": "eventlist",
-           "chat": "chat", "poll": "poll", "credits": "credits", "league": "league"}      # (the page with one message, "chatone", has the CSS of "chat")
+           "chat": "chat", "poll": "poll", "credits": "credits", "league": "league", "leaguealerts": "leaguealerts"}      # (the page with one message, "chatone", has the CSS of "chat")
 OWN = {"song": "own_style", "countdown": "countdown_own_style", "queue": "queue_own_style", "big": "big_own_style",
        "alert": "alert_own_style", "events": "events_own_style",
        "eventlist": "eventlist_own_style", "chat": "chat_own_style", "poll": "poll_own_style",
-       "credits": "credits_own_style", "league": "league_own_style"}
-LOOKS_LIKE = {"events": "alert", "eventlist": "queue", "chat": "queue", "poll": "queue", "credits": "queue"}     # which part of a style those get
+       "credits": "credits_own_style", "league": "league_own_style", "leaguealerts": "leaguealerts_own_style"}
+LOOKS_LIKE = {"events": "alert", "leaguealerts": "alert", "eventlist": "queue", "chat": "queue", "poll": "queue", "credits": "queue"}     # which part of a style those get
 OVER = 30                           # seconds that the text at the end shows
 LOOK = ("layout", "side", "opacity", "seconds", "paused", "progress", "picture", "example")
 DARK = {"text": "#ffffff", "soft": "#ffffffb8", "accent": "#1db954", "back": "18 20 26"}
@@ -173,7 +174,7 @@ class Overlay:
         start = int(time.time())
         self._number = start        # of the song
         self._picture = start       # of the profile picture
-        self._styles = dict.fromkeys((*PARTS, "events", "eventlist", "chat", "poll", "credits", "league"), start)      # of the styling of each page
+        self._styles = dict.fromkeys((*PARTS, "events", "eventlist", "chat", "poll", "credits", "league", "leaguealerts"), start)      # of the styling of each page
         self._started = 0.0
         self._counted = None        # the last countdown: {"left", "end", "began"}
         self._cover = 0             # 0 = no cover (yet), else it goes up when there's a new one
@@ -184,6 +185,7 @@ class Overlay:
         self.queue_styling = Styling(api, self._styled, "queue.scss")
         self.alert_styling = Styling(api, self._styled, "alert.scss")
         self.events_styling = Styling(api, self._styled, "events.scss")
+        self.leaguealerts_styling = Styling(api, self._styled, "leaguealerts.scss")
         self.eventlist_styling = Styling(api, self._styled, "eventlist.scss")
         self.chat_styling = Styling(api, self._styled, "chat.scss")
         self.poll_styling = Styling(api, self._styled, "poll.scss")
@@ -193,6 +195,7 @@ class Overlay:
         self.colors = DARK
         self.alerts = Alerts(self)
         self.events = Alerts(self, "events")
+        self.league_alerts = Alerts(self, "leaguealerts")
         self.styles = Styles(api)
         self.server.style_for = self._style_for
         self.server.emblem = lambda tier: self.league.pictures.emblem(tier) if hasattr(self, "league") else None
@@ -200,6 +203,7 @@ class Overlay:
         self._make_link()
         api.share("alerts", self.alerts)
         api.share("events", self.events)
+        api.share("league_alerts", self.league_alerts)
         self.event_list = EventList(self)
         self.chat = ChatBox(self)
         api.share("chat", self.chat)
@@ -252,6 +256,7 @@ class Overlay:
         self.queue_link = self._link("queue.html", self.queue_page, "Queue")
         self.alert_link = self._link("alert.html", self.page + "alert", "Alerts")
         self.events_link = self._link("events.html", self.page + "events", "Alerts of Stream helper")
+        self.league_alerts_link = self._link("leaguealerts.html", self.page + "league/alerts", "League alerts of Stream helper")
         self.eventlist_link = self._link("eventlist.html", self.page + "events/list", "Events of Stream helper")
         self.chat_link = self._link("chat.html", self.chat_page, "Chat")
         self.chatone_link = self._link("chatone.html", self.chat_page + "/one", "One message of the chat")
@@ -308,14 +313,15 @@ class Overlay:
         return {"song": self.styling, "countdown": self.count_styling, "queue": self.queue_styling,
                 "big": self.big_styling, "alert": self.alert_styling, "events": self.events_styling,
                 "eventlist": self.eventlist_styling, "chat": self.chat_styling, "poll": self.poll_styling,
-                "credits": self.credits_styling, "league": self.league_styling}
+                "credits": self.credits_styling, "league": self.league_styling,
+                "leaguealerts": self.leaguealerts_styling}
 
     @property
     def own_variations(self):
         """The variations of an alert that the user made, and those of the style in use."""
         mine = self.settings["variations"]
         known = {one["id"] for one in mine}
-        return mine + [one for style in dict.fromkeys(self.style_of(part) for part in ("alert", "events"))
+        return mine + [one for style in dict.fromkeys(self.style_of(part) for part in ("alert", "events", "leaguealerts"))
                        for one in self.styles.variations(style) if one["id"] not in known]
 
     def edit_alert(self, name="", part="alert"):
@@ -401,6 +407,7 @@ class Overlay:
         self.colors = colors
         self.alerts.refresh()
         self.events.refresh()
+        self.league_alerts.refresh()
         state = {"song": song is not None, "id": self._number, "cover": self._cover, "colors": colors,
                  "style": self._styles["song"],
                  "look": {key: self.settings[key] for key in LOOK}}

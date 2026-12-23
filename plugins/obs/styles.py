@@ -10,7 +10,7 @@ import time
 from .variations import clean
 
 PARTS = ("song", "countdown", "queue", "big", "alert")
-STYLE_OF = ("song_style", "countdown_style", "queue_style", "big_style", "chat_style", "alert_style", "events_style", "eventlist_style", "poll_style", "credits_style")      # the settings with a style for one part ("": as the rest)
+STYLE_OF = ("song_style", "countdown_style", "queue_style", "big_style", "chat_style", "alert_style", "events_style", "eventlist_style", "poll_style", "credits_style", "leaguealerts_style")      # the settings with a style for one part ("": as the rest)
 MOST = 300_000              # characters in the file of a style
 KIND = "music-player-obs-style"
 _IMPORT = re.compile(r"@import\s+(?:url\([^)]*\)|\"[^\"]*\"|'[^']*')[^;]*;")

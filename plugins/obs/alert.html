@@ -335,7 +335,8 @@ const BLOCKY = { follow: "joined", sub: "toast", gift: "toast", goal: "toast", r
 const HEADS = { goal: "Goal reached!", toast: "Advancement made!", challenge: "Challenge complete!" };
 const TALL = ["spire", "trading"];           // cards: they need more room than one line
 const asked = new URLSearchParams(location.search), preview = asked.has("preview");
-const PART = location.pathname.replace(/\/+$/, "").endsWith("/events") ? "/events" : "/alert";    // (the alerts of Stream helper have their own)
+const PATH = location.pathname.replace(/\/+$/, "");
+const PART = PATH.endsWith("/events") ? "/events" : PATH.endsWith("/league/alerts") || PATH.endsWith("/leaguealerts") ? "/league/alerts" : "/alert";    // (the alerts of Stream helper have their own)
 if (preview) document.documentElement.classList.add("preview");
 const opened = performance.now();
 let shown = 0, style = 0, timers = [], base = "card", classes = ["card"];

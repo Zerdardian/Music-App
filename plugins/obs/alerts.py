@@ -1,6 +1,7 @@
 """Alerts in OBS for other plugins, such as a sound that a viewer played. They get this object with
 api.shared("obs", "alerts") (None while this plugin is off), and decide what's shown and when. The alerts of Stream helper (follows,
-subs, raids, …) have a source of their own: api.shared("obs", "events"), the same kind of object with part "events"."""
+subs, raids, …) have a source of their own: api.shared("obs", "events"), the same kind of object with part "events"; and its alerts of
+League of Legends one more: api.shared("obs", "league_alerts"), part "leaguealerts" (at /league/alerts)."""
 
 import time
 from urllib.parse import quote
@@ -30,12 +31,12 @@ class Alerts:
     @property
     def link(self):
         """For the source in OBS."""
-        return self.plugin.alert_link if self.part == "alert" else self.plugin.events_link
+        return {"alert": self.plugin.alert_link, "events": self.plugin.events_link}.get(self.part) or self.plugin.league_alerts_link
 
     @property
     def page(self):
         """The same for a browser; with ?preview it shows examples."""
-        return self.plugin.page + self.part
+        return self.plugin.page + ("league/alerts" if self.part == "leaguealerts" else self.part)
 
     @property
     def watched(self):

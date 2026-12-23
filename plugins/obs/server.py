@@ -12,12 +12,12 @@ from . import links
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGES = {"": "overlay.html", "countdown": "countdown.html", "big": "big.html",         # address -> file
-         "queue": "queue.html", "alert": "alert.html", "events": "alert.html",      # (events: the alerts of Stream helper)
+         "queue": "queue.html", "alert": "alert.html", "events": "alert.html", "leaguealerts": "alert.html",      # (events: the alerts of Stream helper)
          "eventlist": "queue.html",                         # (its list, at /events/list)
          "chat": "chat.html", "chatone": "chat.html",       # (the last one is at /chat/one)
          "poll": "poll.html", "wall": "wall.html", "league": "league.html",
          "credits": "credits.html"}         # (the emote wall, at /chat/wall)
-NAMES = {"/events/list": "/eventlist", "/chat/one": "/chatone", "/chat/wall": "/wall"}
+NAMES = {"/events/list": "/eventlist", "/league/alerts": "/leaguealerts", "/chat/one": "/chatone", "/chat/wall": "/wall"}
 FONTS = {"PixelifySans.ttf": "font/ttf"}        # (in fonts: free ones that go with a look)
 SHARED = {"/shared.css": "text/css; charset=utf-8", "/shared.js": "text/javascript; charset=utf-8"}      # (what several pages have)
 LOCAL = {"127.0.0.1", "localhost"}
@@ -42,7 +42,7 @@ class Server:
         self.cover = (0, None)       # (song number, PNG bytes or None)
         self.covers = {}             # of the songs in the queue: number -> JPEG bytes
         self.picture = None          # of who requested the song: PNG bytes or None
-        self.pictures = {"alert": (0, None), "events": (0, None)}  # of an alert: (its number, (bytes, its kind) or None)
+        self.pictures = {"alert": (0, None), "events": (0, None), "leaguealerts": (0, None)}  # of an alert: (its number, (bytes, its kind) or None)
         self.asked = {}              # page -> when OBS last asked for it (a preview doesn't count)
         self._server = None
 
@@ -93,7 +93,7 @@ class Server:
                 if path.startswith("/league/emblem/"):
                     png = owner.emblem(path.rpartition("/")[2]) if owner.emblem is not None else None
                     return self.answer(200, png, "image/png") if png else self.answer(404)
-                if path.startswith(("/alert/picture/", "/events/picture/")):
+                if path.startswith(("/alert/picture/", "/events/picture/", "/leaguealerts/picture/")):
                     number, picture = owner.pictures[path.split("/")[1]]
                     return self.answer(200, *picture) if picture and path.endswith(f"/{number}") else self.answer(404)
                 page, _, what = path.strip("/").rpartition("/")

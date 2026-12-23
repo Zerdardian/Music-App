@@ -443,6 +443,9 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
   ?queue=solo or flex in the link. Needs Stream helper 1.7.0.
 - League ranks: your profile icon and Riot ID under the rank (a tick turns it off).
 - The League source has pictures of its three looks, for the page League in OBS of Stream helper.
+- League alerts: a source of their own (/league/alerts, 1920 × 1080, see-through) for the alerts of League of Legends of
+  Stream helper 1.7.0, such as a kill, a pentakill or Victory: its own place, size and style (Styling › League alerts). While
+  it isn't in a scene, they show in the alerts source of Sound effects, as before.
 - Settings › OBS › Styling › League of Legends: three cards (Standard, Glass, Bare; ?card= in the link), the queue, the
   emblems, champion pictures or only their name, your own CSS like every other source, and Try it: an example rank in OBS
   for 30 seconds, without a key.

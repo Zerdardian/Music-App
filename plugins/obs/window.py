@@ -470,11 +470,11 @@ class OverlayWindow:
             style = plugin.style_of(part)
             page, link = {"song": ("", plugin.link), "countdown": ("countdown", plugin.count_link), "queue": ("queue", plugin.queue_link),
                           "big": ("big", plugin.big_link), "chat": ("chat", plugin.chat_link), "eventlist": ("eventlist", plugin.eventlist_link),
-                          "alert": ("", plugin.alert_link), "events": ("", plugin.events_link), "poll": ("poll", plugin.poll_link),
+                          "alert": ("", plugin.alert_link), "events": ("", plugin.events_link), "leaguealerts": ("", plugin.league_alerts_link), "poll": ("poll", plugin.poll_link),
                           "credits": ("credits", plugin.credits_link), "league": ("league", plugin.league_link)}[part]
             look = plugin.server.states[page]["look"]
             # (Each alert has a look, side and size of its own.)
-            words = {} if part in ("alert", "events") else {word: look[key] for word, (key, _) in WORDS[page].items()}
+            words = {} if part in ("alert", "events", "leaguealerts") else {word: look[key] for word, (key, _) in WORDS[page].items()}
             self.win.clipboard_clear()
             self.win.clipboard_append(link + write(**{**words, "style": style[3:-5] if style.startswith("my:") else style}))
             button.configure(text="Copied")
@@ -713,7 +713,8 @@ class OverlayWindow:
         self.style_frames = {}
         parts = {"song": "The song", "countdown": "The countdown", "queue": "The queue", "big": "The big screen",
                  "alert": "The alerts of sounds", "events": "The alerts of the stream", "eventlist": "The events list", "chat": "The chat",
-                 "poll": "Polls and predictions", "credits": "The credits", "league": "League of Legends"}
+                 "poll": "Polls and predictions", "credits": "The credits", "league": "League of Legends",
+                 "leaguealerts": "League alerts"}
         # (A list: they don't fit next to each other any more.)
         chooser = ttk.Combobox(row, state="readonly", width=26, values=list(parts.values()))
         chooser.pack(side="left")
@@ -743,6 +744,8 @@ class OverlayWindow:
                                  (styling.ALERT, "alert.html"), lambda: self._preview(plugin.alerts.page)),
             "events": StyleEditor(plugin, frames["events"], self.win, plugin.events_styling, "events_own_style",
                                   (styling.EVENTS, "alert.html"), lambda: self._preview(plugin.events.page)),
+            "leaguealerts": StyleEditor(plugin, frames["leaguealerts"], self.win, plugin.leaguealerts_styling, "leaguealerts_own_style",
+                                        (styling.LEAGUEALERTS, "alert.html"), lambda: self._preview(plugin.league_alerts.page)),
             "eventlist": StyleEditor(plugin, frames["eventlist"], self.win, plugin.eventlist_styling, "eventlist_own_style",
                                      (styling.EVENTLIST, "queue.html"), lambda: self._preview(plugin.event_list.page)),
             "chat": StyleEditor(plugin, frames["chat"], self.win, plugin.chat_styling, "chat_own_style",

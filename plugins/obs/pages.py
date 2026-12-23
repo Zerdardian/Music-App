@@ -13,7 +13,7 @@ from .styles import PARTS, READY, STYLE_OF, with_own
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OWN = ("own_style", "countdown_own_style", "queue_own_style", "big_own_style",      # settings
-       "alert_own_style", "events_own_style", "eventlist_own_style", "chat_own_style", "poll_own_style", "credits_own_style", "league_own_style")
+       "alert_own_style", "events_own_style", "eventlist_own_style", "chat_own_style", "poll_own_style", "credits_own_style", "league_own_style", "leaguealerts_own_style")
 WIDTH = 570                     # of longer texts
 VOLUMES = (None, 100, 90, 80, 70, 60, 50, 40, 30, 20, 10, 0)
 FADES = {0: "None: to the very end", 3: "The last 3 seconds", 5: "The last 5 seconds", 8: "The last 8 seconds",
@@ -432,7 +432,8 @@ class SwitchesPage:
 # The sources that can have a style of their own, see styles.STYLE_OF.
 SOURCES = {"song": "The song", "countdown": "The countdown", "queue": "The queue", "big": "The big screen", "chat": "The chat",
            "alert": "Alerts of sounds", "events": "Alerts of the stream", "eventlist": "The events list",
-           "poll": "Polls and predictions", "credits": "The credits"}
+           "poll": "Polls and predictions", "credits": "The credits",
+           "leaguealerts": "League alerts"}
 
 
 class StylesPage:
