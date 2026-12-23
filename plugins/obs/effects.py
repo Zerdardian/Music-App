@@ -72,6 +72,13 @@ class Effects:
         """The microphones in OBS (as known after look())."""
         return [name for name, kind in self.known["inputs"].items() if "input_capture" in kind]
 
+    def sounds(self):
+        """The sources in OBS that can be heard (microphones, desktop and app audio, and what OBS told the level of): for level()."""
+        connection = self.plugin.scenes.connection
+        heard = set(getattr(connection, "levels", None) or ())
+        return [name for name, kind in self.known["inputs"].items()
+                if kind.startswith(("wasapi_", "pulse_", "coreaudio_", "alsa_", "jack_")) or name in heard]
+
     def level(self, name):
         """(How loud this source is now, 0 to 1, or None if that isn't known; is it muted, None: not known yet.) Needs listen()."""
         connection = self.plugin.scenes.connection

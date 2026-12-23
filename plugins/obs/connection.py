@@ -271,7 +271,8 @@ class Connection:
             levels = {}
             for one in data.get("inputs") or ():
                 peaks = [channel[1] for channel in one.get("inputLevelsMul") or () if len(channel) > 1]
-                levels[one.get("inputName", "")] = max(peaks, default=0.0)
+                if peaks:                   # (a source without sound has no channels)
+                    levels[one.get("inputName", "")] = max(peaks)
             self.levels, self.levels_at = levels, time.monotonic()
         elif kind == "InputMuteStateChanged":
             self._tell("muted", data["inputName"], bool(data["inputMuted"]))
