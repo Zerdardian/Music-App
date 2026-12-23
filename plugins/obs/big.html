@@ -132,6 +132,31 @@ body.cassette.counting #title, body.cassette.counting #artist { display: none; }
 body.cassette #next { display: -webkit-box; margin-top: 3rem; font-size: 4rem; line-height: 1.4; color: var(--soft); }
 #next[hidden] { display: none !important; }
 [hidden] { display: none !important; }
+/* Up next (1.8.0): a column on the right, or a strip at the bottom. Its parts: .next, .next-head, .next-song, .next-ask */
+.next { position: absolute; display: none; z-index: 2; color: #fff; --soft: #ffffffb8; }
+.next-head { font-size: 2.6rem; letter-spacing: .3rem; text-transform: uppercase; color: var(--soft); }
+.next-song { display: flex; align-items: center; gap: 2rem; min-width: 0; }
+.next-song img, .next-song .no-cover { flex: none; width: 9rem; height: 9rem; border-radius: 1rem; object-fit: cover; background: var(--accent); }
+.next-song .words { min-width: 0; }
+.next-song .title { font-size: 3.4rem; font-weight: 600; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.next-song .by { font-size: 2.6rem; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.next-song .who::before { content: " · ♥ "; color: var(--accent); }
+.next-ask { font-size: 2.8rem; color: var(--accent); }
+.next-ask b { font-weight: 700; }
+body.next-right .next { display: flex; flex-direction: column; justify-content: center; gap: 3.4rem; top: 0; right: 0; bottom: 0; width: 52rem; padding: 0 5rem;
+                        background: rgb(0 0 0 / .45); }
+body.next-bottom .next { display: flex; align-items: center; gap: 6rem; left: 0; right: 0; bottom: 0; height: 17rem; padding: 0 8rem; background: rgb(0 0 0 / .45); }
+body.next-bottom .next-song { flex: 0 1 46rem; }
+body.next-bottom .next-song img, body.next-bottom .next-song .no-cover { width: 9rem; height: 9rem; }
+body.next-bottom .next-ask { margin-left: auto; flex: none; }
+html body.next-right #panel { right: 52rem; transform: scale(.8); }
+html body.next-bottom #panel { bottom: 17rem; transform: scale(.84); }
+body.next-right #board, body.next-bottom #board { transform: none; }
+body.departures .next, body.next-right.departures .next, body.next-bottom.departures .next { display: none; }
+html body.departures #panel { right: 0; bottom: 0; transform: none; }
+body.blocky .next { font-family: "Pixelify Sans", Consolas, monospace; background: rgb(20 26 58 / .7); }
+body.blocky .next-song img, body.blocky .next-song .no-cover { border-radius: 0; }
+body.none .next { text-shadow: 0 .3rem .8rem #000; }
 
 /* end of parts */
 
@@ -160,6 +185,7 @@ html.preview { background: linear-gradient(120deg, #35506b, #6b4a63 55%, #97724f
     <div id="next" class="line" hidden></div>
   </div>
 </div>
+<div id="upnext" class="next" hidden><div class="next-head">Up next</div><div id="upsongs"></div><div class="next-ask" hidden></div></div>
 <script src="/shared.js"></script>
 <script>
 "use strict";
@@ -213,6 +239,7 @@ async function refresh() {
     const answer = await fetch("/big/state" + location.search, { cache: "no-store" });
     now = await answer.json();
     if (preview && !now.song) now = { ...now, song: true, id: 0, cover: 0, title: "Song title", artist: "Artist", album: "Album", next: now.next.length ? now.next : [{ title: "The next song", who: "Viewer" }],
+                                      upnext: now.upnext && (now.upnext.songs.length || now.upnext.command) ? now.upnext : { songs: [{ title: "The next song", artist: "Artist", who: "Viewer", cover: 0 }], command: "!sr" },
                                       position: 70, length: 180, playing: false };
     got = performance.now();
     if (now.style !== style) {
@@ -253,8 +280,14 @@ function draw() {
     body.classList.toggle("long", !over && time.length > 5);
   }
   const at = now.song && now.length ? Math.min(now.length, now.position + (now.playing ? since : 0)) : 0, far = now.length ? at / now.length : 0;
-  const next = now.next || [];
-  $("next").hidden = look !== "cassette" || !next.length;
+  const up = now.upnext || { songs: [], command: "" }, where = ["right", "bottom"].includes(now.look.next) ? now.look.next : "";
+  const strip = !!where && (up.songs.length > 0 || !!up.command);
+  body.classList.toggle("next-right", strip && where === "right");
+  body.classList.toggle("next-bottom", strip && where === "bottom");
+  $("upnext").hidden = !strip;
+  if (strip) upnext(up);
+  const next = strip ? up.songs : now.next || [];
+  $("next").hidden = look !== "cassette" || !next.length || strip;
   if (next.length) $("next").textContent = "Next: " + next[0].title;
   if (look === "turntable") $("arm").style.setProperty("--far", far.toFixed(3));
   if (look === "cassette") {
@@ -265,7 +298,8 @@ function draw() {
     const head = count ? [over ? count.end : count.text, over ? "" : $("time").textContent] : ["Now playing", now.length ? "-" + clock(now.length - at) : ""];
     const row = (tell, song) => ({ parts: [{ name: "tell", text: tell }, { name: "name", size: WIDE[0], text: song ? song.title : "" }, { name: "for", size: WIDE[1], text: song ? song.who : "" }] });
     board.set([{ parts: [{ name: "tell", text: head[0] }, { name: "time", size: 8, text: head[1].padStart(8) }] },
-      row("Now", now.song && { title: now.title, who: now.requester || "" }), row("Next", next[0]), row("", next[1]), row("", next[2])], body.classList.contains("shown"));
+      row("Now", now.song && { title: now.title, who: now.requester || "" }),
+      ...Array.from({ length: Math.max(3, strip ? next.length : 0) }, (_, i) => row(i ? "" : "Next", next[i]))], body.classList.contains("shown"));
   }
   $("likes").hidden = !now.likes;
   if (now.likes) $("likes").textContent = now.likes;
@@ -276,6 +310,50 @@ function draw() {
   }
   $("bar").hidden = $("times").hidden = !now.length;
   body.classList.toggle("shown", !!(now.song || count));
+}
+
+let upShown = "";
+function upnext(up) {
+  const key = JSON.stringify(up);
+  if (key === upShown) return;
+  upShown = key;
+  const box = $("upsongs");
+  box.textContent = "";
+  box.style.display = "contents";
+  for (const song of up.songs) {
+    const one = document.createElement("div"), words = document.createElement("div"), title = document.createElement("div"), by = document.createElement("div");
+    one.className = "next-song";
+    words.className = "words";
+    let picture;
+    if (song.cover) {
+      picture = document.createElement("img");
+      picture.src = "/queue/cover/" + song.cover;
+    } else {
+      picture = document.createElement("div");
+      picture.className = "no-cover";
+    }
+    title.className = "title";
+    title.textContent = song.title;
+    by.className = "by";
+    by.textContent = song.artist || "";
+    if (song.who) {
+      const who = document.createElement("span");
+      who.className = "who";
+      who.textContent = song.who;
+      by.append(who);
+    }
+    words.append(title, by);
+    one.append(picture, words);
+    box.append(one);
+  }
+  const ask = document.querySelector(".next-ask");
+  ask.hidden = !up.command;
+  ask.textContent = "";
+  if (up.command) {
+    const b = document.createElement("b");
+    b.textContent = up.command;
+    ask.append(b, " to request a song");
+  }
 }
 
 addEventListener("resize", scale);

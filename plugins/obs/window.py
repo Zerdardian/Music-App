@@ -72,6 +72,12 @@ BIG_BACKS = {"cover": "The cover, blurred", "color": "The colour of the cover", 
 BIG_TICKS = {"big_count": "Show the countdown (“Starting soon” or a break)",
              "big_album": "Show the album",
              "big_likes": "Show the likes from chat (with the Twitch plugin)"}
+BIG_NEXT = {"big_next_where": ("Where", {"right": "On the right", "bottom": "At the bottom"}),
+            "big_next_songs": ("How many songs", {n: str(n) for n in (1, 2, 3, 4, 5)}),
+            "big_next_what": ("Which songs", {"all": "Up next, then the list", "queued": "Only Up next", "requests": "Only requests"})}
+BIG_NEXT_TICKS = {"big_next": "Show what comes next",
+                  "big_next_who": "Who requested it, with ♥",
+                  "big_next_how": "“!sr to request a song” while requests are open"}
 
 
 class StyleEditor:
@@ -684,6 +690,17 @@ class OverlayWindow:
                   text="Choose “None” for your own picture or video behind it: put this source above it in OBS. Record player and Blocky "
                        "have a background of their own, and in Whole cover it's always the cover.").pack(
             anchor="w", pady=(12, 0))
+        self._heading(page, "UP NEXT ON THE BIG SCREEN")
+        left, right = self._halves(page)
+        self._ticks(left, {"big_next": BIG_NEXT_TICKS["big_next"]})
+        for key, (label, values) in BIG_NEXT.items():
+            self._choice_row(left, key, label, values, 22)
+        self._ticks(right, {key: text for key, text in BIG_NEXT_TICKS.items() if key != "big_next"})
+        ttk.Label(right, style="Muted.TLabel", wraplength=WIDTH // 2 - 20, justify="left",
+                  text="As the queue source does: also when no songs wait, as long as !sr takes songs.").pack(anchor="w", pady=(8, 0))
+        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
+                  text="For one source only, put it in its link: …/big?next=right, next=bottom or next=off. The same for every look; "
+                       "Departures shows it as more rows of its board.").pack(anchor="w", pady=(10, 0))
 
     # ------------------------------------------------------------ Styling
     def _build_styling(self, page):

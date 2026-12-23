@@ -9,6 +9,11 @@ wasn't kept.
 
 ## Music Player
 
+### 1.22.0 (2026-12-24)
+- Up next on the big screen: OBS overlay 1.8.0 shows the songs that come next on the big screen, in a column on the right or
+  a strip at the bottom, with who requested them and “!sr to request a song” while requests are open. In every look;
+  ?next=right, bottom or off in the link. - 1.22.0
+
 ### 1.21.8 (2026-12-24)
 - An emote wall for your stream: OBS overlay 1.7.0 has a source of its own for it (/chat/wall), over your whole screen. Stream
   helper 1.4.0 sends the emotes of chat there: they float up, rain down or pile up, and a burst when many viewers use the same
@@ -398,6 +403,10 @@ wasn't kept.
 A plugin to download, with a changelog of its own: https://github.com/Zerdardian/Music-App-SoundEffects
 
 ### OBS overlay
+**1.8.0** (2026-12-24)
+- Up next on the big screen (Big screen › Up next on the big screen): a column on the right or a strip at the bottom, with
+  covers, who requested a song and how to request one. Departures shows it as more rows of its board. ?next=right, bottom or off.
+
 **1.7.0** (2026-12-24)
 - The emote wall of Stream helper: a source of its own (/chat/wall, 1920 × 1080, see-through), where emotes of chat float up,
   rain down or pile up, and a burst comes large with how many used it. ?look=rain (or float, pile) in its link chooses for that

@@ -22,7 +22,7 @@ WORDS = {"": {"look": ("layout", tuple(SONG)), "side": ("side", SIDES), "back": 
          "countdown": {"look": ("look", tuple(COUNTDOWN)), "side": ("side", ("left", "center", "right")), "back": ("back", BACK)},
          "queue": {"look": ("layout", tuple(QUEUE)), "order": ("order", ("down", "up")), "side": ("side", SIDES), "back": ("back", BACK)},
          "eventlist": {"look": ("layout", tuple(EVENTS)), "side": ("side", SIDES), "back": ("back", BACK)},
-         "big": {"look": ("look", tuple(BIG)), "back": ("back", ("cover", "color", "dark", "none"))},
+         "big": {"look": ("look", tuple(BIG)), "back": ("back", ("cover", "color", "dark", "none")), "next": ("next", ("right", "bottom", "off"))},
          "chat": {"look": ("look", ("clean", "bubbles", "panel", "blocky")), "new": ("new", ("bottom", "top"))},
          "chatone": {"look": ("look", ("clean", "bubbles", "panel", "blocky"))},
          "poll": {"look": ("look", tuple(POLL)), "side": ("side", ("left", "center", "right")), "back": ("back", BACK)},

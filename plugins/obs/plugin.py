@@ -86,6 +86,12 @@ DEFAULTS = {"port": 8767,
             "big_count": True, "big_album": True, "big_likes": True,
             "big_look": "side",     # one of links.BIG
             "big_back": "cover",    # cover (blurred), color (of the cover), dark or none
+            "big_next": False,      # Up next on the big screen (1.8.0)
+            "big_next_where": "right",      # right or bottom
+            "big_next_songs": 3,
+            "big_next_what": "all",         # as queue_what
+            "big_next_who": True,
+            "big_next_how": True,           # “!sr to request a song” while requests are open
             "big_own_style": True,
             "alert_own_style": True,    # (its choices are those of the plugin that shows it)
             "events_own_style": True,   # the same for the alerts of Stream helper (follows, subs, …)
@@ -404,8 +410,9 @@ class Overlay:
             **big, "style": self._styles["big"], "album": song["album"] if song else "",
             "likes": likes.get("count", 0) if self.settings["big_likes"] else 0,
             "count": count if self.settings["big_count"] else None,
-            "requester": request["user"] if self.settings["requester"] else "", "next": self.queue.next,
-            "look": {"look": self.settings["big_look"], "album": self.settings["big_album"], "back": self.settings["big_back"]}}
+            "requester": request["user"] if self.settings["requester"] else "", "next": self.queue.next, "upnext": self.queue.big,
+            "look": {"look": self.settings["big_look"], "album": self.settings["big_album"], "back": self.settings["big_back"],
+                     "next": self.settings["big_next_where"] if self.settings["big_next"] else "off"}}
 
         self.chat_changed()
         self.poll_changed()

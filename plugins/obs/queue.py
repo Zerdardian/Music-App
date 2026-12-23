@@ -23,6 +23,7 @@ class Queue:
         self._looking = False
         self._state = {"on": False, "songs": [], "more": 0, "command": ""}
         self.next = []                  # what comes after this song, for the big screen: [{"title", "who"}]
+        self.big = {"songs": [], "command": ""}     # Up next on the big screen: {"songs": [{"id", "cover", "title", "artist", "who"}], "command"}
 
     def _requests(self):
         """({path: who requested it}, how to request a song or ""), from the Twitch plugin."""
@@ -45,7 +46,7 @@ class Queue:
     def _make(self):
         settings = self.plugin.settings
         asked, command = self._requests()
-        everything = self.api.coming_up(max(NEXT, settings["queue_songs"]))
+        everything = self.api.coming_up(max(NEXT, settings["queue_songs"], settings["big_next_songs"]))
         waiting = [s for s in everything if s["queued"]]
         songs = everything[:max(len(waiting), settings["queue_songs"])]
         requested = [s for s in waiting if s["path"] in asked]
@@ -63,8 +64,19 @@ class Queue:
         shown = songs[:settings["queue_songs"]]
         about = [(song, self._about(song["path"])) for song in shown]
         on = bool(shown) or bool(command) and settings["queue_open"]      # (open for requests: it stays, also without songs)
-        if shown:
-            self._find([song["path"] for song in shown])
+        big = []
+        if settings["big_next"]:
+            what = settings["big_next_what"]
+            big = (everything if what == "all" else waiting if what == "queued" else requested)[:settings["big_next_songs"]]
+            known = {song["path"]: one for song, one in about}
+            self.big = {"command": command if settings["big_next_how"] else "",
+                        "songs": [{"id": one["id"], "cover": one["cover"], "title": song["title"], "artist": song["artist"],
+                                   "who": asked.get(song["path"], "") if settings["big_next_who"] else ""}
+                                  for song in big for one in [known.get(song["path"]) or self._about(song["path"])]]}
+        else:
+            self.big = {"songs": [], "command": ""}
+        if shown or big:
+            self._find([song["path"] for song in shown + big])
         return {"on": on, "more": max(0, len(waiting) - len(shown)), "command": command if settings["queue_how"] else "",
                 "songs": [{"id": known["id"], "cover": known["cover"], "title": song["title"], "artist": song["artist"],
                            "fresh": song["path"] in fresh,
