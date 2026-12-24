@@ -127,7 +127,7 @@ class Alerts:
         card: for the Spire card, {"orb" (its number), "plate" (such as "Sub"), "plus" (upgraded: a resub), "tint" (red, green, blue,
         purple or orange), "count" (how many: of gifts or Bits, for Blocky)};
         video: the path of an MP4 (without sound) that plays instead of the picture: ready(number) says when the source has it;
-        only_video: show nothing but the video; video_from: seconds into it where it begins; motion: how one with a video comes in and goes,
+        only_video: show nothing but the video (True), or the video filling the whole source ("full"); video_from: seconds into it where it begins; motion: how one with a video comes in and goes,
         {"in", "out" (each one of MOVES), "time" (seconds)}, or None: as its variation does (it goes when its video ends); fit: "whole"
         (all of the video, the box has its shape) or "fill" (16:9, the edges cut off); box: which source shows it (see box_key), each box shows its own alerts.
         Returns its number, for end()."""
@@ -146,7 +146,7 @@ class Alerts:
             self.plugin.server.ready.discard(old)
         alert = {"id": self._number, "title": str(title), "text": str(text), "user": str(user), "icon": str(icon),
                        "picture": self._number if picture is not None else 0, "video": self._number if video else 0,
-                       "only": bool(video and only_video),
+                       "only": bool(video and only_video), "full": bool(video and only_video == "full"),
                        "motion": {"in": str(motion.get("in", "fade")) if motion.get("in") in MOVES else "none",
                                   "out": str(motion.get("out", "fade")) if motion.get("out") in MOVES else "none",
                                   "time": round(min(5.0, max(0.05, float(motion.get("time") or .7))), 2)} if video and motion else None,

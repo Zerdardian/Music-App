@@ -310,6 +310,12 @@ body.still, body.still * { transition: none !important; animation: none !importa
 html body #panel > #picture.video { display: flex; width: auto; aspect-ratio: 16 / 9; min-width: 0; background: #000; box-shadow: none; animation: none; }
 #picture video { width: 100%; height: 100%; object-fit: cover; }
 #picture.whole video { object-fit: contain; }           /* the whole video: the box has its shape (see fitting()) */
+/* only the video, filling the source: all of its width and height, nothing around it (the whole video keeps its shape in it) */
+html body.fullvideo #panel { position: fixed; inset: 0; margin: 0; padding: 0; border: none; border-radius: 0; background: none; box-shadow: none;
+                             max-width: none; width: auto; height: auto; }
+html body.fullvideo #panel > :not(#picture) { display: none !important; }
+html body.fullvideo #panel > #picture.video { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; border: none;
+                                              border-radius: 0; box-shadow: none; background: none; }
 /* one with a video that moves in and out its own way (see MOVES): the script does it, in place of how its variation comes in */
 html body.moves #panel { transition: none; opacity: 1; transform: none; clip-path: none; }
 /* only the video: nothing else, in the middle, with a soft edge */
@@ -407,8 +413,8 @@ function vanish() {
 function fitting(state, video) {
   const box = $("picture"), whole = state.fit !== "fill", shape = whole && video.videoWidth ? video.videoWidth / video.videoHeight : 16 / 9;
   box.classList.toggle("whole", whole);
-  box.style.aspectRatio = String(shape);
-  box.style.width = state.only ? `min(92vw, ${(92 * shape).toFixed(2)}vh)` : "";
+  box.style.aspectRatio = state.full ? "" : String(shape);
+  box.style.width = state.only && !state.full ? `min(92vw, ${(92 * shape).toFixed(2)}vh)` : "";
 }
 
 // The video of an alert: loaded when the alert comes, so it can tell the player it's ready (the sound waits for that).
@@ -645,7 +651,8 @@ function start(state) {
   body.style.setProperty("--own", state.rare ? "" : state.color || "");
   if (!state.color || state.rare) body.style.removeProperty("--own");
   load(state);
-  body.classList.toggle("onlyvideo", !!(film && state.only));
+  body.classList.toggle("onlyvideo", !!(film && state.only && !state.full));
+  body.classList.toggle("fullvideo", !!(film && state.full));
   moving = film && state.motion ? state.motion : null;
   $("panel").getAnimations().forEach(one => one.cancel());
   if (!!moving !== body.classList.contains("moves")) {      // (no movement from the old way to the new one)
