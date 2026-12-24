@@ -309,9 +309,9 @@ body.still, body.still * { transition: none !important; animation: none !importa
 /* a video instead of the picture: as wide as a film, in every variation */
 html body #panel > #picture.video { display: flex; width: auto; aspect-ratio: 16 / 9; min-width: 0; background: #000; box-shadow: none; animation: none; }
 #picture video { width: 100%; height: 100%; object-fit: cover; }
-/* one with a video that fades (--fade: its time, 0s: at once): in place of how its variation comes in; it goes when the video ends */
-html body.fade #panel { opacity: 0; transform: none; clip-path: none; transition: opacity var(--fade) ease; }
-html body.fade.shown #panel { opacity: 1; }
+#picture.whole video { object-fit: contain; }           /* the whole video: the box has its shape (see fitting()) */
+/* one with a video that moves in and out its own way (see MOVES): the script does it, in place of how its variation comes in */
+html body.moves #panel { transition: none; opacity: 1; transform: none; clip-path: none; }
 /* only the video: nothing else, in the middle, with a soft edge */
 html body.onlyvideo { justify-content: center; }
 html body.onlyvideo #panel { margin: auto; padding: 0; border: none; background: none; box-shadow: none; max-width: none; transform: scale(.96); }
@@ -370,6 +370,46 @@ const PART = PATH.endsWith("/events") ? "/events" : PATH.endsWith("/league/alert
 if (preview) document.documentElement.classList.add("preview");
 const opened = performance.now();
 let shown = 0, style = 0, timers = [], base = "card", classes = ["card"], film = null, over = 0;     // over: the alert whose video ended
+let moving = null, entered = 0, gone = 0;      // how the one with a video comes and goes ({in, out, time}), and which one came in and went
+
+// How one with a video can come in; it goes the same way back. (none: at once)
+const MOVES = {
+  fade: [{ opacity: 0 }, { opacity: 1 }],
+  grow: [{ opacity: 0, transform: "scale(.2)" }, { opacity: 1, transform: "none" }],
+  shrink: [{ opacity: 0, transform: "scale(1.8)" }, { opacity: 1, transform: "none" }],
+  left: [{ transform: "translateX(-110vw)" }, { transform: "none" }],
+  right: [{ transform: "translateX(110vw)" }, { transform: "none" }],
+  top: [{ transform: "translateY(-110vh)" }, { transform: "none" }],
+  bottom: [{ transform: "translateY(110vh)" }, { transform: "none" }],
+  pop: [{ opacity: 0, transform: "scale(0)" }, { opacity: 1, transform: "scale(1.12)", offset: .7 }, { opacity: 1, transform: "none" }],
+  blur: [{ opacity: 0, filter: "blur(2.5rem)" }, { opacity: 1, filter: "blur(0)" }],
+  wipe: [{ clipPath: "inset(-6rem 100% -6rem -6rem)" }, { clipPath: "inset(-6rem -6rem -6rem -6rem)" }],
+  spin: [{ opacity: 0, transform: "rotate(-200deg) scale(.2)" }, { opacity: 1, transform: "none" }] };
+
+function move(kind, back) {
+  const panel = $("panel");
+  panel.getAnimations().forEach(one => one.cancel());
+  panel.animate(MOVES[kind] || MOVES.fade, { duration: MOVES[kind] ? moving.time * 1000 : 0, fill: "both", direction: back ? "reverse" : "normal",
+                                             easing: back ? "cubic-bezier(.5, 0, .8, .4)" : "cubic-bezier(.2, .8, .3, 1)" });
+}
+
+function appear(state) {
+  document.body.classList.add("shown");
+  if (moving && entered !== state.id) { entered = state.id; move(moving.in, false); }
+}
+
+function vanish() {
+  document.body.classList.remove("shown");
+  if (moving && entered === shown && gone !== shown) { gone = shown; move(moving.out, true); }
+}
+
+// The box of the video: the whole video (with its own shape), or filling the box (16:9, the edges cut off).
+function fitting(state, video) {
+  const box = $("picture"), whole = state.fit !== "fill", shape = whole && video.videoWidth ? video.videoWidth / video.videoHeight : 16 / 9;
+  box.classList.toggle("whole", whole);
+  box.style.aspectRatio = String(shape);
+  box.style.width = state.only ? `min(92vw, ${(92 * shape).toFixed(2)}vh)` : "";
+}
 
 // The video of an alert: loaded when the alert comes, so it can tell the player it's ready (the sound waits for that).
 function load(state) {
@@ -380,7 +420,8 @@ function load(state) {
   video.muted = true;
   video.playsInline = true;
   video.preload = "auto";
-  video.addEventListener("ended", () => { if (film === video) { over = state.id; document.body.classList.remove("shown"); } });
+  video.addEventListener("ended", () => { if (film === video) { over = state.id; vanish(); } });
+  video.addEventListener("loadedmetadata", () => { if (film === video && $("picture").contains(video)) fitting(state, video); });
   video.addEventListener("canplay", () => fetch(PART + "/ready/" + state.video, { cache: "no-store" }).catch(() => {}), { once: true });
   video.addEventListener("error", () => { if (film === video) { film = null; $("picture").classList.remove("own", "video"); $("picture").textContent = state.icon; } });
   video.src = PART + "/video/" + state.video;
@@ -512,6 +553,7 @@ function picture(state) {
   box.classList.toggle("own", !!state.picture || !!film);
   if (film) {
     box.replaceChildren(film);
+    fitting(state, film);
     film.currentTime = state.from || 0;
     film.play().catch(() => {});
   } else if (state.picture) {
@@ -604,15 +646,16 @@ function start(state) {
   if (!state.color || state.rare) body.style.removeProperty("--own");
   load(state);
   body.classList.toggle("onlyvideo", !!(film && state.only));
-  const fades = !!film && typeof state.fade === "number";
-  if (fades) body.style.setProperty("--fade", state.fade + "s");
-  if (fades !== body.classList.contains("fade")) {          // (no movement from the old way to the new one)
+  moving = film && state.motion ? state.motion : null;
+  $("panel").getAnimations().forEach(one => one.cancel());
+  if (!!moving !== body.classList.contains("moves")) {      // (no movement from the old way to the new one)
     body.classList.add("still");
-    body.classList.toggle("fade", fades);
+    body.classList.toggle("moves", !!moving);
     $("panel").getBoundingClientRect();
     body.classList.remove("still");
   }
-  $("picture").classList.remove("video");
+  $("picture").classList.remove("video", "whole");
+  $("picture").style.aspectRatio = $("picture").style.width = "";
   const left = ROLL - state.age;
   if (!state.roll.length || left < .2) { result(state); return; }
   body.style.removeProperty("--own");
@@ -656,13 +699,13 @@ async function refresh() {
   const look = state.look || {};          // (nothing yet, before the player has said how it looks)
   for (const side of ["left", "right", "top", "bottom"]) body.classList.toggle(side, look.from === side);
   body.classList.toggle("small", look.size === "small");
-  if (!state.on) { body.classList.remove("shown"); if (film) film.pause(); return; }
+  if (!state.on) { vanish(); if (film) film.pause(); return; }
   if (state.id !== shown) {
     shown = state.id;
     start(state);
   }
-  if (state.id === over) { body.classList.remove("shown"); return; }      // (its video is over: it went already)
-  body.classList.add("shown");
+  if (state.id === over) { vanish(); return; }      // (its video is over: it went already)
+  appear(state);
 }
 
 addEventListener("resize", scale);

@@ -442,8 +442,9 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 ### OBS overlay
 **1.9.0** (2026-12-24)
 - Alerts can play a video (an MP4 without sound) instead of their picture, in every variation, or only the video, big in the middle
-  of the source. The page tells the player when the video is loaded. An alert with a video goes as soon as its video ends, at once
-  or with a fade, as Sound effects says.
+  of the source. The page tells the player when the video is loaded. An alert with a video goes as soon as its video ends. It comes in
+  and goes its own way, as Sound effects says: at once, fade, zoom (from small or big), slide (from each side), pop, blur, wipe or
+  spin, quick, normal or slow. The whole video shows, in its own shape (also a tall one from a phone), or it fills the box.
 - Boxes: /alert?box=2 (or ?box=name) shows the alerts of that box only, so two alerts can be on screen at once. The source without
   ?box= is box 1, as before. For Sound effects 1.3.0.
 

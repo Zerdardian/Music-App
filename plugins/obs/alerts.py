@@ -14,6 +14,7 @@ ROLL = 1.4                      # seconds that names roll by before the alert sh
 WATCHING = 2.0                  # seconds: OBS asks for the page five times a second
 BIGGEST = 8_000_000             # bytes of a picture
 BITS = "#a970ff"                # the colour of one that was paid with Bits
+MOVES = ("none", "fade", "grow", "shrink", "left", "right", "top", "bottom", "pop", "blur", "wipe", "spin")     # as in alert.html
 KEEP = 30                       # pictures and videos of alerts that the server still has (the last ones)
 
 
@@ -118,7 +119,7 @@ class Alerts:
     # ------------------------------------------------------------ showing one
     def show(self, title, text="", user="", icon="♪", picture=None, color="", seconds=3.0, roll=(), rare=False, variation="card",
              group="", bits=0, show_bits=True, kind="", card=None, video=None, only_video=False, box="", video_from=0.0,
-             fade=None):
+             motion=None, fit="whole"):
         """Show one, instead of the one that's there. text: the line under it, with {user} where their name goes;
         picture: (bytes, its kind, such as "image/png") instead of the icon; roll: names that roll by first; rare: gold, with
         sparks; variation: one of self.variations; group: of the sound, for the CSS; bits: how many
@@ -126,12 +127,13 @@ class Alerts:
         card: for the Spire card, {"orb" (its number), "plate" (such as "Sub"), "plus" (upgraded: a resub), "tint" (red, green, blue,
         purple or orange), "count" (how many: of gifts or Bits, for Blocky)};
         video: the path of an MP4 (without sound) that plays instead of the picture: ready(number) says when the source has it;
-        only_video: show nothing but the video; video_from: seconds into it where it begins; fade: seconds that one with a video fades in
-        and out (0: at once; None: it comes in as its variation does), it goes away when its video ends; box: which source shows it (see box_key), each box shows its own alerts.
+        only_video: show nothing but the video; video_from: seconds into it where it begins; motion: how one with a video comes in and goes,
+        {"in", "out" (each one of MOVES), "time" (seconds)}, or None: as its variation does (it goes when its video ends); fit: "whole"
+        (all of the video, the box has its shape) or "fill" (16:9, the edges cut off); box: which source shows it (see box_key), each box shows its own alerts.
         Returns its number, for end()."""
         if self.send_to is not None:
             return self.send_to.show(title, text, user, icon, picture, color, seconds, roll, rare, variation, group, bits, show_bits, kind, card,
-                                     video, only_video, box, video_from, fade)
+                                     video, only_video, box, video_from, motion, fit)
         self._number += 1
         now = time.monotonic()
         box = self.plugin.server.box_of(self.part, box)
@@ -145,7 +147,10 @@ class Alerts:
         alert = {"id": self._number, "title": str(title), "text": str(text), "user": str(user), "icon": str(icon),
                        "picture": self._number if picture is not None else 0, "video": self._number if video else 0,
                        "only": bool(video and only_video),
-                       "fade": round(min(5.0, max(0.0, float(fade))), 2) if video and fade is not None else None, "from": round(max(0.0, float(video_from or 0)), 3) if video else 0,
+                       "motion": {"in": str(motion.get("in", "fade")) if motion.get("in") in MOVES else "none",
+                                  "out": str(motion.get("out", "fade")) if motion.get("out") in MOVES else "none",
+                                  "time": round(min(5.0, max(0.05, float(motion.get("time") or .7))), 2)} if video and motion else None,
+                       "fit": "fill" if fit == "fill" else "whole", "from": round(max(0.0, float(video_from or 0)), 3) if video else 0,
                        "color": BITS if bits and not rare else color, "bits": int(bits) if show_bits else 0, "rare": bool(rare),
                        "variation": variation if variation in self.variations else self.base(variation), "base": self.base(variation),
                        "classes": list(filter(None, (kind or sound_class(title), group_class(group), "bits" if bits else ""))),
