@@ -309,6 +309,9 @@ body.still, body.still * { transition: none !important; animation: none !importa
 /* a video instead of the picture: as wide as a film, in every variation */
 html body #panel > #picture.video { display: flex; width: auto; aspect-ratio: 16 / 9; min-width: 0; background: #000; box-shadow: none; animation: none; }
 #picture video { width: 100%; height: 100%; object-fit: cover; }
+/* one with a video that fades (--fade: its time, 0s: at once): in place of how its variation comes in; it goes when the video ends */
+html body.fade #panel { opacity: 0; transform: none; clip-path: none; transition: opacity var(--fade) ease; }
+html body.fade.shown #panel { opacity: 1; }
 /* only the video: nothing else, in the middle, with a soft edge */
 html body.onlyvideo { justify-content: center; }
 html body.onlyvideo #panel { margin: auto; padding: 0; border: none; background: none; box-shadow: none; max-width: none; transform: scale(.96); }
@@ -366,7 +369,7 @@ const PATH = location.pathname.replace(/\/+$/, "");
 const PART = PATH.endsWith("/events") ? "/events" : PATH.endsWith("/league/alerts") || PATH.endsWith("/leaguealerts") ? "/league/alerts" : "/alert";    // (the alerts of Stream helper have their own)
 if (preview) document.documentElement.classList.add("preview");
 const opened = performance.now();
-let shown = 0, style = 0, timers = [], base = "card", classes = ["card"], film = null;
+let shown = 0, style = 0, timers = [], base = "card", classes = ["card"], film = null, over = 0;     // over: the alert whose video ended
 
 // The video of an alert: loaded when the alert comes, so it can tell the player it's ready (the sound waits for that).
 function load(state) {
@@ -377,6 +380,7 @@ function load(state) {
   video.muted = true;
   video.playsInline = true;
   video.preload = "auto";
+  video.addEventListener("ended", () => { if (film === video) { over = state.id; document.body.classList.remove("shown"); } });
   video.addEventListener("canplay", () => fetch(PART + "/ready/" + state.video, { cache: "no-store" }).catch(() => {}), { once: true });
   video.addEventListener("error", () => { if (film === video) { film = null; $("picture").classList.remove("own", "video"); $("picture").textContent = state.icon; } });
   video.src = PART + "/video/" + state.video;
@@ -600,6 +604,14 @@ function start(state) {
   if (!state.color || state.rare) body.style.removeProperty("--own");
   load(state);
   body.classList.toggle("onlyvideo", !!(film && state.only));
+  const fades = !!film && typeof state.fade === "number";
+  if (fades) body.style.setProperty("--fade", state.fade + "s");
+  if (fades !== body.classList.contains("fade")) {          // (no movement from the old way to the new one)
+    body.classList.add("still");
+    body.classList.toggle("fade", fades);
+    $("panel").getBoundingClientRect();
+    body.classList.remove("still");
+  }
   $("picture").classList.remove("video");
   const left = ROLL - state.age;
   if (!state.roll.length || left < .2) { result(state); return; }
@@ -641,13 +653,15 @@ async function refresh() {
   const body = document.body, text = "body {" + Object.entries(state.colors || {})
     .map(([name, value]) => `--${name}: ${value};`).join(" ") + "}";
   if ($("colors").textContent !== text) $("colors").textContent = text;       // (before the user's own, so that can change them)
-  for (const side of ["left", "right", "top", "bottom"]) body.classList.toggle(side, state.look.from === side);
-  body.classList.toggle("small", state.look.size === "small");
+  const look = state.look || {};          // (nothing yet, before the player has said how it looks)
+  for (const side of ["left", "right", "top", "bottom"]) body.classList.toggle(side, look.from === side);
+  body.classList.toggle("small", look.size === "small");
   if (!state.on) { body.classList.remove("shown"); if (film) film.pause(); return; }
   if (state.id !== shown) {
     shown = state.id;
     start(state);
   }
+  if (state.id === over) { body.classList.remove("shown"); return; }      // (its video is over: it went already)
   body.classList.add("shown");
 }
 
