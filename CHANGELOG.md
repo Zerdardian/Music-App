@@ -603,6 +603,10 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - The song that's playing as a wide bar, a card or only text, with colours from the cover. - 0.1.0
 
 ### Twitch
+**1.11.0** (2026-12-25)
+- For the schedule of Stream helper 1.8.0: reading your stream schedule, and adding, changing, skipping and removing streams and a
+  vacation in it (Twitch asks for permission the first time you change it).
+
 **1.10.3** (2026-12-24)
 - !skip can't skip the song Stream helper plays for raiders while it is held for them.
 - !sr takes a link to a song on SoundCloud too (needs the YouTube plugin 1.4.0): “Links to YouTube, Spotify and SoundCloud”.

@@ -7,9 +7,12 @@ Every function asks Twitch in the background and calls done(answer, problem) on 
 """
 
 import time
-from datetime import datetime
+from datetime import datetime, timezone as _tz
 
-from .account import ADS, AUTOMOD, CLIPS, COMMERCIAL, FOLLOWERS, SHOUTOUTS, SNOOZE, TITLE, LoginNeeded, TwitchError
+import base64
+import json
+
+from .account import ADS, AUTOMOD, CLIPS, COMMERCIAL, FOLLOWERS, SCHEDULE, SHOUTOUTS, SNOOZE, TITLE, LoginNeeded, TwitchError
 from .moderation import Moderation
 from .polls import Polls
 
@@ -36,6 +39,28 @@ def when(value):
             return moment(str(value))
         except ValueError:
             return 0.0
+
+
+def _utc(moment_):
+    return datetime.fromtimestamp(int(moment_), _tz.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def series(segment_id):
+    """The weekly stream that a segment belongs to: Twitch's id of one week's stream holds that of the whole series."""
+    try:
+        text = segment_id + "=" * (-len(segment_id) % 4)
+        found = json.loads(base64.b64decode(text.replace("-", "+").replace("_", "/")))
+        return str(found.get("segmentID") or segment_id) if isinstance(found, dict) else segment_id
+    except (ValueError, TypeError, UnicodeDecodeError):
+        return segment_id
+
+
+def _segment(one):
+    category = one.get("category") or {}
+    return {"id": one["id"], "series": series(one["id"]), "start": moment(one["start_time"]),
+            "end": moment(one["end_time"]) if one.get("end_time") else None, "title": one.get("title") or "",
+            "game": category.get("name") or "", "game_id": category.get("id") or "", "weekly": bool(one.get("is_recurring")),
+            "canceled": bool(one.get("canceled_until"))}
 
 
 class Channel(Moderation, Polls):
@@ -213,3 +238,71 @@ class Channel(Moderation, Polls):
             found = account.api("POST", "streams/markers", body=body)["data"]
             return int((found[0] if found else {}).get("position_seconds") or 0)
         self._ask(work, done, TITLE)
+
+    # ------------------------------------------------------------ the stream schedule (Stream helper's page Schedule)
+    def schedule(self, done):
+        """The schedule on the channel, from now on: {"segments": [{"id", "series", "start", "end" (time.time(), end None), "title", "game",
+        "game_id", "weekly", "canceled"}], "vacation": (start, end) or None}. Reading it needs no permission."""
+        def work(account, channel):
+            segments, vacation, after = [], None, ""
+            for _ in range(8):                  # (25 at a time: 200 at most, plenty for some weeks)
+                try:
+                    answer = account.api("GET", "schedule", {"broadcaster_id": channel, "first": 25, **({"after": after} if after else {})})
+                except TwitchError as exc:
+                    if exc.status == 404:       # (no schedule yet, or nothing in it)
+                        break
+                    raise
+                data = answer.get("data") or {}
+                away = data.get("vacation")
+                if away and away.get("start_time") and away.get("end_time"):
+                    vacation = (moment(away["start_time"]), moment(away["end_time"]))
+                segments += [_segment(one) for one in data.get("segments") or ()]
+                after = (answer.get("pagination") or {}).get("cursor") or ""
+                if not after:
+                    break
+            return {"segments": segments, "vacation": vacation}
+        self._ask(work, done)
+
+    def _change_schedule(self, method, path, query, body, done):
+        def work(account, channel):
+            try:
+                found = account.api(method, path, {"broadcaster_id": channel, **query}, body)
+            except TwitchError as exc:
+                if exc.status in (400, 403, 404):
+                    raise Problem(str(exc) or "refused") from None      # (Twitch says why: overlap, only for affiliates, …)
+                raise
+            segments = ((found or {}).get("data") or {}).get("segments") or []
+            return _segment(segments[0]) if segments else True
+        self._ask(work, done, SCHEDULE)
+
+    def add_to_schedule(self, start, timezone, minutes, weekly, title, game_id, done):
+        """A stream in the schedule. start: time.time(); timezone such as "Europe/Berlin"; minutes 30 to 1380. Only partners and
+        affiliates can add one that isn't weekly. The answer: the segment, as schedule() gives them."""
+        body = {"start_time": _utc(start), "timezone": timezone,
+                "duration": max(30, min(1380, int(minutes))), "is_recurring": bool(weekly),
+                **({"title": title[:LONGEST_TITLE]} if title else {}), **({"category_id": game_id} if game_id else {})}
+        self._change_schedule("POST", "schedule/segment", {}, body, done)
+
+    def change_in_schedule(self, segment_id, done, **values):
+        """values: "duration", "title", "category_id" ("": none), "timezone", "is_canceled", "start_time" (only partners and affiliates,
+        only one that isn't weekly). A change of a weekly one is for all its weeks, but is_canceled is for the next one."""
+        self._change_schedule("PATCH", "schedule/segment", {"id": segment_id}, values, done)
+
+    def remove_from_schedule(self, segment_id, done):
+        """A weekly one goes with all its weeks."""
+        self._change_schedule("DELETE", "schedule/segment", {"id": segment_id}, None, done)
+
+    def vacation(self, start, end, timezone, done):
+        """start and end: time.time(), or None: no vacation."""
+        query = ({"is_vacation_enabled": "true", "vacation_start_time": _utc(start), "vacation_end_time": _utc(end), "timezone": timezone}
+                 if start is not None else {"is_vacation_enabled": "false"})
+        self._change_schedule("PATCH", "schedule/settings", query, None, done)
+
+    def find_games(self, name, done):
+        """Games and categories with a name like this: [{"id", "name"}], the closest first."""
+        def work(account, channel):
+            found = account.api("GET", "search/categories", {"query": name, "first": 10})["data"]
+            typed = name.casefold()
+            found.sort(key=lambda g: (g["name"].casefold() != typed, not g["name"].casefold().startswith(typed)))
+            return [{"id": g["id"], "name": g["name"]} for g in found]
+        self._ask(work, done)
