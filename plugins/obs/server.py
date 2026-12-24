@@ -95,7 +95,7 @@ class Server:
                 self.wfile.write(body)
 
             def video(self, path):
-                """An MP4, or the part of it that's asked for (OBS asks in parts, to be able to go to a time in it)."""
+                """An MP4 (or a see-through WebM), or the part of it that's asked for (OBS asks in parts, to be able to go to a time in it)."""
                 try:
                     f = open(path, "rb")
                 except (OSError, TypeError):
@@ -120,7 +120,7 @@ class Server:
                             self.send_header("Content-Length", "0")
                             return self.end_headers()
                     self.send_response(206 if wanted.startswith("bytes=") else 200)
-                    self.send_header("Content-Type", "video/mp4")
+                    self.send_header("Content-Type", "video/webm" if str(path).lower().endswith(".webm") else "video/mp4")
                     self.send_header("Accept-Ranges", "bytes")
                     self.send_header("Content-Length", str(last - first + 1))
                     if wanted.startswith("bytes="):

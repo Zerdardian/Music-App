@@ -9,6 +9,10 @@ wasn't kept.
 
 ## Music Player
 
+### 1.24.0 (2026-12-24)
+- Green screens for sound effects: with Sound effects 1.4.0, OBS overlay 1.10.0 plays a see-through video in an alert, with
+  nothing behind it, so only what stood in front of the green screen shows over your game. - 1.24.0
+
 ### 1.23.0 (2026-12-24)
 - Sound effects with a video: with Sound effects 1.3.0, OBS overlay 1.9.0 plays the video of a sound in its alert, in the place of
   the picture or on its own (“Only the video”). The sound waits until OBS has loaded the video, so they start together. - 1.23.0
@@ -440,6 +444,10 @@ wasn't kept.
 A plugin to download, with a changelog of its own: https://github.com/Zerdardian/Music-App-SoundEffects
 
 ### OBS overlay
+**1.10.0** (2026-12-24)
+- A see-through video in an alert (a WebM whose green screen is taken out, made by Sound effects 1.4.0): no black box or shadow
+  behind it, in every variation, “Only the video” and “filling the source”.
+
 **1.9.0** (2026-12-24)
 - Alerts can play a video (an MP4 without sound) instead of their picture, in every variation, or only the video, big in the middle
   of the source. The page tells the player when the video is loaded. An alert with a video goes as soon as its video ends. It comes in

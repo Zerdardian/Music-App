@@ -119,7 +119,7 @@ class Alerts:
     # ------------------------------------------------------------ showing one
     def show(self, title, text="", user="", icon="♪", picture=None, color="", seconds=3.0, roll=(), rare=False, variation="card",
              group="", bits=0, show_bits=True, kind="", card=None, video=None, only_video=False, box="", video_from=0.0,
-             motion=None, fit="whole"):
+             motion=None, fit="whole", clear=False):
         """Show one, instead of the one that's there. text: the line under it, with {user} where their name goes;
         picture: (bytes, its kind, such as "image/png") instead of the icon; roll: names that roll by first; rare: gold, with
         sparks; variation: one of self.variations; group: of the sound, for the CSS; bits: how many
@@ -129,11 +129,12 @@ class Alerts:
         video: the path of an MP4 (without sound) that plays instead of the picture: ready(number) says when the source has it;
         only_video: show nothing but the video (True), or the video filling the whole source ("full"); video_from: seconds into it where it begins; motion: how one with a video comes in and goes,
         {"in", "out" (each one of MOVES), "time" (seconds)}, or None: as its variation does (it goes when its video ends); fit: "whole"
-        (all of the video, the box has its shape) or "fill" (16:9, the edges cut off); box: which source shows it (see box_key), each box shows its own alerts.
+        (all of the video, the box has its shape) or "fill" (16:9, the edges cut off); clear: the video is see-through (a WebM
+        with its green screen taken out: nothing is drawn behind it); box: which source shows it (see box_key), each box shows its own alerts.
         Returns its number, for end()."""
         if self.send_to is not None:
             return self.send_to.show(title, text, user, icon, picture, color, seconds, roll, rare, variation, group, bits, show_bits, kind, card,
-                                     video, only_video, box, video_from, motion, fit)
+                                     video, only_video, box, video_from, motion, fit, clear)
         self._number += 1
         now = time.monotonic()
         box = self.plugin.server.box_of(self.part, box)
@@ -146,7 +147,7 @@ class Alerts:
             self.plugin.server.ready.discard(old)
         alert = {"id": self._number, "title": str(title), "text": str(text), "user": str(user), "icon": str(icon),
                        "picture": self._number if picture is not None else 0, "video": self._number if video else 0,
-                       "only": bool(video and only_video), "full": bool(video and only_video == "full"),
+                       "only": bool(video and only_video), "full": bool(video and only_video == "full"), "clear": bool(video and clear),
                        "motion": {"in": str(motion.get("in", "fade")) if motion.get("in") in MOVES else "none",
                                   "out": str(motion.get("out", "fade")) if motion.get("out") in MOVES else "none",
                                   "time": round(min(5.0, max(0.05, float(motion.get("time") or .7))), 2)} if video and motion else None,
