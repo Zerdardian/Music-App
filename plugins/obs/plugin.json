@@ -1,7 +1,7 @@
 {
   "id": "obs",
   "name": "OBS overlay",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "Shows the song on your stream, who requested it, what's next and a countdown, also on a big screen. The music can follow your scenes.",
   "author": "Music Player",
   "min_app_version": "1.19.17"

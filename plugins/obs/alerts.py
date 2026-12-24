@@ -14,6 +14,13 @@ ROLL = 1.4                      # seconds that names roll by before the alert sh
 WATCHING = 2.0                  # seconds: OBS asks for the page five times a second
 BIGGEST = 8_000_000             # bytes of a picture
 BITS = "#a970ff"                # the colour of one that was paid with Bits
+KEEP = 30                       # pictures and videos of alerts that the server still has (the last ones)
+
+
+def box_key(box):
+    """How a box is known: "" for the first one (number 1), otherwise its number or name, as a short text."""
+    box = str(box or "").strip().casefold()[:30]
+    return "" if box in ("", "1") else box
 
 
 class Alerts:
@@ -23,8 +30,7 @@ class Alerts:
         self.plugin, self.part = plugin, part
         self.send_to = None     # another one (of the other part) that shows these instead
         self._number = int(time.time())         # (OBS keeps the page open when the player restarts)
-        self._alert = None
-        self._until = self._began = 0.0
+        self._lines = {}        # box (see box_key) -> [the alert, when it began, until when]: each box shows one at a time
         self.look = {"size": "large", "from": "left"}
         self.examples = None    # a function of that plugin: [{"name", "group", "color"}], sounds that the Styling page can show
 
@@ -43,7 +49,35 @@ class Alerts:
         """Is the source in a scene that's open now in OBS? (Otherwise nobody sees an alert.)"""
         if self.send_to is not None:
             return self.send_to.watched
-        return time.monotonic() - self.plugin.server.asked.get(self.part, -1e9) < WATCHING
+        return self.box_watched("")
+
+    def box_watched(self, box):
+        """The same for one box (a source with ?box= in its link)."""
+        if self.send_to is not None:
+            return self.send_to.box_watched(box)
+        box = self.plugin.server.box_of(self.part, box)
+        return time.monotonic() - self.plugin.server.asked.get(self.part + ("#" + box if box else ""), -1e9) < WATCHING
+
+    @property
+    def open_boxes(self):
+        """The boxes that are open in OBS now: their keys ("" is the first one)."""
+        now, start = time.monotonic(), self.part + "#"
+        found = [""] if self.box_watched("") else []
+        return found + [key[len(start):] for key, at in list(self.plugin.server.asked.items())
+                        if key.startswith(start) and now - at < WATCHING]
+
+    def name_boxes(self, names):
+        """{number (as text): name} of the boxes, so that a link may say ?box=name too."""
+        self.plugin.server.box_names[self.part] = {box_key(number): str(name) for number, name in names.items()}
+
+    def box_link(self, box):
+        """The link for OBS of a box."""
+        box = box_key(box)
+        return self.link + (("&" if "?" in self.link else "?") + "box=" + quote(box) if box else "")
+
+    def ready(self, number):
+        """Has the source in OBS loaded the video of this alert, so it can play? (See show().)"""
+        return number in self.plugin.server.ready
 
     def set_look(self, size, side):
         """size: "large" or "small"; side: where it comes from: "left", "right", "top" or "bottom"."""
@@ -83,29 +117,39 @@ class Alerts:
 
     # ------------------------------------------------------------ showing one
     def show(self, title, text="", user="", icon="♪", picture=None, color="", seconds=3.0, roll=(), rare=False, variation="card",
-             group="", bits=0, show_bits=True, kind="", card=None):
+             group="", bits=0, show_bits=True, kind="", card=None, video=None, only_video=False, box="", video_from=0.0):
         """Show one, instead of the one that's there. text: the line under it, with {user} where their name goes;
         picture: (bytes, its kind, such as "image/png") instead of the icon; roll: names that roll by first; rare: gold, with
         sparks; variation: one of self.variations; group: of the sound, for the CSS; bits: how many
         Bits a viewer paid (it's purple then; show_bits: also say how many); kind: for the CSS too, such as "follow" or "raid";
         card: for the Spire card, {"orb" (its number), "plate" (such as "Sub"), "plus" (upgraded: a resub), "tint" (red, green, blue,
-        purple or orange), "count" (how many: of gifts or Bits, for Blocky)}.
+        purple or orange), "count" (how many: of gifts or Bits, for Blocky)};
+        video: the path of an MP4 (without sound) that plays instead of the picture: ready(number) says when the source has it;
+        only_video: show nothing but the video; video_from: seconds into it where it begins; box: which source shows it (see box_key), each box shows its own alerts.
         Returns its number, for end()."""
         if self.send_to is not None:
-            return self.send_to.show(title, text, user, icon, picture, color, seconds, roll, rare, variation, group, bits, show_bits, kind, card)
+            return self.send_to.show(title, text, user, icon, picture, color, seconds, roll, rare, variation, group, bits, show_bits, kind, card,
+                                     video, only_video, box, video_from)
         self._number += 1
         now = time.monotonic()
-        self._began, self._until = now, now + seconds + (ROLL if roll else 0)
+        box = self.plugin.server.box_of(self.part, box)
         if picture is not None and len(picture[0]) > BIGGEST:
             picture = None
-        self.plugin.server.pictures[self.part] = (self._number, picture)
-        self._alert = {"id": self._number, "title": str(title), "text": str(text), "user": str(user), "icon": str(icon),
-                       "picture": self._number if picture is not None else 0, "color": BITS if bits and not rare else color, "bits": int(bits) if show_bits else 0, "rare": bool(rare),
+        media = self.plugin.server.media
+        media[self._number] = {"picture": picture, "video": str(video) if video else None}
+        for old in sorted(media)[:-KEEP]:
+            media.pop(old, None)
+            self.plugin.server.ready.discard(old)
+        alert = {"id": self._number, "title": str(title), "text": str(text), "user": str(user), "icon": str(icon),
+                       "picture": self._number if picture is not None else 0, "video": self._number if video else 0,
+                       "only": bool(video and only_video), "from": round(max(0.0, float(video_from or 0)), 3) if video else 0,
+                       "color": BITS if bits and not rare else color, "bits": int(bits) if show_bits else 0, "rare": bool(rare),
                        "variation": variation if variation in self.variations else self.base(variation), "base": self.base(variation),
                        "classes": list(filter(None, (kind or sound_class(title), group_class(group), "bits" if bits else ""))),
                        "roll": [str(name) for name in roll][:40],
                        "card": {key: (str(value)[:30] if key != "plus" else bool(value)) for key, value in (card or {}).items()
                                 if key in ("orb", "plate", "plus", "tint", "count")}}
+        self._lines[box] = [alert, now, now + seconds + (ROLL if roll else 0)]
         self.refresh()
         return self._number
 
@@ -113,15 +157,18 @@ class Alerts:
         """Take it away, if it's still this one."""
         if self.send_to is not None:
             self.send_to.end(number)
-        if self._alert is not None and self._alert["id"] == number:
-            self._alert = None
-            self.refresh()
+        for line in self._lines.values():
+            if line[0] is not None and line[0]["id"] == number:
+                line[0] = None
+                self.refresh()
 
     def refresh(self):
         now = time.monotonic()
-        if self._alert is not None and now >= self._until:
-            self._alert = None
-        about = {} if self._alert is None else {**self._alert, "age": round(now - self._began, 2)}
-        self.plugin.server.states[self.part] = {"on": self._alert is not None, "look": self.look, "colors": self.plugin.colors,
-                                                "style": self.plugin.style_number(self.part),
-                                              "variations": {one: self.base(one) for one in self.variations}, **about}
+        base = {"look": self.look, "colors": self.plugin.colors, "style": self.plugin.style_number(self.part),
+                "variations": {one: self.base(one) for one in self.variations}}
+        for box in {"", *self._lines}:
+            alert, began, until = self._lines.get(box) or (None, 0.0, 0.0)
+            if alert is not None and now >= until:
+                alert = self._lines[box][0] = None
+            about = {} if alert is None else {**alert, "age": round(now - began, 2)}
+            self.plugin.server.states[self.part + ("#" + box if box else "")] = {"on": alert is not None, **base, **about}

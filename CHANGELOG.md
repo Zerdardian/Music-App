@@ -9,6 +9,13 @@ wasn't kept.
 
 ## Music Player
 
+### 1.23.0 (2026-12-24)
+- Sound effects with a video: with Sound effects 1.3.0, OBS overlay 1.9.0 plays the video of a sound in its alert, in the place of
+  the picture or on its own (“Only the video”). The sound waits until OBS has loaded the video, so they start together. - 1.23.0
+- More than one alert box: a link for OBS with ?box=2 (or the box's name, such as ?box=videos) is a source of its own, with its own
+  alerts. Sound effects chooses which box shows a sound. - 1.23.0
+- Your stream schedule on Twitch, in Stream helper 1.8.0 (with Twitch 1.11.0). - 1.23.0
+
 ### 1.22.0 (2026-12-24)
 - Reshuffle: right-click the shuffle button, or the songs that come next in the Up next block, for other songs of the
   list in shuffle. What's in Up next (queued and requested songs) stays as it is. - 1.22.0
@@ -433,6 +440,12 @@ wasn't kept.
 A plugin to download, with a changelog of its own: https://github.com/Zerdardian/Music-App-SoundEffects
 
 ### OBS overlay
+**1.9.0** (2026-12-24)
+- Alerts can play a video (an MP4 without sound) instead of their picture, in every variation, or only the video, big in the middle
+  of the source. The page tells the player when the video is loaded.
+- Boxes: /alert?box=2 (or ?box=name) shows the alerts of that box only, so two alerts can be on screen at once. The source without
+  ?box= is box 1, as before. For Sound effects 1.3.0.
+
 **1.8.0** (2026-12-24)
 - Emote wall: a combo shows in a corner now (bottom left as standard; bottom right, top left, top right, or in the middle as
   before), as a card with the emote, ×14 COMBO, its name and a bar with the time left to join. With Stream helper 1.7.0 it
@@ -603,7 +616,7 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - The song that's playing as a wide bar, a card or only text, with colours from the cover. - 0.1.0
 
 ### Twitch
-**1.11.0** (2026-12-25)
+**1.11.0** (2026-12-24)
 - For the schedule of Stream helper 1.8.0: reading your stream schedule, and adding, changing, skipping and removing streams and a
   vacation in it (Twitch asks for permission the first time you change it).
 

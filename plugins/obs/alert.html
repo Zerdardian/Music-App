@@ -306,6 +306,17 @@ html body.blocky.headline #text b { color: var(--yellow); }
 body.still, body.still * { transition: none !important; animation: none !important; }
 [hidden] { display: none !important; }
 
+/* a video instead of the picture: as wide as a film, in every variation */
+html body #panel > #picture.video { display: flex; width: auto; aspect-ratio: 16 / 9; min-width: 0; background: #000; box-shadow: none; animation: none; }
+#picture video { width: 100%; height: 100%; object-fit: cover; }
+/* only the video: nothing else, in the middle, with a soft edge */
+html body.onlyvideo { justify-content: center; }
+html body.onlyvideo #panel { margin: auto; padding: 0; border: none; background: none; box-shadow: none; max-width: none; transform: scale(.96); }
+html body.onlyvideo.shown #panel { transform: none; }
+html body.onlyvideo #panel > :not(#picture) { display: none !important; }
+html body.onlyvideo #panel > #picture.video { position: static; width: min(92vw, 160vh); height: auto; border-radius: 1.4vw; border: none;
+                                              box-shadow: 0 1vw 3vw #000a; }
+
 /* end of parts */
 
 /* ?preview: something behind it, instead of your stream */
@@ -355,7 +366,22 @@ const PATH = location.pathname.replace(/\/+$/, "");
 const PART = PATH.endsWith("/events") ? "/events" : PATH.endsWith("/league/alerts") || PATH.endsWith("/leaguealerts") ? "/league/alerts" : "/alert";    // (the alerts of Stream helper have their own)
 if (preview) document.documentElement.classList.add("preview");
 const opened = performance.now();
-let shown = 0, style = 0, timers = [], base = "card", classes = ["card"];
+let shown = 0, style = 0, timers = [], base = "card", classes = ["card"], film = null;
+
+// The video of an alert: loaded when the alert comes, so it can tell the player it's ready (the sound waits for that).
+function load(state) {
+  if (film) { film.pause(); film.removeAttribute("src"); film.load(); }
+  film = null;
+  if (!state.video) return;
+  const video = film = document.createElement("video");
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = "auto";
+  video.addEventListener("canplay", () => fetch(PART + "/ready/" + state.video, { cache: "no-store" }).catch(() => {}), { once: true });
+  video.addEventListener("error", () => { if (film === video) { film = null; $("picture").classList.remove("own", "video"); $("picture").textContent = state.icon; } });
+  video.src = PART + "/video/" + state.video;
+  video.load();
+}
 
 function scale() {
   const high = TALL.includes(base) ? 600 : SIZE[1];
@@ -478,8 +504,13 @@ function extras(state) {
 
 function picture(state) {
   const box = $("picture");
-  box.classList.toggle("own", !!state.picture);
-  if (state.picture) {
+  box.classList.toggle("video", !!film);
+  box.classList.toggle("own", !!state.picture || !!film);
+  if (film) {
+    box.replaceChildren(film);
+    film.currentTime = state.from || 0;
+    film.play().catch(() => {});
+  } else if (state.picture) {
     const image = new Image();
     image.onerror = () => { box.classList.remove("own"); box.textContent = state.icon; };
     image.onload = () => { if (base === "blocky" && box.contains(image)) box.replaceChildren(blocks(image)); };
@@ -567,6 +598,9 @@ function start(state) {
   $("bits").hidden = true;
   body.style.setProperty("--own", state.rare ? "" : state.color || "");
   if (!state.color || state.rare) body.style.removeProperty("--own");
+  load(state);
+  body.classList.toggle("onlyvideo", !!(film && state.only));
+  $("picture").classList.remove("video");
   const left = ROLL - state.age;
   if (!state.roll.length || left < .2) { result(state); return; }
   body.style.removeProperty("--own");
@@ -609,7 +643,7 @@ async function refresh() {
   if ($("colors").textContent !== text) $("colors").textContent = text;       // (before the user's own, so that can change them)
   for (const side of ["left", "right", "top", "bottom"]) body.classList.toggle(side, state.look.from === side);
   body.classList.toggle("small", state.look.size === "small");
-  if (!state.on) { body.classList.remove("shown"); return; }
+  if (!state.on) { body.classList.remove("shown"); if (film) film.pause(); return; }
   if (state.id !== shown) {
     shown = state.id;
     start(state);

@@ -35,6 +35,8 @@ NAMES = {"/events/list": "/eventlist", "/league/alerts": "/leaguealerts", "/chat
 FONTS = {"PixelifySans.ttf": "font/ttf"}        # (in fonts: free ones that go with a look)
 SHARED = {"/shared.css": "text/css; charset=utf-8", "/shared.js": "text/javascript; charset=utf-8"}      # (what several pages have)
 LOCAL = {"127.0.0.1", "localhost"}
+ALERTS = ("alert", "events", "leaguealerts")     # pages of alerts: they can have boxes (?box=2), and pictures and videos
+PIECE = 1 << 16                 # bytes of a video sent at once
 
 
 class _Server(ThreadingHTTPServer):
@@ -56,9 +58,21 @@ class Server:
         self.cover = (0, None)       # (song number, PNG bytes or None)
         self.covers = {}             # of the songs in the queue: number -> JPEG bytes
         self.picture = None          # of who requested the song: PNG bytes or None
-        self.pictures = {"alert": (0, None), "events": (0, None), "leaguealerts": (0, None)}  # of an alert: (its number, (bytes, its kind) or None)
+        self.media = {}              # of an alert: its number -> {"picture": (bytes, its kind) or None, "video": the path of an MP4 or None}
+        self.ready = set()           # numbers of alerts whose video a source has loaded
+        self.box_names = {}          # page of alerts -> {box: its name}, so that ?box= can have the name (see alerts.py)
         self.asked = {}              # page -> when OBS last asked for it (a preview doesn't count)
         self._server = None
+
+    def box_of(self, page, asked):
+        """Which box a link means with ?box=: "" for the first one, else its number (or a name that isn't known)."""
+        asked = str(asked or "").strip().casefold()[:30]
+        if asked in ("", "1"):
+            return ""
+        if asked.isdecimal():
+            return str(int(asked)) if int(asked) != 1 else ""
+        number = links.find(asked, self.box_names.get(page, {}))
+        return number if number is not None else links.plain(asked)
 
     @property
     def running(self):
@@ -79,6 +93,48 @@ class Server:
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 self.wfile.write(body)
+
+            def video(self, path):
+                """An MP4, or the part of it that's asked for (OBS asks in parts, to be able to go to a time in it)."""
+                try:
+                    f = open(path, "rb")
+                except (OSError, TypeError):
+                    return self.answer(404)
+                with f:
+                    size = os.fstat(f.fileno()).st_size
+                    first, last = 0, size - 1
+                    wanted = (self.headers.get("Range") or "").replace(" ", "")
+                    if wanted.startswith("bytes=") and "," not in wanted:
+                        start, _, end = wanted[6:].partition("-")
+                        try:
+                            if start:
+                                first, last = int(start), int(end) if end else size - 1
+                            elif end:
+                                first = max(0, size - int(end))
+                        except ValueError:
+                            pass
+                        last = min(last, size - 1)
+                        if first > last:
+                            self.send_response(416)
+                            self.send_header("Content-Range", f"bytes */{size}")
+                            self.send_header("Content-Length", "0")
+                            return self.end_headers()
+                    self.send_response(206 if wanted.startswith("bytes=") else 200)
+                    self.send_header("Content-Type", "video/mp4")
+                    self.send_header("Accept-Ranges", "bytes")
+                    self.send_header("Content-Length", str(last - first + 1))
+                    if wanted.startswith("bytes="):
+                        self.send_header("Content-Range", f"bytes {first}-{last}/{size}")
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    f.seek(first)
+                    left = last - first + 1
+                    while left > 0:
+                        piece = f.read(min(PIECE, left))
+                        if not piece:
+                            break
+                        self.wfile.write(piece)
+                        left -= len(piece)
 
             def do_GET(self):
                 # (Another name in Host means that a website is trying to get in.)
@@ -107,9 +163,18 @@ class Server:
                 if path.startswith("/league/emblem/"):
                     png = owner.emblem(path.rpartition("/")[2]) if owner.emblem is not None else None
                     return self.answer(200, png, "image/png") if png else self.answer(404)
-                if path.startswith(("/alert/picture/", "/events/picture/", "/leaguealerts/picture/")):
-                    number, picture = owner.pictures[path.split("/")[1]]
-                    return self.answer(200, *picture) if picture and path.endswith(f"/{number}") else self.answer(404)
+                parts = path.strip("/").split("/")
+                if len(parts) == 3 and parts[0] in ALERTS and parts[1] in ("picture", "video", "ready"):
+                    number = int(parts[2]) if parts[2].isdecimal() and len(parts[2]) < 20 else -1
+                    media = owner.media.get(number) or {}
+                    if parts[1] == "ready":         # (the page has loaded the video of this alert)
+                        if media.get("video"):
+                            owner.ready.add(number)
+                        return self.answer(204)
+                    if parts[1] == "video":
+                        return self.video(media.get("video"))
+                    picture = media.get("picture")
+                    return self.answer(200, *picture) if picture else self.answer(404)
                 page, _, what = path.strip("/").rpartition("/")
                 if what in PAGES:           # ("/countdown" is a page, "/countdown/state" belongs to it)
                     page, what = what, ""
@@ -117,9 +182,12 @@ class Server:
                     with open(os.path.join(HERE, PAGES[page]), "rb") as f:
                         return self.answer(200, f.read(), "text/html; charset=utf-8")
                 if page in PAGES and what == "state":
+                    box = owner.box_of(page, asked.get("box")) if page in ALERTS else ""
+                    key = page + "#" + box if box else page
                     if "preview" not in urlparse(self.path).query:
-                        owner.asked[page] = time.monotonic()
-                    state = owner.states[page]
+                        owner.asked[key] = time.monotonic()
+                    state = owner.states.get(key) or {**{word: value for word, value in owner.states[page].items()
+                                                         if word in ("look", "colors", "style", "variations")}, "on": False}
                     state = links.look(page, state, asked) if asked else state
                     if isinstance(state, dict):         # (the page's own version: a page that's older reloads, see wall.html)
                         state = {**state, "v": version(PAGES[page])}
