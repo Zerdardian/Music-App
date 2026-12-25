@@ -125,10 +125,12 @@ class SongDrag:
         widget = app.root.winfo_containing(x_root, y_root)
         if widget is app.nav_pl:
             y = y_root - widget.winfo_rooty()
-            name = app._playlist_at(y)
-            if name is None:
+            index, row = app._pl_row_at(y)
+            if row is None:
                 return ("new", None, None, None)  # empty space under the playlists
-            return ("playlist", name, widget, list(app.playlists).index(name))
+            if row[0] != "list":
+                return None                       # (a folder or a smart playlist takes no songs)
+            return ("playlist", row[1], widget, index)
         if widget is app.nav_lib:
             y = y_root - widget.winfo_rooty()
             i = widget.nearest(y)

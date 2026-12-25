@@ -21,6 +21,7 @@ from .core.added import AddedDates
 from .core.favourites import Favourites
 from .core.formats import Doubles, find_pairs
 from .core import renaming
+from .core.plfolders import LIST as FOLDER_LIST, SMART as FOLDER_SMART, Folders
 from .core.analysis import MAX_LEVEL_SECONDS, MAX_TAIL_SECONDS, Analyzer
 from .core.listens import ListenLog, fmt_duration
 from .core.artistinfo import ArtistInfo
@@ -188,6 +189,11 @@ def is_smart(view):
     return isinstance(view, tuple) and len(view) == 2 and view[0] == "smart"
 
 
+def is_folder(view):
+    """A folder of playlists, with all their songs: ("folder", its id), see core/plfolders.py."""
+    return isinstance(view, tuple) and len(view) == 2 and view[0] == "folder"
+
+
 def on_grid(view):
     """Is this shown as covers, instead of a list of songs?"""
     return view in GRIDS or is_series(view)
@@ -201,7 +207,7 @@ def is_check(view):
 def is_list(view):
     """A list the app puts together (with an extra column): Favourites, the smart lists, own smart playlists.
     And what the check-up found (without one)."""
-    return view in LIST_VIEWS or is_smart(view) or is_check(view) or is_mood(view)
+    return view in LIST_VIEWS or is_smart(view) or is_check(view) or is_mood(view) or is_folder(view)
 
 
 def fmt_when(timestamp):
@@ -265,6 +271,8 @@ def view_to_json(view):
         return {"artist": view[1]}
     if is_smart(view):
         return {"smart": view[1]}
+    if is_folder(view):
+        return {"folder": view[1]}
     if is_check(view):
         return LIBRARY
     return view  # None (All music) or a playlist name
@@ -287,6 +295,8 @@ def view_from_json(value):
             return ("artist", value["artist"])
         if isinstance(value.get("smart"), str):
             return ("smart", value["smart"])
+        if isinstance(value.get("folder"), str):
+            return ("folder", value["folder"])
         if value.get("special") == "queue":
             return QUEUE
         if value.get("special") == "stats":
@@ -487,6 +497,9 @@ class MusicApp:
         self._known = set()         # same paths, for fast lookups
         self.playlists = {}         # name -> list of paths (in playlist order)
         self.smart = {}             # name -> rules of the user's own smart playlists (core/smartlists.py)
+        self.pl_folders = Folders()     # folders of playlists in the sidebar (core/plfolders.py)
+        self._pl_rows = []              # the lines of the sidebar's playlists: (kind, value, depth), see Folders.rows
+        self._pl_drag = None            # a playlist or folder dragged in the sidebar: {"row", "y", "moved"}
         self._playlists_seen = None     # what the playlists were, for smart playlists with "In a playlist"
         self._smart_job = None          # the open smart playlist is put together again, songs were loaded
         self.meta = {}              # path -> tags (title, artist, album, ...)
@@ -1192,8 +1205,11 @@ class MusicApp:
         self.nav_pl = tk.Listbox(side, height=1, **box_opts)
         self.nav_pl.pack(fill="x", padx=8)
         self.nav_pl.bind("<<ListboxSelect>>", self._on_playlist_select)
-        self.nav_pl.bind("<Double-Button-1>", lambda e: self._play_playlist_at(e.y))
+        self.nav_pl.bind("<Double-Button-1>", self._on_playlist_double)
         self.nav_pl.bind("<Button-3>", self._on_playlist_right_click)
+        self.nav_pl.bind("<Button-1>", self._pl_press)          # (a folder's ▸ / ▾, and dragging into folders)
+        self.nav_pl.bind("<B1-Motion>", self._pl_motion)
+        self.nav_pl.bind("<ButtonRelease-1>", self._pl_release)
         self.nav_hint = ttk.Label(side, text="No playlists yet.\nDrag songs here, or\n"
                                   "right-click a song\n→ Add to playlist", style="SideHead.TLabel",
                                   padding=(16, 0, 16, 12), font=fonts.SMALL, justify="left")
@@ -1416,11 +1432,15 @@ class MusicApp:
             return view[1] in self.smart
         if is_check(view):
             return view[1] in checkup.SONGS
+        if is_folder(view):
+            return self.pl_folders.get(view[1]) is not None
         return isinstance(view, str) and view in self.playlists
 
     def _view_name(self, view):
         if view is LIBRARY:
             return "All music"
+        if is_folder(view):
+            return (self.pl_folders.get(view[1]) or {}).get("name", "Folder")
         if view == ALBUMS:
             return "Albums"
         if view == ARTISTS:
@@ -1491,8 +1511,12 @@ class MusicApp:
         self.nav_pl.selection_clear(0, "end")
         if self.view in SMART_VIEWS:
             self.nav_smart.selection_set(SMART_VIEWS.index(self.view))
+        elif is_smart(self.view) and self.view[1] in self.pl_folders.loose_smart(self.smart):
+            self.nav_smart.selection_set(len(SMART_VIEWS) + self.pl_folders.loose_smart(self.smart).index(self.view[1]))
         elif is_smart(self.view) and self.view[1] in self.smart:
-            self.nav_smart.selection_set(len(SMART_VIEWS) + list(self.smart).index(self.view[1]))
+            self._select_pl_row(("smart", self.view[1]))
+        elif is_folder(self.view):
+            self._select_pl_row(("folder", self.view[1]))
         elif self.view in NAV_VIEWS:
             self.nav_lib.selection_set(NAV_VIEWS.index(self.view))
         elif is_series(self.view) or (is_album(self.view) and self._back_to is not None):
@@ -1505,10 +1529,13 @@ class MusicApp:
             self.nav_lib.selection_set(NAV_VIEWS.index(LIBRARY))
         elif is_mood(self.view):
             self.nav_lib.selection_set(NAV_VIEWS.index(MOODS))
-        else:
-            names = list(self.playlists)
-            if self.view in names:
-                self.nav_pl.selection_set(names.index(self.view))
+        elif self.view in self.playlists:
+            self._select_pl_row(("list", self.view))
+
+    def _select_pl_row(self, wanted):
+        index = next((n for n, row in enumerate(self._pl_rows) if row[:2] == wanted), None)
+        if index is not None:
+            self.nav_pl.selection_set(index)
 
     def _on_library_nav(self, event):
         sel = self.nav_lib.curselection()
@@ -1524,7 +1551,7 @@ class MusicApp:
         """The view of a line in SMART LISTS: one that comes with the player, or an own smart playlist."""
         if index < len(SMART_VIEWS):
             return SMART_VIEWS[index]
-        names = list(self.smart)
+        names = self.pl_folders.loose_smart(self.smart)
         return ("smart", names[min(index - len(SMART_VIEWS), len(names) - 1)]) if names else SMART_VIEWS[-1]
 
     def _smart_at(self, y):
@@ -1537,9 +1564,10 @@ class MusicApp:
 
     def _refresh_smart_nav(self):
         self.nav_smart.delete(len(SMART_VIEWS), "end")
-        for name in self.smart:
+        loose = self.pl_folders.loose_smart(self.smart)
+        for name in loose:
             self.nav_smart.insert("end", f"  ✦   {name}")
-        self.nav_smart.configure(height=len(SMART_VIEWS) + len(self.smart))
+        self.nav_smart.configure(height=len(SMART_VIEWS) + len(loose))
         self._select_nav()
 
     def _view_paths(self, view):
@@ -1740,7 +1768,9 @@ class MusicApp:
             self.view_count.configure(text=f"Mood · {count}" if total else
                                       "No songs yet: right-click songs › Mood, or wait for the guesses")
         else:
-            self.view_count.configure(text=f"Smart playlist · {count}" if is_smart(view) else f"Playlist · {count}")
+            lists = self.pl_folders.count(view[1], self.playlists, self.smart) if is_folder(view) else 0
+            self.view_count.configure(text=f"Smart playlist · {count}" if is_smart(view) else
+                                      f"Folder · {plural(lists, 'playlist')} · {count}" if is_folder(view) else f"Playlist · {count}")
         shown_below = is_artist(view) and view != UNKNOWN_ARTIST and not self.query   # (see ArtistHead)
         self.view_label.configure(text="" if shown_below else self._view_name(view))
 
@@ -2361,11 +2391,19 @@ class MusicApp:
 
     def _refresh_playlist_nav(self):
         self.nav_pl.delete(0, "end")
-        for name in self.playlists:
-            self.nav_pl.insert("end", f"  ♪   {name}")
+        self._pl_rows = self.pl_folders.rows(self.playlists, self.smart)
+        for kind, value, depth in self._pl_rows:
+            indent = "     " * depth
+            if kind == "folder":
+                folder = self.pl_folders.get(value)
+                count = self.pl_folders.count(value, self.playlists, self.smart)
+                self.nav_pl.insert("end", f"{indent}  {'▾' if folder['open'] else '▸'}   {folder['name']}"
+                                          + ("" if folder["open"] or not count else f"   ·  {count}"))
+            else:
+                self.nav_pl.insert("end", f"{indent}  {'♪' if kind == 'list' else '✦'}   {value}")
         # One empty line at the end, to drop songs on for a new playlist.
-        self.nav_pl.configure(height=len(self.playlists) + 1)
-        if self.playlists:
+        self.nav_pl.configure(height=len(self._pl_rows) + 1)
+        if self.playlists or self.pl_folders.folders:
             self.nav_hint.pack_forget()
         else:
             self.nav_hint.pack(anchor="w", before=self.nav_pl)
@@ -2373,8 +2411,9 @@ class MusicApp:
 
     def _on_playlist_select(self, event):
         sel = self.nav_pl.curselection()
-        if sel:
-            self.show_view(list(self.playlists)[sel[0]])
+        if sel and sel[0] < len(self._pl_rows):
+            kind, value, _ = self._pl_rows[sel[0]]
+            self.show_view(value if kind == "list" else (kind, value))
 
     # ----------------------------------------------------------- playlists
     def new_playlist(self, songs=None, suggested=None):
@@ -2523,6 +2562,8 @@ class MusicApp:
                 self._history_lists[("smart", new)] = self._history_lists.pop(("smart", name))
             self._update_now_playing()
         self._sorts[("smart", new)] = self._sorts.pop(("smart", name), (None, False))
+        self.pl_folders.renamed(FOLDER_SMART + name, FOLDER_SMART + new)
+        self._refresh_playlist_nav()
 
     def rename_smart(self, name):
         while True:
@@ -2545,6 +2586,8 @@ class MusicApp:
             return
         view = ("smart", name)
         del self.smart[name]
+        self.pl_folders.gone(FOLDER_SMART + name)
+        self._refresh_playlist_nav()
         self._sorts.pop(view, None)
         if self.queue_src == view:      # keep playing, carry on from the library
             self.queue_src = LIBRARY
@@ -2581,6 +2624,8 @@ class MusicApp:
         menu.add_command(label="Save as playlist file…",
                          command=lambda: self.save_playlist_file(name, self._list_songs(view)))
         menu.add_command(label="Copy to a USB stick or phone…", command=lambda: self.open_copy(["smart:" + name]))
+        menu.add_separator()
+        self._move_menu(menu, FOLDER_SMART + name)
         menu.add_separator()
         menu.add_command(label="Delete", command=lambda: self.delete_smart(name))
         menu.tk_popup(event.x_root, event.y_root)
@@ -2733,6 +2778,7 @@ class MusicApp:
         if not new or new == name:
             return
         self.playlists = {(new if k == name else k): v for k, v in self.playlists.items()}
+        self.pl_folders.renamed(FOLDER_LIST + name, FOLDER_LIST + new)
         for spec in self.smart.values():        # "In a playlist" rules follow the new name
             for rule in spec["rules"]:
                 if rule["field"] == "playlist" and rule["value"] == name:
@@ -2755,6 +2801,7 @@ class MusicApp:
                                    "The songs stay in All music."):
             return
         del self.playlists[name]
+        self.pl_folders.gone(FOLDER_LIST + name)
         self._sorts.pop(name, None)
         if self.queue_src == name:  # keep playing, carry on from the library
             self.queue_src = LIBRARY
@@ -2820,21 +2867,216 @@ class MusicApp:
         else:
             self.play_path(random.choice(choices), view)
 
-    def _playlist_at(self, y):
+    def _pl_row_at(self, y):
+        """(index, (kind, value, depth)) of the line in the sidebar's playlists at this height, or (None, None)."""
         i = self.nav_pl.nearest(y)
-        if i < 0 or i >= len(self.playlists):
-            return None
+        if i < 0 or i >= len(self._pl_rows):
+            return None, None
         bbox = self.nav_pl.bbox(i)
         if not bbox or not (bbox[1] <= y <= bbox[1] + bbox[3]):
-            return None  # clicked the empty space below the list
-        return list(self.playlists)[i]
+            return None, None  # the empty space below the list
+        return i, self._pl_rows[i]
+
+    def _playlist_at(self, y):
+        """The (normal) playlist at this height, or None."""
+        _, row = self._pl_row_at(y)
+        return row[1] if row is not None and row[0] == "list" else None
+
+    def pl_row_index(self, name):
+        return next((n for n, row in enumerate(self._pl_rows) if row[:2] == ("list", name)), None)
 
     def _play_playlist_at(self, y):
         name = self._playlist_at(y)
         if name:
             self.play_playlist(name)
 
+    def _on_playlist_double(self, event):
+        _, row = self._pl_row_at(event.y)
+        if row is None or row[0] == "folder":
+            return "break"                  # (a folder opens and folds with its ▸ / ▾)
+        if row[0] == "list":
+            self.play_playlist(row[1])
+        else:
+            self._play_list(("smart", row[1]))
+
+    # Folders of playlists ----------------------------------------------------
+    def _pl_folder_songs(self, fid):
+        """All songs of the playlists in a folder (and its folders); a song in two of them once."""
+        seen, songs = set(), []
+        for key in self.pl_folders.keys_in(fid, self.playlists, self.smart):
+            view = key[len(FOLDER_LIST):] if key.startswith(FOLDER_LIST) else ("smart", key[len(FOLDER_SMART):])
+            for path in self._view_paths(view):
+                if path not in seen:
+                    seen.add(path)
+                    songs.append(path)
+        return songs
+
+    def _arrow_end(self, depth):
+        """Where a folder's ▸ / ▾ ends in the sidebar (pixels from the left of its list)."""
+        import tkinter.font as tkfont
+        return tkfont.Font(root=self.root, name=fonts.LIST, exists=True).measure("     " * depth + "  ▸  ") + 6
+
+    def _pl_press(self, event):
+        index, row = self._pl_row_at(event.y)
+        self._pl_drag = None
+        if row is None:
+            return None
+        if row[0] == "folder" and event.x <= self._arrow_end(row[2]):
+            self.toggle_folder(row[1])
+            return "break"
+        self._pl_drag = {"row": row, "y": event.y, "moved": False}
+        return None
+
+    def _pl_motion(self, event):
+        drag = self._pl_drag
+        if drag is None:
+            return "break"
+        if not drag["moved"] and abs(event.y - drag["y"]) < 6:
+            return "break"
+        drag["moved"] = True
+        self.nav_pl.configure(cursor="fleur")
+        index, row = self._pl_row_at(event.y)
+        self.nav_pl.selection_clear(0, "end")
+        if row is not None and row != drag["row"]:
+            self.nav_pl.selection_set(index)            # where it goes
+        return "break"
+
+    def _pl_release(self, event):
+        drag, self._pl_drag = self._pl_drag, None
+        if drag is None or not drag["moved"]:
+            return None
+        self.nav_pl.configure(cursor="")
+        _, row = self._pl_row_at(event.y)
+        kind, value, _ = drag["row"]
+        if row is None:                                 # under the list: out of any folder
+            target = ""
+        elif row[0] == "folder":
+            target = row[1]
+        else:                                           # on a playlist: next to it, in its folder
+            target = self.pl_folders.of.get((FOLDER_LIST if row[0] == "list" else FOLDER_SMART) + row[1], "")
+            if kind == row[0] and kind in ("list", "smart") and value != row[1]:
+                self._put_before(kind, value, row[1])
+        if kind == "folder":
+            if target != value and not self.pl_folders.move_folder(value, target):
+                self._flash("A folder can't go into itself")
+        else:
+            self.pl_folders.move((FOLDER_LIST if kind == "list" else FOLDER_SMART) + value, target)
+        self._folders_changed()
+        return "break"
+
+    def _put_before(self, kind, name, before):
+        """Change the order: this playlist right before that one."""
+        lists = self.playlists if kind == "list" else self.smart
+        if name not in lists or before not in lists:
+            return
+        moving = lists.pop(name)
+        order = {}
+        for key, value in lists.items():
+            if key == before:
+                order[name] = moving
+            order[key] = value
+        if kind == "list":
+            self.playlists = order
+        else:
+            self.smart = order
+
+    def _folders_changed(self):
+        self._refresh_smart_nav()
+        self._refresh_playlist_nav()
+        if is_folder(self.view):
+            if self.pl_folders.get(self.view[1]) is None:
+                self.show_view(LIBRARY)
+            else:
+                self._rebuild_in_place()
+                self._update_view_header()
+        self._save_state()
+
+    def toggle_folder(self, fid, open_=None):
+        self.pl_folders.toggle(fid, open_)
+        self._folders_changed()
+
+    def new_folder(self, parent="", put=None):
+        """Ask for a name; put: a key ("list:Name") that goes in it."""
+        name = ask_name(self.root, "New folder", "Name of the new folder:", "New folder")
+        if not name:
+            return None
+        fid = self.pl_folders.add(name.strip(), parent)
+        if put:
+            self.pl_folders.move(put, fid)
+        self._folders_changed()
+        return fid
+
+    def rename_folder(self, fid):
+        folder = self.pl_folders.get(fid)
+        name = folder and ask_name(self.root, "Rename folder", "New name:", folder["name"])
+        if name and name.strip():
+            self.pl_folders.rename(fid, name.strip())
+            self._folders_changed()
+
+    def remove_pl_folder(self, fid):
+        folder = self.pl_folders.get(fid)
+        if folder is None or not messagebox.askyesno(
+                "Remove folder", f"Remove the folder “{folder['name']}”?\n\nIts playlists stay: they move up a step."):
+            return
+        self.pl_folders.remove(fid)
+        if self.queue_src == ("folder", fid):
+            self.queue_src = LIBRARY
+            self._update_now_playing()
+        self._folders_changed()
+
+    def fold_others(self, fid):
+        keep = set()
+        folder = self.pl_folders.get(fid)
+        while folder is not None:
+            keep.add(folder["id"])
+            folder = self.pl_folders.get(folder["parent"])
+        for one in self.pl_folders.folders:
+            one["open"] = one["id"] in keep
+        self._folders_changed()
+
+    def _move_menu(self, menu, key):
+        """“Move to folder ▸” for a playlist (key "list:Name" or "smart:Name")."""
+        sub = tk.Menu(menu, tearoff=False)
+        now = self.pl_folders.of.get(key, "")
+        for fid, path in self.pl_folders.all_paths():
+            sub.add_command(label=("✓  " if fid == now else "     ") + path,
+                            command=lambda fid=fid: (self.pl_folders.move(key, fid), self._folders_changed()))
+        if self.pl_folders.folders:
+            sub.add_separator()
+        sub.add_command(label="Out of any folder", state="normal" if now else "disabled",
+                        command=lambda: (self.pl_folders.move(key, ""), self._folders_changed()))
+        sub.add_command(label="New folder…", command=lambda: self.new_folder(put=key))
+        menu.add_cascade(label="Move to folder", menu=sub)
+
+    def _folder_menu(self, fid, event):
+        view = ("folder", fid)
+        menu = tk.Menu(self.root, tearoff=False)
+        menu.add_command(label="Play the whole folder", command=lambda: self._play_list(view))
+        menu.add_command(label="Shuffle the whole folder", command=lambda: self.play_random(view))
+        self._add_queue_items(menu, self._pl_folder_songs(fid))
+        menu.add_separator()
+        menu.add_command(label="New playlist in here", command=lambda: self._new_playlist_in(fid))
+        menu.add_command(label="New folder in here", command=lambda: self.new_folder(fid))
+        menu.add_separator()
+        menu.add_command(label="Rename…", command=lambda: self.rename_folder(fid))
+        menu.add_command(label="Fold all others", command=lambda: self.fold_others(fid))
+        menu.add_separator()
+        menu.add_command(label="Remove folder… (keeps the playlists)", command=lambda: self.remove_pl_folder(fid))
+        menu.tk_popup(event.x_root, event.y_root)
+
+    def _new_playlist_in(self, fid):
+        name = self.new_playlist()
+        if name:
+            self.pl_folders.move(FOLDER_LIST + name, fid)
+            self.pl_folders.toggle(fid, True)
+            self._folders_changed()
+
     def _on_playlist_right_click(self, event):
+        _, row = self._pl_row_at(event.y)
+        if row is not None and row[0] == "folder":
+            return self._folder_menu(row[1], event)
+        if row is not None and row[0] == "smart":
+            return self._own_smart_menu(row[1], event)
         name = self._playlist_at(event.y)
         menu = tk.Menu(self.root, tearoff=False)
         if name:
@@ -2848,7 +3090,10 @@ class MusicApp:
             menu.add_command(label="Clear…", command=lambda: self.clear_playlist(name))
             menu.add_command(label="Delete", command=lambda: self.delete_playlist(name))
             menu.add_separator()
+            self._move_menu(menu, FOLDER_LIST + name)
+            menu.add_separator()
         menu.add_command(label="New playlist…", command=self.new_playlist)
+        menu.add_command(label="New folder…", command=self.new_folder)
         menu.tk_popup(event.x_root, event.y_root)
 
     def _on_library_right_click(self, event):
@@ -4707,6 +4952,8 @@ class MusicApp:
                 self._history_lists[view] = rows
         if rows is None and is_check(view):
             rows = self._history_lists[view] = self.songs_to_check(view[1])
+        if rows is None and is_folder(view):
+            return self._pl_folder_songs(view[1])
         if rows is None and is_mood(view):
             rows = self.moods.songs(view[1], self.library, self.meta)
             if self.library and not self.scanning:
@@ -6096,6 +6343,8 @@ class MusicApp:
             return self._view_name(src)
         if is_smart(src):
             return f"smart playlist “{src[1]}”"
+        if is_folder(src):
+            return f"folder “{self._view_name(src)}”"
         if is_check(src):
             return self._view_name(src)
         return f"playlist “{src}”"
@@ -6125,6 +6374,7 @@ class MusicApp:
             "library": library,
             "playlists": self.playlists,
             "smart_playlists": self.smart,
+            "playlist_folders": self.pl_folders.to_json(),
             "up_next": self.up_next,
             "view": view_to_json(self.view),
             "media_keys": self.media_var.get(),
@@ -6283,9 +6533,12 @@ class MusicApp:
         smart = data.get("smart_playlists")
         self.smart = {str(name): smartlists.clean(spec) for name, spec in smart.items()} \
             if isinstance(smart, dict) else {}
+        self.pl_folders.load(data.get("playlist_folders"))
         self._refresh_smart_nav()
         self._refresh_playlist_nav()
         view = view_from_json(data.get("view"))
+        if is_folder(view) and self.pl_folders.get(view[1]) is None:
+            view = LIBRARY
         if is_album(view) or is_artist(view) or is_series(view):
             # albums / artists aren't loaded yet at this point; open the grid
             view = ALBUMS if is_album(view) else ARTISTS if is_artist(view) else SERIES

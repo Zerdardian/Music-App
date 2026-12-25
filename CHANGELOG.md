@@ -19,6 +19,9 @@ wasn't kept.
   settings of plugins and your playlists, to bring your setup to another computer. “Restore from a file…” reads it and then
   changes only those (your library and history stay). - 1.26.0
 - Plugins can name their confidential files (api.add_secret, see plugins/README.md). - 1.26.0
+- Folders for playlists: right-click a playlist › Move to folder › New folder…, or drag playlists onto a folder (also folders
+  in folders, and your own smart lists). Click the arrow to fold a folder away, double-click a folder to play everything in
+  it. Dragging a playlist onto another sorts it there; dragging it below the list takes it out of its folder. - 1.26.0
 
 ### 1.25.0 (2026-12-25)
 - More from OBS in commands, rewards and alerts, with OBS overlay 1.11.0 and Stream helper 1.11.0: a screenshot of the stream
