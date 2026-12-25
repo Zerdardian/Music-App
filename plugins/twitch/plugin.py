@@ -1050,6 +1050,10 @@ def activate(api):
     global _plugin
     _plugin = Twitch(api)
     api.add_settings(PAGES, _plugin.make_pages, sidebar=True)
+    connection = lambda: _plugin.open_settings(PAGES.index("Connection"))
+    api.add_secret("login.dat", "Twitch login", connection)
+    api.add_secret("channel.dat", "Twitch: your channel's login (with a bot)", connection)
+    api.add_secret("secret.dat", "Twitch: the Client secret", connection)
     api.add_song_menu("Not for song requests", _plugin.blocked.menu)
     api.add_block("requests", "Song requests", lambda block: RequestsBlock(_plugin, block), place="side", height=200)
 

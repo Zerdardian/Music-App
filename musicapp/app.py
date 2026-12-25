@@ -748,6 +748,8 @@ class MusicApp:
             self._notice = "Restoring the backup didn't work; it's tried again next time" if \
                 isinstance(restored, OSError) else f"The backup of {backup_day(restored)} is restored"
             self._flash(self._notice, 8000)
+            if backup.last_secrets:
+                root.after(6000, self._fill_in_again)       # (once the plugins are there)
         root.after(120_000, self._auto_backup)
 
     # ------------------------------------------------------------ backups
@@ -767,6 +769,27 @@ class MusicApp:
         self.added.save(force=True)
         self.backups.make(kind, {"songs": len(self.library), "playlists": len(self.playlists)}, wait)
 
+    def _fill_in_again(self):
+        """After restoring: the confidential files that aren't in a backup, which were there then and aren't here."""
+        from .ui.restored import FillInAgain
+        missing = []
+        for name in backup.last_secrets:
+            _, pid, file = name.split("/")
+            info = self.plugins.plugins.get(pid)
+            api = info.api if info is not None and info.running else None
+            if api is not None and os.path.exists(os.path.join(api.data_dir, file)):
+                continue                                    # (filled in already)
+            what, open_it = (api._secrets.get(file) if api is not None else None) or (
+                f"{info.name if info is not None else pid}: {file}", (lambda pid=pid: self.open_settings(f"plugin/{pid}/0")))
+            missing.append((what, open_it))
+        if missing:
+            FillInAgain(self, missing)
+
+    def export_settings(self, parent):
+        """Settings only, to a file: ask what's in it and where it goes."""
+        from .ui.restored import SettingsOnly
+        SettingsOnly(self, parent)
+
     def restore_backup(self, path, parent):
         """Ask, keep what's there now as a backup too, and start again with the old data."""
         try:
@@ -774,7 +797,15 @@ class MusicApp:
         except backup.BackupError as exc:
             messagebox.showerror("Restore a backup", str(exc), parent=parent)
             return
-        if not messagebox.askyesno(
+        if about.get("only") == "settings":
+            asked = (f"Use the settings of {backup_day(about.get('made', ''))}?\n\nYour settings, themes and layouts"
+                     + (", plugin settings" if any(n.startswith("plugins/") for n in files) else "")
+                     + (" and playlists" if any(n.startswith("playlists/") for n in files) else "")
+                     + " will be as in that file. Your library, history and music files stay as they are.\n\n"
+                       "What you have now is kept as a backup first. Then the player restarts.")
+        if about.get("only") == "settings" and not messagebox.askyesno("Restore settings", asked, parent=parent):
+            return
+        if about.get("only") != "settings" and not messagebox.askyesno(
                 "Restore a backup", f"Go back to the backup of {backup_day(about.get('made', ''))}?\n\n"
                 f"It has {plural(about.get('songs', 0))} and {plural(about.get('playlists', 0), 'playlist')}. "
                 "Your library, playlists, favourites, history and settings will be as they were then. "

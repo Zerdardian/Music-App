@@ -1569,8 +1569,10 @@ class SettingsWindow:
         app = self.app
         ttk.Checkbutton(page, text="Make a backup every day", variable=app.backup_var,
                         command=self._toggle_backup).pack(anchor="w")
-        self._hint(page, "Your song list, playlists, favourites, history, stats, themes and settings. Not the music "
-                         "files themselves, and not your Twitch login.")
+        self._hint(page, "Your song list, playlists, favourites, history, stats, themes, settings and the settings of plugins. "
+                         "Not the music files themselves, and nothing confidential: logins (Twitch), webhook links (Discord) "
+                         "and keys (Riot) are left out, so a backup is safe to keep anywhere. After restoring, the player "
+                         "lists what to fill in again.")
         self._section(page, "WHERE")
         row = ttk.Frame(page)
         row.pack(fill="x")
@@ -1588,6 +1590,7 @@ class SettingsWindow:
         self.restore_backup_btn = ttk.Button(row, text="Restore…", command=self._restore_backup)
         self.restore_backup_btn.pack(side="left", padx=6)
         ttk.Button(row, text="Restore from a file…", command=self._restore_file).pack(side="left")
+        ttk.Button(row, text="Settings only, to a file…", command=lambda: app.export_settings(self.win)).pack(side="left", padx=6)
         self.backup_text = ttk.Label(page, wraplength=TEXT_WIDTH, justify="left")
         self.backup_text.pack(side="bottom", anchor="w", pady=(8, 0))
         frame = tk.Frame(page, bg=panel)

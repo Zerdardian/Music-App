@@ -12,6 +12,13 @@ wasn't kept.
 ### 1.26.0 (2026-12-25)
 - “Ready to go live?” in Stream helper 1.13.0 can see, with OBS overlay 1.12.0, which of its sources OBS has open, the scene
   that's on, and whether a microphone is muted. - 1.26.0
+- Backups no longer have anything confidential in them: logins (Twitch, OBS), webhook links (Discord) and keys (Riot) are left
+  out, also from older backups when they're restored. A backup only notes which there were, so after restoring on a computer
+  that doesn't have them, a short list says what to fill in again, each with a button to its page. - 1.26.0
+- Settings › Backup › “Settings only, to a file…”: one small file with your settings, themes and layouts, and if you like the
+  settings of plugins and your playlists, to bring your setup to another computer. “Restore from a file…” reads it and then
+  changes only those (your library and history stay). - 1.26.0
+- Plugins can name their confidential files (api.add_secret, see plugins/README.md). - 1.26.0
 
 ### 1.25.0 (2026-12-25)
 - More from OBS in commands, rewards and alerts, with OBS overlay 1.11.0 and Stream helper 1.11.0: a screenshot of the stream
@@ -665,6 +672,10 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - The song that's playing as a wide bar, a card or only text, with colours from the cover. - 0.1.0
 
 ### Twitch
+**1.11.1** (2026-12-25)
+- The login and the Client secret are named as something to fill in again after restoring a backup on another computer (they're
+  never in a backup).
+
 **1.11.0** (2026-12-24)
 - For the schedule of Stream helper 1.8.0: reading your stream schedule, and adding, changing, skipping and removing streams and a
   vacation in it (Twitch asks for permission the first time you change it).

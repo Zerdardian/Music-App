@@ -141,6 +141,7 @@ class PluginAPI:
         self._level = 1           # see set_level()
         self._ends = False        # it asked for a last song, or something like that
         self._shared = {}         # what other plugins can read: name -> value
+        self._secrets = {}        # its confidential files: file -> (what it is, open it), see add_secret()
         self._remote = {}         # for the Stream Deck, see add_remote()
         self._requested = {}      # songs in Up next that were requested: path -> by whom
         self._logo = None         # shown at those songs (a PIL image)
@@ -717,6 +718,12 @@ class PluginAPI:
     def share(self, name, value):
         """Let other plugins read this value (see shared). It's gone when this plugin is turned off."""
         self._shared[name] = value
+
+    def add_secret(self, file, name, open_it=None):
+        """A confidential file of this plugin in its data_dir (a login, a webhook link, a key): name it .dat, .bin or .key, and
+        it's never put in a backup. After restoring a backup on a computer that doesn't have it, the player lists it as
+        something to fill in again, with this name ("Twitch login") and a button that calls open_it() (to its page)."""
+        self._secrets[file] = (name, open_it)
 
     def shared(self, plugin_id, name, default=None):
         """What another plugin shares under this name; default if it doesn't, or isn't on."""

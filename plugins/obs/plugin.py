@@ -537,6 +537,7 @@ def activate(api):
     global _plugin
     _plugin = Overlay(api)
     api.add_settings(PAGES, _plugin.make_pages)
+    api.add_secret("obs.dat", "OBS password (OBS overlay › Scenes)", lambda: api.open_settings(PAGES.index("Scenes")))
 
 
 def deactivate(api):

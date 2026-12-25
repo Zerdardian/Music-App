@@ -2,7 +2,12 @@
 
 In it: the song list, music folders, playlists, favourites, history, stats, settings, artist info, own
 themes, plugin settings, and what took hours to measure (loudness). Not in it: the music itself, what the player
-makes again by itself (tags, small covers), logs, and logins (.dat files of plugins).
+makes again by itself (tags, small covers), logs, and anything confidential: logins, webhook links and keys (the .dat, .bin
+and .key files of plugins). A backup only says which of those there were (their names), so that after restoring the player
+can tell what to fill in again (see secrets_in and last_secrets).
+
+"Settings only" (settings_only) is a smaller file for another computer: the settings, themes, layouts and plugin settings,
+and if chosen the playlists. Restoring it changes only those.
 
 Made once a day, and by hand. Restoring gets the files ready in data/restore; they're put in place
 when the player starts again (apply_restore), because a running player would save over them.
@@ -27,6 +32,8 @@ KEEP_DAYS, KEEP_MONTHS, KEEP_SAFETY = 14, 12, 5
 TOO_BIG = 500_000_000    # bytes, of everything in a backup
 PLUGIN_FILE = 10_000_000          # bigger plugin files are left out
 AUTO, BY_HAND, SAFETY = "", "by hand", "before restoring"
+SECRET = (".dat", ".bin", ".key")           # files of plugins that are confidential: never in a backup
+last_secrets = []                           # after apply_restore: the confidential files that were there when that backup was made
 _NAME = re.compile(r"^Music Player (\d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d)(?: \((by hand|before restoring)\))?\.zip$")
 
 
@@ -48,7 +55,24 @@ def covered(name):
         return parts[2].endswith(".jpg")          # pictures given to artists (core/artistinfo.py)
     if len(parts) == 4 and parts[:3] == ["plugins", "obs", "styles"]:
         return parts[3].endswith(".json")         # the user's own styles for OBS (plugins/obs/styles.py)
-    return len(parts) == 3 and parts[0] == "plugins" and not parts[2].endswith((".dat", ".tmp", ".damaged"))
+    return len(parts) == 3 and parts[0] == "plugins" and not parts[2].lower().endswith(SECRET + (".tmp", ".damaged"))
+
+
+def secrets_in(data_dir):
+    """The confidential files of plugins that are there now: ["plugins/twitch/login.dat", …] (only their names)."""
+    found, plugins = [], os.path.join(data_dir, "plugins")
+    for plugin in sorted(os.listdir(plugins)) if os.path.isdir(plugins) else ():
+        folder = os.path.join(plugins, plugin)
+        for file in sorted(os.listdir(folder)) if os.path.isdir(folder) else ():
+            if file.lower().endswith(SECRET) and os.path.isfile(os.path.join(folder, file)):
+                found.append(f"plugins/{plugin}/{file}")
+    return found
+
+
+def settings_only(files, playlists=False):
+    """Of everything in a backup: only the settings, themes, layouts and plugin settings (and the playlists)."""
+    keep = ("settings/", "themes/", "layouts/", "plugins/") + (("playlists/",) if playlists else ())
+    return {name: content for name, content in files.items() if name.startswith(keep) and name != "session/session.json"}
 
 
 def read_data(data_dir):
@@ -71,6 +95,12 @@ def write_backup(folder, kind, files, about):
     """Returns the path. All or nothing: a half backup never gets the name of a real one."""
     when = time.strftime("%Y-%m-%d %H.%M.%S")
     path = os.path.join(folder, f"Music Player {when}{f' ({kind})' if kind else ''}.zip")
+    return write_file(path, files, about, when)
+
+
+def write_file(path, files, about, when=None):
+    """A backup (or a file of settings only) at this path. Returns the path."""
+    when, folder = when or time.strftime("%Y-%m-%d %H.%M.%S"), os.path.dirname(path) or "."
     part = path + ".part"
     try:
         os.makedirs(folder, exist_ok=True)
@@ -147,6 +177,8 @@ def read_backup(path, version):
         raise BackupError("This backup is damaged. Choose another one.") from exc
     if "settings/settings.json" not in files:
         raise BackupError("This backup isn't complete. Choose another one.")
+    if about.get("only") == "settings":
+        files = settings_only(files, playlists=True)        # (whatever else is in it)
     return about, files
 
 
@@ -166,7 +198,8 @@ def prepare_restore(data_dir, files, about, keep_settings):
             f.write(content)
     ready = os.path.join(staged, "ready.json")      # last: without it, nothing happens
     with open(ready + ".tmp", "w", encoding="utf-8") as f:
-        json.dump({"made": about.get("made", ""), "names": sorted(files)}, f)
+        json.dump({"made": about.get("made", ""), "names": sorted(files), "only": about.get("only", ""),
+                   "secrets": [s for s in about.get("secrets", []) if isinstance(s, str)]}, f)
     os.replace(ready + ".tmp", ready)
 
 
@@ -186,15 +219,24 @@ def apply_restore(data_dir):
         os.makedirs(os.path.dirname(target), exist_ok=True)
         shutil.copyfile(source, target + ".tmp")
         os.replace(target + ".tmp", target)
-    # What wasn't there when the backup was made, such as a newer playlist. (Plugins, own themes and layouts stay.)
-    for folder in ("library", "playlists"):
+    # What wasn't there when the backup was made, such as a newer playlist. (Plugins, own themes and layouts stay; and
+    # everything else after only settings.)
+    for folder in ("library", "playlists") if todo.get("only") != "settings" else ():
         path = os.path.join(data_dir, folder)
         for file in os.listdir(path) if os.path.isdir(path) else ():
             if covered(f"{folder}/{file}") and f"{folder}/{file}" not in names:
                 os.remove(os.path.join(path, file))
     os.remove(ready)
     shutil.rmtree(staged, ignore_errors=True)
+    last_secrets[:] = [s for s in todo.get("secrets") or [] if isinstance(s, str) and covered_secret(s)
+                       and not os.path.exists(os.path.join(data_dir, *s.split("/")))]
     return todo.get("made") or "?"
+
+
+def covered_secret(name):
+    parts = name.split("/")
+    return len(parts) == 3 and parts[0] == "plugins" and parts[2].lower().endswith(SECRET) and \
+        not any(p in ("", ".", "..") or re.search(r'[\\:*?"<>|\x00-\x1f]', p) for p in parts)
 
 
 class Backups:
@@ -272,6 +314,17 @@ class Backups:
         folder = self.folder
         self._run(lambda: self._look(folder))
 
+    def settings_file(self, path, about, plugins=True, playlists=False):
+        """Settings only, to a file of the user's (for another computer). Raises BackupError."""
+        with self._lock:
+            try:
+                files = settings_only(read_data(self.data_dir), playlists)
+            except OSError as exc:
+                raise BackupError(f"Your data couldn't be read ({exc.strerror}).") from exc
+            if not plugins:
+                files = {n: c for n, c in files.items() if not n.startswith("plugins/")}
+            write_file(path, files, {"version": self.version, **about, "only": "settings", "secrets": secrets_in(self.data_dir) if plugins else []})
+
     def make(self, kind, about, wait=False):
         """Make a backup of what's on disk now (so save first). wait: don't return before it's done,
         and raise BackupError if it fails. (Reading is quick; it happens here, so the player can't
@@ -279,6 +332,7 @@ class Backups:
         about, folder = {"version": self.version, **about}, self.folder
         try:
             files = read_data(self.data_dir)
+            about["secrets"] = secrets_in(self.data_dir)       # (only their names: not what's in them)
         except OSError as exc:
             self.error, self._try_after = f"Your data couldn't be read ({exc.strerror}).", time.monotonic() + AGAIN
             if wait:
