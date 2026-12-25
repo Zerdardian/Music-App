@@ -5,6 +5,7 @@ from tkinter import colorchooser, messagebox, ttk
 
 from ..core import mythemes
 from ..core.themes import ACCENTS, THEMES
+from .modal import wait_over
 
 WIDTH = 440
 
@@ -66,7 +67,7 @@ class ThemeEditor:
         x = parent.winfo_rootx() + (parent.winfo_width() - win.winfo_reqwidth()) // 2
         y = parent.winfo_rooty() + 20
         win.geometry(f"{WIDTH + 44}x{win.winfo_reqheight() + 34}+{max(0, x)}+{max(0, y)}")
-        win.grab_set()
+        wait_over(win, parent)
         self.name_entry.focus_set()
         self.name_entry.select_range(0, "end")
 

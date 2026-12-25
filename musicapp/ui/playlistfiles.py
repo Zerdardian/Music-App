@@ -5,6 +5,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from . import fonts
+from .modal import wait_over
 
 WRAP = 500
 KEEP, REPLACE, ADD = "keep", "replace", "add"
@@ -74,10 +75,7 @@ class _Dialog:
         win.deiconify()
         win.lift()
         win.focus_force()
-        try:
-            win.grab_set()
-        except tk.TclError:
-            pass
+        wait_over(win, root)
         root.wait_window(win)
         return self.result
 

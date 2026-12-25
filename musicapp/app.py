@@ -54,6 +54,7 @@ from .control.mediakeys import MediaKeys
 from .core.player import (CROSSFADE_CHOICES, READ_AHEAD, SOFT_CHOICES, SUPPORTED_EXTENSIONS, Player,
                           output_devices, read_embedded_cover, read_metadata)
 from .control.remote import RemoteServer, png_bytes
+from .ui.modal import wait_over
 from .control.instance import InstanceGuard
 from .control.tray import PAUSED, PLAYING, Tray
 from .control.filedrop import FileDrop
@@ -465,7 +466,7 @@ def ask_name(parent, title, prompt, initial=""):
     x = parent.winfo_rootx() + (parent.winfo_width() - win.winfo_width()) // 2
     y = parent.winfo_rooty() + (parent.winfo_height() - win.winfo_height()) // 3
     win.geometry(f"+{max(0, x)}+{max(0, y)}")
-    win.grab_set()
+    wait_over(win, parent)
     parent.wait_window(win)
     return result["value"]
 

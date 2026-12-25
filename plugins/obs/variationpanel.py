@@ -5,6 +5,11 @@ import webbrowser
 from tkinter import messagebox, ttk
 
 from PIL import ImageTk
+try:
+    from musicapp.ui.modal import wait_over
+except ImportError:             # (an older player)
+    def wait_over(win, owner=None):
+        win.grab_set()
 
 from .variations import MOST, READY, css, new_id
 
@@ -204,7 +209,7 @@ class NewVariation:
         win.update_idletasks()
         win.geometry(f"+{parent.winfo_rootx() + (parent.winfo_width() - win.winfo_reqwidth()) // 2}+{parent.winfo_rooty() + 120}")
         win.deiconify()
-        win.grab_set()
+        wait_over(win, parent)
         self.name.focus_set()
         win.wait_window()
 

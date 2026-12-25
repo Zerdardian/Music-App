@@ -13,6 +13,7 @@ import threading
 import tkinter as tk
 
 from ..core.playlistfile import EXTENSIONS as LIST_EXTENSIONS
+from .modal import asking
 
 DRAG_DISTANCE = 6   # pixels the mouse must move before a click becomes a drag
 EDGE = 18           # pixels from the table's top/bottom edge where dragging scrolls it
@@ -393,10 +394,10 @@ class FilesFromOutside:
                 over = event[1:]       # (only the last one matters)
             else:
                 tool = app.tools.takes_files(*event[2:]) if event[0] == "drop" else None
-                if tool is not None and self._what and not app.root.grab_current():
+                if tool is not None and self._what and not asking(app.root):
                     app.drag.files_gone()
                     tool.call("drop_files", event[1])
-                elif event[0] == "drop" and self._what and not app.root.grab_current():
+                elif event[0] == "drop" and self._what and not asking(app.root):
                     app.drag.files_over(self._what, *event[2:])
                     target = app.drag._target
                     on_side = bool(target and target[2] is app.nav_pl)     # on a playlist in the sidebar
@@ -404,7 +405,7 @@ class FilesFromOutside:
                 elif app.drag.active and not app.drag.dragging:
                     app.drag.files_gone()
                 self._what = over = None
-        if over and self._what and not app.root.grab_current():    # (not while a dialog is open)
+        if over and self._what and not asking(app.root):    # (not while a dialog is open)
             app.drag.files_over(self._what, *over, app.tools.takes_files(*over))
         while not self._found.empty():
             app.take_files(*self._found.get())

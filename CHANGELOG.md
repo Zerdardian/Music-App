@@ -14,6 +14,10 @@ wasn't kept.
   could take up to 0.9 s. The song that's left fades out on time, also while the player is busy showing the new one, and songs
   are read from the disk ahead of time (the one that comes next, and the one you skip to while the other fades out), so they
   start at once, also from a slow disk. The fade itself stays as set in Settings. - 1.24.1
+- A window that waits for an answer (such as editing tags, a theme, or a plugin's windows) only makes the window it was
+  opened from wait: every other window of the player goes on taking clicks. Before, it made all of them wait, so with a few
+  windows open the player could look as if it hung. A click on the window that waits brings its question to the front. - 1.24.1
+- Moving a tool into a window of its own no longer writes an error in the log at that moment. - 1.24.1
 
 ### 1.24.0 (2026-12-24)
 - Green screens for sound effects: with Sound effects 1.4.0, OBS overlay 1.10.0 plays a see-through video in an alert, with
@@ -450,6 +454,9 @@ wasn't kept.
 A plugin to download, with a changelog of its own: https://github.com/Zerdardian/Music-App-SoundEffects
 
 ### OBS overlay
+**1.10.1** (2026-12-25)
+- “Make a variation” only makes the window it's opened from wait, not every window of the player.
+
 **1.10.0** (2026-12-24)
 - A see-through video in an alert (a WebM whose green screen is taken out, made by Sound effects 1.4.0): no black box or shadow
   behind it, in every variation, “Only the video” and “filling the source”.
@@ -860,6 +867,9 @@ https://github.com/Zerdardian/Music-App-Youtube
 - Recognises songs you already have.
 
 ### Artist info
+**1.0.1** (2026-12-25)
+- Its window only makes the window it's opened from wait, not every window of the player.
+
 **1.0.0** (2026-12-15)
 - Looks up pictures of an artist at Deezer and Wikipedia, and a text about them at Last.fm (with a
   Last.fm key of your own), from “Look up online…” in the player's Artist info window.

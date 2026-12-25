@@ -155,11 +155,8 @@ class Chooser(_Dialog):
 
 def ask_over(win, dialog):
     """Ask something over a window that waits for an answer itself."""
-    waits = win.grab_current() is not None
     answer = dialog.ask()
     if win.winfo_exists():
-        if waits:
-            win.grab_set()
         win.focus_force()
     return answer
 

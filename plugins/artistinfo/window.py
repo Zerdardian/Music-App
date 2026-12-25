@@ -7,6 +7,11 @@ import webbrowser
 from tkinter import ttk
 
 from PIL import Image, ImageOps, ImageTk
+try:
+    from musicapp.ui.modal import wait_over
+except ImportError:             # (an older player)
+    def wait_over(win, owner=None):
+        win.grab_set()
 
 from . import finder
 
@@ -220,7 +225,7 @@ class LookupWindow:
         win.lift()
         win.focus_force()
         try:
-            win.grab_set()
+            wait_over(win, parent)
         except tk.TclError:
             pass
 

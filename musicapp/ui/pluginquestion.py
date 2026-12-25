@@ -4,6 +4,7 @@ import os
 import re
 import tkinter as tk
 from tkinter import ttk
+from .modal import wait_over
 
 WIDTH = 430
 
@@ -88,7 +89,7 @@ class PluginQuestion:
         y = parent.winfo_rooty() + max(0, parent.winfo_height() - win.winfo_reqheight()) // 3
         win.geometry(f"+{x}+{y}")
         win.deiconify()
-        win.grab_set()
+        wait_over(win, parent)
         self.no_btn.focus_set()     # Enter by accident does nothing
 
     def _yes(self):

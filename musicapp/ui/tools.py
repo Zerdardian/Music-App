@@ -14,6 +14,7 @@ from tkinter import ttk
 
 from ..core.themes import THEMES, set_title_bar
 from .toolmenu import ToolMenu
+from .modal import asking
 
 ICON = "⚒"
 OUT, OUT_FONT = "\uE8A7", ("Segoe MDL2 Assets", 11)     # the button that gives a tool its own window
@@ -54,7 +55,10 @@ class ToolHost:
     def shown(self):
         """Is it on screen, in the panel or in its own window?"""
         if self.outside:
-            return self.shell.wm_state() in ("normal", "zoomed")
+            try:
+                return self.shell.wm_state() in ("normal", "zoomed")
+            except tk.TclError:         # (moving out of the panel: not a window of its own yet)
+                return False
         return self._panel.is_open and self._panel.current == self.pid
 
     def call(self, name, *args):
@@ -463,7 +467,7 @@ class ToolsPanel:
                 return
             while not drop.events.empty():
                 event = drop.events.get()
-                if event[0] == "drop" and not host.shell.grab_current():
+                if event[0] == "drop" and not asking(host.shell):
                     host.call("drop_files", event[1])
             self.app.root.after(100, look)
         look()

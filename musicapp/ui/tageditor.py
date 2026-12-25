@@ -11,6 +11,7 @@ from ..core.filenames import from_folders, guess, is_steam
 from ..core.tags import FIELDS, TagError, prepare_cover
 from . import fonts
 from .playlistfiles import _Dialog
+from .modal import wait_over
 
 LABELS = {"title": "Title", "artist": "Artist", "album": "Album", "albumartist": "Album artist",
           "tracknumber": "Track", "discnumber": "Disc", "year": "Year", "genre": "Genre"}
@@ -144,7 +145,7 @@ class TagEditor:
         win.geometry(f"+{max(0, x)}+{max(0, y)}")
         self.entries["title"].focus_set()
         self.entries["title"].select_range(0, "end")
-        win.grab_set()
+        wait_over(win, app.root)
 
     def _placeholder(self, field, text):
         """Grey hint shown while a field is empty (mixed values, or different ones from the file names)."""
@@ -197,10 +198,6 @@ class TagEditor:
             return
         if self.many:
             found = FillNames(self.app, self.named, len(self.paths) - len(self.named)).ask()
-            try:
-                self.win.grab_set()
-            except tk.TclError:
-                pass
             if not found:
                 return
         else:

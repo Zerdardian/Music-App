@@ -179,7 +179,6 @@ class ArtistEditor(_Dialog):
         """Ask the plugin. Its window is over this one; what it finds comes back through use()."""
         if not self.lookup:
             return
-        self.win.grab_release()
         window = self.app.plugins.guard_lookup(self.lookup, self.name_var.get().strip() or self.tag_name,
                                                self.win, self.use)
         if window is not None:
@@ -188,10 +187,6 @@ class ArtistEditor(_Dialog):
             except tk.TclError:
                 pass
         if self.win.winfo_exists():
-            try:
-                self.win.grab_set()
-            except tk.TclError:
-                pass
             self.win.focus_force()
 
     def use(self, picture=None, about=None, about_from=""):

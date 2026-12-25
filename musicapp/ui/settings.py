@@ -31,6 +31,7 @@ from .pluginquestion import PluginQuestion, short
 from .sidebar import ScrollingSide
 from ..core.history import HEARD_SECONDS, PLAY_SECONDS
 from ..core.player import CROSSFADE_CHOICES, SOFT_CHOICES, output_devices
+from .modal import asking
 
 DEFAULT_DEVICE = "System default"
 UP_TO_DATE = "Everything's up to date"         # (the downloaded plugins)
@@ -1162,7 +1163,7 @@ class SettingsWindow:
                 self._looked = False
                 self._tell_added("" if newer or updates.wrong else UP_TO_DATE)
         self._fill_plugins()
-        if ready is not None and ready[0] in plugins and not self._adding and not self.win.grab_current():
+        if ready is not None and ready[0] in plugins and not self._adding and not asking(self.win):
             self._add_plugin(ready[1], plugins[ready[0]])
 
     def _update_plugin(self, info):
@@ -1224,7 +1225,7 @@ class SettingsWindow:
         events = self.zip_drop.events
         while not events.empty():
             what, *rest = events.get()
-            if self.win.grab_current():         # (a question is open)
+            if asking(self.win):                # (a question is open)
                 self.drop_area.hide()
             elif what == "enter":
                 if self._standard_shown:
