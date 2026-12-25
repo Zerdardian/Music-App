@@ -9,6 +9,12 @@ wasn't kept.
 
 ## Music Player
 
+### 1.24.1 (2026-12-25)
+- Skipping is quicker (Next and Previous, also from the Stream Deck): the new song plays about 0.3 s after the press, where it
+  could take up to 0.9 s. The song that's left fades out on time, also while the player is busy showing the new one, and songs
+  are read from the disk ahead of time (the one that comes next, and the one you skip to while the other fades out), so they
+  start at once, also from a slow disk. The fade itself stays as set in Settings. - 1.24.1
+
 ### 1.24.0 (2026-12-24)
 - Green screens for sound effects: with Sound effects 1.4.0, OBS overlay 1.10.0 plays a see-through video in an alert, with
   nothing behind it, so only what stood in front of the green screen shows over your game. - 1.24.0

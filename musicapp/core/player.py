@@ -1,6 +1,8 @@
 """Audio engine: wraps pygame's mixer and keeps track of position, pause and volume."""
 
+import collections
 import os
+import threading
 import time
 
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
@@ -184,6 +186,68 @@ def output_devices():
         return []
 
 
+class ReadAhead:
+    """Reads songs that are about to start once, in the background, so they're in Windows' file cache. On a slow disk the
+    first start of a song can take a quarter of a second (an MP3 is read through when it starts), and that's all on the
+    app's thread; after this it takes a few ms. Reading a file doesn't hold up the app."""
+
+    WHOLE = 64_000_000          # bytes: a file up to this is read whole, a bigger one only its start (PART)
+    PART = 8_000_000
+    KEEP = 600                  # seconds: a song read this recently isn't read again
+    WAITING = 4                 # at most this many songs wait to be read: the newest ones
+
+    def __init__(self):
+        self._wanted = collections.deque()
+        self._read = {}         # path -> when it was read
+        self._lock = threading.Condition()
+        self._thread = None
+
+    def ask(self, path, urgent=False):
+        """Read this song soon; urgent: it's starting now (before the others that wait)."""
+        if not path:
+            return
+        with self._lock:
+            if time.monotonic() - self._read.get(path, -self.KEEP) < self.KEEP:
+                return
+            if path in self._wanted:
+                if not urgent:
+                    return
+                self._wanted.remove(path)
+            self._wanted.appendleft(path) if urgent else self._wanted.append(path)
+            while len(self._wanted) > self.WAITING:
+                self._wanted.pop()
+            if self._thread is None:
+                self._thread = threading.Thread(target=self._work, daemon=True, name="read-ahead")
+                self._thread.start()
+            self._lock.notify()
+
+    def _work(self):
+        while True:
+            with self._lock:
+                while not self._wanted:
+                    self._lock.wait()
+                path = self._wanted.popleft()
+            try:
+                left = os.path.getsize(path)
+                left = left if left <= self.WHOLE else self.PART
+                with open(path, "rb") as f:
+                    while left > 0:
+                        piece = f.read(min(left, 1 << 20))
+                        if not piece:
+                            break
+                        left -= len(piece)
+            except OSError:
+                pass
+            with self._lock:
+                self._read[path] = time.monotonic()
+                if len(self._read) > 200:
+                    for old in sorted(self._read, key=self._read.get)[:100]:
+                        del self._read[old]
+
+
+READ_AHEAD = ReadAhead()
+
+
 class Player:
     """Plays one song at a time on pygame's music stream.
 
@@ -327,6 +391,7 @@ class Player:
             # Skipping: the song that's playing fades out first.
             if not os.path.isfile(path):
                 raise FileNotFoundError("The file isn't there any more.")
+            READ_AHEAD.ask(path, urgent=True)       # (read while the other one fades out)
             self.length = length if length else track_length(path)
             self.current = path
             self.paused = self._cued = False
@@ -531,8 +596,12 @@ class Player:
                 self._settle()
             return
         now = time.monotonic()
-        # (If the app was busy for a moment, carry on from here instead of jumping.)
-        step = min(now - self._ramp_time, 0.04) / self._ramp_over
+        passed = now - self._ramp_time
+        # (If the app was busy for a moment, carry on from here instead of jumping. Not for the song that's left when
+        # skipping: it goes on time, so the next one isn't kept waiting; a quicker drop is fine for a song that's going.)
+        if not (self._pending == "load" and self._ramp_to < self._ramp):
+            passed = min(passed, 0.04)
+        step = passed / self._ramp_over
         self._ramp_time = now
         if self._ramp_to > self._ramp:
             self._set_ramp(min(self._ramp_to, self._ramp + step))

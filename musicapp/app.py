@@ -51,7 +51,7 @@ from .ui.sidebar import ScrollingSide
 from .core.logs import DayLog, ErrorStream
 from .core.library import Loader, MetaCache
 from .control.mediakeys import MediaKeys
-from .core.player import (CROSSFADE_CHOICES, SOFT_CHOICES, SUPPORTED_EXTENSIONS, Player,
+from .core.player import (CROSSFADE_CHOICES, READ_AHEAD, SOFT_CHOICES, SUPPORTED_EXTENSIONS, Player,
                           output_devices, read_embedded_cover, read_metadata)
 from .control.remote import RemoteServer, png_bytes
 from .control.instance import InstanceGuard
@@ -4569,8 +4569,10 @@ class MusicApp:
         self._tail = self._tail_asked = None
         if path in self._plan:
             self._plan.remove(path)
+        upcoming = self._upcoming()
+        READ_AHEAD.ask(upcoming)        # (so a skip to it, or the next song, starts at once)
         if self.levelling.get():
-            for p in {path, self._upcoming()}:
+            for p in {path, upcoming}:
                 self._measure_soon(p)
 
     def _gain_for(self, path):
