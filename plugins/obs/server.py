@@ -30,7 +30,7 @@ PAGES = {"": "overlay.html", "countdown": "countdown.html", "big": "big.html",  
          "eventlist": "queue.html",                         # (its list, at /events/list)
          "chat": "chat.html", "chatone": "chat.html",       # (the last one is at /chat/one)
          "poll": "poll.html", "wall": "wall.html", "league": "league.html",
-         "credits": "credits.html"}         # (the emote wall, at /chat/wall)
+         "credits": "credits.html", "slides": "slides.html"}         # (the emote wall, at /chat/wall)
 NAMES = {"/events/list": "/eventlist", "/league/alerts": "/leaguealerts", "/chat/one": "/chatone", "/chat/wall": "/wall"}
 FONTS = {"PixelifySans.ttf": "font/ttf"}        # (in fonts: free ones that go with a look)
 SHARED = {"/shared.css": "text/css; charset=utf-8", "/shared.js": "text/javascript; charset=utf-8"}      # (what several pages have)
@@ -62,6 +62,7 @@ class Server:
         self.ready = set()           # numbers of alerts whose video a source has loaded
         self.box_names = {}          # page of alerts -> {box: its name}, so that ?box= can have the name (see alerts.py)
         self.asked = {}              # page -> when OBS last asked for it (a preview doesn't count)
+        self.slides = {}             # the pictures of the slideshow: number -> the path of the file (see slides.py)
         self._server = None
 
     def box_of(self, page, asked):
@@ -160,6 +161,16 @@ class Server:
                 if path.startswith("/fonts/") and path[7:] in FONTS:
                     with open(os.path.join(HERE, "fonts", path[7:]), "rb") as f:
                         return self.answer(200, f.read(), FONTS[path[7:]])
+                if path.startswith("/slides/picture/"):
+                    number = path.rpartition("/")[2]
+                    file = owner.slides.get(int(number)) if number.isdecimal() and len(number) < 20 else None
+                    kind = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".bmp": "image/bmp",
+                            ".webp": "image/webp"}.get(os.path.splitext(file or "")[1].lower())
+                    try:
+                        with open(file, "rb") as f:
+                            return self.answer(200, f.read(), kind) if kind else self.answer(404)
+                    except (OSError, TypeError):
+                        return self.answer(404)
                 if path.startswith("/league/emblem/"):
                     png = owner.emblem(path.rpartition("/")[2]) if owner.emblem is not None else None
                     return self.answer(200, png, "image/png") if png else self.answer(404)

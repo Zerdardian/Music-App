@@ -1,6 +1,7 @@
 """Effects in OBS for other plugins, such as Stream helper: show a source for a while, turn on a filter, go to a scene and back,
-play a video, change a text, mute a microphone, save a replay, put a marker in the recording, and ready-made effects that move a
-source (shake, zoom, …). They get this object with api.shared("obs", "effects") (None while this plugin is off).
+play a video, change a text or a picture, mute a microphone, save a replay, put a marker in the recording, take a screenshot,
+move a source somewhere, change a number of a filter (bit by bit), and ready-made effects that move a source (shake, zoom, …).
+Also the virtual camera, and whether OBS records. They get this object with api.shared("obs", "effects") (None while this plugin is off).
 
 It uses the connection of scenes.py. What has to be put back after an effect is kept in the settings ("undo") until it is, so
 if OBS or the player stops halfway, it's put back the next time OBS is there. Two effects on the same thing wait for each other.
@@ -11,7 +12,7 @@ import random
 import time
 
 # The kinds of actions, see do(). (Their names here are those of the actions in Stream helper.)
-KINDS = ("effect", "source", "filter", "scene", "media", "text", "mute", "replay", "marker")
+KINDS = ("effect", "source", "filter", "scene", "media", "text", "mute", "replay", "marker", "picture", "place", "strength", "screenshot")
 READY = {"shake": "Shake", "zoom": "Zoom in", "flip": "Upside down", "gray": "Black and white", "spin": "Spin", "small": "Very small"}
 STEP = 33                       # ms between two frames of a moving effect
 EASE = 0.4                      # seconds to go there and back
@@ -19,6 +20,8 @@ LONGEST = 600                   # seconds an effect can last
 MEDIA_LONGEST = 300             # seconds before a video is hidden, if OBS doesn't tell that it ended
 GRAY = "Stream helper: black and white"     # the name of the filter that it adds for a while
 TEXT_KINDS = ("text_gdiplus", "text_ft2_source")
+PICTURE_KINDS = ("image_source",)
+SLIDE = 50                      # ms between two steps of a filter's number going somewhere
 MEDIA_KINDS = ("ffmpeg_source", "vlc_source")
 AGAIN = 60                      # seconds between two looks at what OBS has, while someone uses effects
 MOVED = ("positionX", "positionY", "rotation", "scaleX", "scaleY", "boundsWidth", "boundsHeight")
@@ -49,6 +52,8 @@ class Effects:
         self.listening = set()          # the plugins that want to know how loud a source is (see level)
         self.mutes = {}                 # name of a source -> is it muted? (as far as known)
         self._asked_mute = set()
+        self.recording = None           # does OBS record? (None: not known)
+        self.vcam_on = None             # is the virtual camera on? (None: not known)
 
     # ------------------------------------------------------------ for other plugins
     @property
@@ -140,6 +145,67 @@ class Effects:
     def texts(self):
         return [name for name, kind in self.known["inputs"].items() if kind.startswith(TEXT_KINDS)]
 
+    def pictures(self):
+        return [name for name, kind in self.known["inputs"].items() if kind.startswith(PICTURE_KINDS)]
+
+    def numbers(self, source, filter_, done):
+        """done({name: what it is now}): the numbers in the settings of this filter (with those it has as standard), {} if
+        it isn't there."""
+        def got(ok, answer):
+            if not ok:
+                done({})
+                return
+            now = answer.get("filterSettings") or {}
+
+            def standard(ok, defaults):
+                found = {**((defaults or {}).get("defaultFilterSettings") or {} if ok else {}), **now}
+                done({key: value for key, value in sorted(found.items()) if isinstance(value, (int, float)) and not isinstance(value, bool)})
+            self._ask("GetSourceFilterDefaultSettings", standard, filterKind=answer.get("filterKind", ""))
+        self._ask("GetSourceFilter", got, sourceName=source, filterName=filter_)
+
+    def states(self, names, done):
+        """Ask OBS whether these sources are muted (see mutes), and whether it records; then done()."""
+        left = [2 + len(names)]          # each name, the recording, and the end of this
+
+        def one_less(*_):
+            left[0] -= 1
+            if not left[0]:
+                done()
+        for name in names:
+            self._ask("GetInputMute", lambda ok, answer, name=name: (ok and self.mutes.__setitem__(name, bool(answer["inputMuted"])),
+                                                                     one_less()), inputName=name)
+        self._ask("GetRecordStatus", lambda ok, answer: (ok and setattr(self, "recording", bool(answer["outputActive"])), one_less()))
+        one_less()
+
+    def add_source(self, name, kind, settings, transform=None, done=lambda problem: None):
+        """Put a new source (hidden) in the scene that's on: kind such as "image_source" or "color_source_v3"; transform: where (see
+        SetSceneItemTransform). done(problem): "" if it's there."""
+        def scene(ok, answer):
+            if not ok:
+                done(str(answer))
+                return
+            where = answer["currentProgramSceneName"]
+
+            def added(ok, answer):
+                if not ok:
+                    done(f"there's a source called “{name}” already" if "exist" in str(answer).lower() else str(answer))
+                    return
+                if transform:
+                    self._ask("SetSceneItemTransform", sceneName=where, sceneItemId=answer["sceneItemId"], sceneItemTransform=transform)
+                done("")
+            self._ask("CreateInput", added, sceneName=where, inputName=name, inputKind=kind, inputSettings=settings, sceneItemEnabled=False)
+        self._ask("GetCurrentProgramScene", scene)
+
+    def vcam(self, how="toggle", done=lambda problem: None):
+        """The virtual camera: how is "on", "off" or "toggle"."""
+        kind = {"on": "StartVirtualCam", "off": "StopVirtualCam"}.get(how, "ToggleVirtualCam")
+
+        def told(ok, answer):
+            if ok and kind == "ToggleVirtualCam":
+                self.vcam_on = bool(answer.get("outputActive"))
+            done("" if ok else str(answer))
+        self._ask(kind, told)
+
     def do(self, action, done=lambda problem: None):
         """action: {"do": one of KINDS, and what that needs (see below)}, with the {words} filled in already. done(problem) once it
         started, "" if it did.
@@ -151,7 +217,11 @@ class Effects:
             text    source, text, seconds
             mute    source, seconds
             replay  -
-            marker  text"""
+            marker  text
+            picture source (an image source), file (its path), seconds
+            place   scene, source, x, y (where its middle goes, 0 to 1 of the canvas), size (1: as it is), glide (or at once), seconds
+            strength  source, filter, setting (a number in its settings), value, over (seconds to get there), seconds
+            screenshot  source ("": the scene that's on), path (a PNG that OBS writes)"""
         if not self.connected:
             self.api.after(0, lambda: done("OBS isn't connected"))
             return
@@ -203,6 +273,7 @@ class Effects:
         self._busy.clear()
         self.mutes.clear()
         self._asked_mute.clear()
+        self.recording = self.vcam_on = None
 
     def found(self):
         """OBS is there (again)."""
@@ -213,6 +284,8 @@ class Effects:
             self.api.log(f"OBS: put back {self.put_back()} effects that stopped halfway")
         self._looks += 1
         self._look_again(self._looks)
+        self._ask("GetRecordStatus", lambda ok, answer: ok and setattr(self, "recording", bool(answer["outputActive"])))
+        self._ask("GetVirtualCamStatus", lambda ok, answer: ok and setattr(self, "vcam_on", bool(answer["outputActive"])))
 
     def _look_again(self, round_):
         if round_ == self._looks and self.connected:
@@ -398,6 +471,94 @@ class Effects:
         self._ask("CreateRecordChapter", lambda ok, answer: done("" if ok else "OBS isn't recording, or not as Hybrid MP4 (OBS 30.2 or newer)"),
                   **({"chapterName": action["text"][:100]} if action.get("text") else {}))
 
+    def _picture(self, action, done):
+        name = action["source"]
+
+        def go(over):
+            def was(ok, answer):
+                if not ok:
+                    over()
+                    done(f"There's no picture {name} in OBS")
+                    return
+                self._ask("SetInputSettings", self._told(done), inputName=name, inputSettings={"file": action["file"]})
+                if action["seconds"]:
+                    self._back_later(action["seconds"], "SetInputSettings", {"inputName": name, "inputSettings": {
+                        "file": answer["inputSettings"].get("file", "")}}, over)
+                else:
+                    over()
+            self._ask("GetInputSettings", was, inputName=name)
+        self._turn(("input", name), go)
+
+    def _screenshot(self, action, done):
+        source = action.get("source") or self.plugin.scenes.now or ""
+        if not source:
+            self.api.after(0, lambda: done("OBS didn't say which scene is on"))
+            return
+        self._ask("SaveSourceScreenshot", lambda ok, answer: done("" if ok else f"no screenshot of {source}: {answer}"),
+                  sourceName=source, imageFormat="png", imageFilePath=action["path"])
+
+    def _strength(self, action, done):
+        data = {"sourceName": action["source"], "filterName": action["filter"]}
+        key, seconds = action["setting"], min(float(action["seconds"] or 0), LONGEST)
+        over_time = max(0.0, min(float(action.get("over") or 0), 30.0))
+
+        def go(over):
+            def was(ok, answer):
+                if not ok:
+                    over()
+                    done(f"“{action['source']}” has no filter {action['filter']}")
+                    return
+                now = answer.get("filterSettings") or {}
+
+                def standard(ok, defaults):
+                    first = now.get(key, ((defaults or {}).get("defaultFilterSettings") or {}).get(key) if ok else None)
+                    if not isinstance(first, (int, float)) or isinstance(first, bool):
+                        over()
+                        done(f"the filter {action['filter']} has no number “{key}”")
+                        return
+                    whole = isinstance(first, int)
+
+                    def put(value):
+                        self._ask("SetSourceFilterSettings", **data, filterSettings={key: round(value) if whole else value}, overlay=True)
+                    n = self._remember("SetSourceFilterSettings", {**data, "filterSettings": {key: first}, "overlay": True}) if seconds else None
+                    done("")
+
+                    def there():
+                        if n is None:
+                            over()
+                            return
+
+                        def back():
+                            self._slide(put, float(action["value"]), first, over_time, lambda: (self._undo(n), over()))
+                        self.api.after(int(seconds * 1000), back)
+                    self._slide(put, first, float(action["value"]), over_time, there)
+                self._ask("GetSourceFilterDefaultSettings", standard, filterKind=answer.get("filterKind", ""))
+            self._ask("GetSourceFilter", was, **data)
+        self._turn(("strength", action["source"], action["filter"]), go)
+
+    def _slide(self, put, start, end, seconds, then):
+        """put(value) from start to end, bit by bit in seconds, then then()."""
+        if seconds <= 0:
+            put(end)
+            then()
+            return
+        began = time.monotonic()
+
+        def step():
+            t = (time.monotonic() - began) / seconds
+            if not self.connected:
+                then()
+                return
+            put(start + (end - start) * eased(t))
+            if t >= 1:
+                then()
+            else:
+                self.api.after(SLIDE, step)
+        step()
+
+    def _place(self, action, done):
+        self._effect({**action, "look": "place"}, done)
+
     # ------------------------------------------------------------ ready-made effects
     def _effect(self, action, done):
         if action["look"] == "gray":
@@ -423,6 +584,8 @@ class Effects:
     def _move(self, action, first, data, n, over):
         """Frame after frame, and then back as it was."""
         look, seconds = action["look"], max(1.0, min(float(action["seconds"] or 3), LONGEST))
+        stays = look == "place" and not action["seconds"]       # (it stays there: nothing to put back)
+        glide = action.get("glide", True)
         bounds = first.get("boundsType", "OBS_BOUNDS_NONE") != "OBS_BOUNDS_NONE"
         wide, high = (first["boundsWidth"], first["boundsHeight"]) if bounds else (first["width"], first["height"])
         align, rotation = first.get("alignment", 5), first.get("rotation", 0.0)
@@ -449,6 +612,19 @@ class Effects:
                 over()
                 return
             t = time.monotonic() - began
+            if look == "place":
+                to = (canvas[0] * float(action["x"]), canvas[1] * float(action["y"]))
+                size = max(0.05, min(float(action["size"]), 10.0))
+                there = 1.0 if not glide or stays and t >= EASE else eased(t / EASE) * (1.0 if stays else eased((seconds - t) / EASE))
+                if t < seconds:
+                    frame(size=1 + (size - 1) * there, to=(middle[0] + (to[0] - middle[0]) * there, middle[1] + (to[1] - middle[1]) * there))
+                if stays and (not glide or t >= EASE):
+                    self._forget(n)
+                    over()
+                    return
+                if t < seconds and (not glide or EASE <= t < seconds - EASE):       # (it stays there a while: OBS needn't hear it every frame)
+                    self.api.after(max(STEP, int(((seconds if not glide else seconds - EASE) - t) * 1000)), step)
+                    return
             if t >= seconds:
                 self._undo(n)
                 over()

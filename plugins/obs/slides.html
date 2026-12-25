@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Screenshots</title>
+<style>
+/* The slideshow of the screenshots of Stream helper: a see-through source over the whole screen (1920 × 1080). Each picture lies on
+   the ones before it, like photos on a table, with who took it under it. */
+* { box-sizing: border-box; margin: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; }
+body { font-family: "Segoe UI", sans-serif; transition: opacity .8s ease; }
+body.off { opacity: 0; }
+.photo { position: absolute; left: 50%; top: 47%; width: 62vw; padding: 1.1vw 1.1vw 4.2vw; background: #f4f1ea;
+         box-shadow: 0 2vh 5vh #000b; transform-origin: 50% 50%; will-change: transform, opacity;
+         transition: transform 1.1s cubic-bezier(.2, 1, .3, 1), opacity 1.1s ease, filter 1.1s ease; }
+.photo img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #222; }
+.photo .caption { position: absolute; left: 0; right: 0; bottom: 1.1vw; text-align: center; color: #333; font-size: 2.1vw;
+                  font-family: "Segoe Print", "Comic Sans MS", cursive; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2vw; }
+.photo.new { opacity: 0; }
+.photo.under { filter: brightness(.55); }
+.photo.gone { opacity: 0; }
+</style>
+<style id="own"></style>
+</head>
+<body class="off">
+<script>
+const ASK = 700;                // ms between two looks at the state
+const asked = new URLSearchParams(location.search), preview = asked.has("preview");
+let version = null, pictures = [], at = -1, timer = null, on = false, seconds = 6;
+const lying = [];               // the photos on the table, the newest last
+
+function place(photo, depth) {
+  // The newest lies straight-ish in the middle; older ones a bit aside, turned, darker.
+  const turn = photo.turn, dx = depth ? photo.dx : 0, dy = depth ? photo.dy : 0;
+  photo.style.transform = `translate(calc(-50% + ${dx}vw), calc(-50% + ${dy}vh)) rotate(${turn}deg) scale(${depth ? .86 : 1})`;
+  photo.classList.toggle("under", depth > 0);
+}
+
+function next() {
+  if (!pictures.length) return;
+  at = (at + 1) % pictures.length;
+  const one = pictures[at], photo = document.createElement("div");
+  photo.className = "photo new";
+  photo.turn = (Math.random() * 7 - 3.5);
+  photo.dx = Math.random() * 30 - 15;
+  photo.dy = Math.random() * 16 - 8;
+  photo.innerHTML = `<img alt=""><div class="caption"></div>`;
+  photo.querySelector("img").src = "/slides/picture/" + one.n;
+  photo.querySelector(".caption").textContent = one.caption + (pictures.length > 1 ? `  ·  ${at + 1} of ${pictures.length}` : "");
+  photo.style.transform = `translate(-50%, -40%) rotate(${photo.turn * 2}deg) scale(1.15)`;
+  document.body.appendChild(photo);
+  lying.push(photo);
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    photo.classList.remove("new");
+    lying.forEach((p, n) => place(p, lying.length - 1 - n));
+  }));
+  while (lying.length > 3) {
+    const old = lying.shift();
+    old.classList.add("gone");
+    setTimeout(() => old.remove(), 1200);
+  }
+  timer = setTimeout(next, seconds * 1000);
+}
+
+function start() {
+  if (timer) return;
+  at = Math.floor(Math.random() * Math.max(1, pictures.length)) - 1;
+  next();
+}
+
+function stop() {
+  clearTimeout(timer);
+  timer = null;
+  setTimeout(() => { if (!on) { lying.forEach(p => p.remove()); lying.length = 0; } }, 900);
+}
+
+async function refresh() {
+  try {
+    const s = await (await fetch("/slides/state" + location.search, { cache: "no-store" })).json();
+    if (version === null) version = s.v;
+    else if (s.v && s.v !== version) return location.reload();       // (the player has a newer version of this page)
+    seconds = s.seconds || 6;
+    const now = (s.pictures || []).map(p => p.n).join(",");
+    if (now !== pictures.map(p => p.n).join(",")) pictures = s.pictures || [];
+    on = !!s.on || (preview && pictures.length > 0);
+    document.body.classList.toggle("off", !on);
+    if (on && pictures.length) start(); else stop();
+  } catch (e) { /* the player is closed: try again */ }
+}
+(async () => { for (;;) { await refresh(); await new Promise(done => setTimeout(done, ASK)); } })();
+</script>
+</body>
+</html>

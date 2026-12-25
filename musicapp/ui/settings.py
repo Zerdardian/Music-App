@@ -247,7 +247,7 @@ class SettingsWindow:
         self.page_bar.place_forget()
         self._page_top = 0
         self.page = SettingsWindow.last_page = page_id
-        if page_id == "plugins":
+        if page_id == "plugins" and hasattr(self, "_adding"):      # (once its page is made: making it looks, too)
             self._look_for_plugins()
         plugin = page_id.startswith(PLUGIN)
         if plugin:

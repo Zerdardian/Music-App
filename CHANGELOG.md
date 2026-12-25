@@ -9,6 +9,14 @@ wasn't kept.
 
 ## Music Player
 
+### 1.25.0 (2026-12-25)
+- More from OBS in commands, rewards and alerts, with OBS overlay 1.11.0 and Stream helper 1.11.0: a screenshot of the stream
+  (kept, with who took it), a picture that changes (also to the screenshot just taken), a source that moves to another spot
+  and back, and a filter that gets stronger or weaker step by step. If can ask whether a source is muted and whether OBS
+  records. The Stream Deck gets keys for a screenshot and the virtual camera. - 1.25.0
+- A slideshow of the screenshots of your stream in OBS during a break (a source of its own, made by OBS overlay). - 1.25.0
+- Settings no longer writes an error in the log when it's asked for a page of a plugin that isn't there. - 1.25.0
+
 ### 1.24.1 (2026-12-25)
 - Skipping is quicker (Next and Previous, also from the Stream Deck): the new song plays about 0.3 s after the press, where it
   could take up to 0.9 s. The song that's left fades out on time, also while the player is busy showing the new one, and songs
@@ -454,6 +462,15 @@ wasn't kept.
 A plugin to download, with a changelog of its own: https://github.com/Zerdardian/Music-App-SoundEffects
 
 ### OBS overlay
+**1.11.0** (2026-12-25)
+- New for Stream helper 1.11.0: a screenshot of the scene that's on or of a source (saved where the plugin asks), a picture that
+  changes (an image source), a source that moves (glides or jumps) to another spot and size, and a filter's number that slides
+  to another value; each goes back by itself after a while, and is put back after a restart, like the others. It can add a
+  hidden source to the scene that's on (for the ready-made reward “Say cheese!”), and turns the virtual camera on or off.
+- It knows whether OBS records and whether the virtual camera is on, and asks OBS whether sources are muted when asked.
+- Screenshots: a slideshow source (link …/slides, 1920 × 1080, see-through) shows the screenshots of the stream, each with who
+  took it, during “Break…” and, if chosen, while the credits roll. “Add to OBS” puts it in your scene.
+
 **1.10.1** (2026-12-25)
 - “Make a variation” only makes the window it's opened from wait, not every window of the player.
 

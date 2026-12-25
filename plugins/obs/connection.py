@@ -289,6 +289,10 @@ class Connection:
             self._tell("media_ended", data["inputName"])
         elif kind == "StreamStateChanged":
             self._tell("streaming", bool(data["outputActive"]))
+        elif kind == "RecordStateChanged":
+            self._tell("recording", bool(data["outputActive"]))
+        elif kind == "VirtualcamStateChanged":
+            self._tell("vcam", bool(data["outputActive"]))
 
     def _answer(self, answer):
         kind, status, data = answer["requestType"], answer["requestStatus"], answer.get("responseData") or {}

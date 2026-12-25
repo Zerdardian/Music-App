@@ -9,6 +9,7 @@
     wall.html     the emote wall of Stream helper: emotes of chat over the screen; see wall.py
     league.html   League of Legends for Stream helper: the rank card, the KDA or one line; see league.py
     queue.html    the same for the songs that come next; queue.py has what's in it
+    slides.html   the same for a slideshow of the screenshots of Stream helper during a break; see slides.py
     alert.html    the same for alerts of other plugins, such as a sound; see alerts.py. variations.py has the ways it can look, and
                   alertdraw.py draws them for Settings
     styles.py     the styles to choose from
@@ -33,6 +34,7 @@ from .golive import GoLive
 from .eventlist import EventList
 from .polls import PollBox
 from .credits import CreditsSource
+from .slides import SlidesSource
 from .queue import Queue
 from .scenes import Scenes
 from .server import Server
@@ -220,6 +222,8 @@ class Overlay:
         api.share("polls", self.poll)
         self.credits = CreditsSource(self)
         api.share("credits", self.credits)
+        self.slides = SlidesSource(self)
+        api.share("slides", self.slides)
         api.share("event_list", self.event_list)
         api.on("song_started", self._song_started)
         self.effects = Effects(self)
@@ -267,6 +271,7 @@ class Overlay:
         self.league_link = self._link("league.html", self.page + "league", "League of Legends")
         self.poll_link = self._link("poll.html", self.page + "poll", "Polls and predictions")
         self.credits_link = self._link("credits.html", self.page + "credits", "Credits")
+        self.slides_link = self._link("slides.html", self.page + "slides", "Screenshots")
 
     def style_of(self, part):
         """The style that this part has: one of its own, or the one for all of them."""
@@ -364,6 +369,8 @@ class Overlay:
         self.golive.step()
         self.switches.step()
         self._update()
+        if hasattr(self, "slides"):
+            self.slides.step()
         self.api.after(200, self._tick)
 
     def _song_started(self, song):

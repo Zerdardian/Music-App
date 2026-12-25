@@ -119,6 +119,10 @@ class Scenes:
                 self.plugin.effects.media_ended(what[0])
             elif kind == "muted":
                 self.plugin.effects.mutes[what[0]] = what[1]
+            elif kind == "recording":
+                self.plugin.effects.recording = what[0]
+            elif kind == "vcam":
+                self.plugin.effects.vcam_on = what[0]
             elif kind == "status":
                 if what[0] != "connected" and self.state == "connected":
                     self._lost()
