@@ -9,6 +9,11 @@ wasn't kept.
 
 ## Music Player
 
+### 1.27.0 (2026-12-26)
+- A Music dock inside OBS, with OBS overlay 1.13.0 (its page Docks): what plays, the buttons, the volume, Up next (drag to move,
+  ✕ to take out) and a playlist or mood to play, in OBS's own window (Docks › Custom Browser Docks). - 1.27.0
+- The remote control (Stream Deck) has up-next, up-next-remove, up-next-move, moods and play-mood. - 1.27.0
+
 ### 1.26.0 (2026-12-25)
 - “Ready to go live?” in Stream helper 1.13.0 can see, with OBS overlay 1.12.0, which of its sources OBS has open, the scene
   that's on, and whether a microphone is muted. - 1.26.0
@@ -481,6 +486,11 @@ wasn't kept.
 A plugin to download, with a changelog of its own: https://github.com/Zerdardian/Music-App-SoundEffects
 
 ### OBS overlay
+**1.13.0** (2026-12-26)
+- A new page Docks: the Music dock, a panel inside OBS (Docks › Custom Browser Docks, at /dock/music) that controls the player:
+  what plays with its cover, previous, play or pause, next, favourite, shuffle, the volume, Up next (drag to move, ✕ to take out),
+  and a playlist or mood to play. “Bigger buttons” (?big=1). It uses the player's remote control (needs Music Player 1.27.0).
+
 **1.12.0** (2026-12-25)
 - The OBS password is named as something to fill in again after restoring a backup on another computer (it's never in a backup).
 - For “Ready to go live?” of Stream helper 1.13.0: which of its sources OBS has open now (with their names, also the boxes of

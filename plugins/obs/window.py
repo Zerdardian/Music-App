@@ -17,8 +17,8 @@ from .variationpanel import VariationPanel
 from .variations import has_css, sound_class
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PAGES = ("Overlay", "Countdown", "Queue", "Big screen", "Scenes", "Scene switches", "Styles", "Styling")
-OVERLAY, COUNTDOWN, QUEUE, BIG, SCENES, SWITCHES, STYLES, STYLING = range(8)
+PAGES = ("Overlay", "Countdown", "Queue", "Big screen", "Scenes", "Scene switches", "Styles", "Styling", "Docks")
+OVERLAY, COUNTDOWN, QUEUE, BIG, SCENES, SWITCHES, STYLES, STYLING, DOCKS = range(9)
 WIDTH = 570                     # of longer texts
 SIZES = {"bar": (640, 140), "card": (300, 410), "words": (640, 100), "cassette": (290, 190), "record": (460, 144), "blocky": (410, 150),
          "departures": (382, 142), "strip": (1920, 42)}      # same as in overlay.html
@@ -307,7 +307,7 @@ class OverlayWindow:
         # The pages are made in three groups, the one that's shown first and the others right after it, a group at a time:
         # all at once took almost a second. Whatever needs a group that isn't there yet makes it first.
         self._groups = {"sources": ((OVERLAY, COUNTDOWN, QUEUE, BIG), self._make_sources), "looks": ((STYLING, STYLES), self._make_looks),
-                        "scenes": ((SCENES, SWITCHES), self._make_scenes)}
+                        "scenes": ((SCENES, SWITCHES), self._make_scenes), "docks": ((DOCKS,), self._make_docks)}
         self._made, self._later = set(), None
 
     def _need(self, group):
@@ -341,6 +341,43 @@ class OverlayWindow:
     def _make_scenes(self):
         self.scenes = ScenesPage(self.plugin, self.pages[SCENES], self.win)
         self.switches = SwitchesPage(self.plugin, self.pages[SWITCHES], self.win, lambda: self.show_page(SCENES))
+
+    def _make_docks(self):
+        """Panels inside OBS's own window that control the player (dock_music.html)."""
+        page = self.pages[DOCKS]
+        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
+                  text="Panels inside OBS itself, next to your scenes and sources, that control the player: you don't have to leave OBS "
+                       "to skip a song.").pack(anchor="w")
+        self._heading(page, "MUSIC")
+        ttk.Label(page, wraplength=WIDTH, justify="left",
+                  text="What plays, with its cover; previous, play or pause, next, favourite, shuffle and the volume; Up next (drag a song "
+                       "to move it, ✕ takes it out); and a playlist or a mood to play.").pack(anchor="w")
+        self.dock_link = self._link_row(page, lambda: self._dock_link("music"), lambda: webbrowser.open(self._dock_link("music")))
+        var = self.ticks["dock_big"] = tk.BooleanVar(self.win, self.plugin.settings["dock_big"])
+        ttk.Checkbutton(page, text="Bigger buttons", variable=var, takefocus=0,
+                        command=lambda: (self.plugin.change(dock_big=var.get()), self._fill_docks())).pack(anchor="w", pady=(8, 0))
+        self._heading(page, "IN OBS")
+        ttk.Label(page, wraplength=WIDTH, justify="left",
+                  text="1.  Copy the link above.\n2.  In OBS: Docks › Custom Browser Docks…\n3.  Type a name (such as Music), paste the link "
+                       "next to it as its URL, and press Apply.\n4.  Drag the dock to where you want it. OBS remembers it: once is enough.").pack(anchor="w")
+        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
+                  text="It uses the player's remote control, the same as the Stream Deck: Settings › Controls › “Allow Stream Deck control” "
+                       "has to be on. Only this computer can reach it. While the player is closed, the dock says so, and comes back by "
+                       "itself.").pack(anchor="w", pady=(10, 0))
+        self._heading(page, "MORE DOCKS")
+        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
+                  text="Sound effects, Song requests, Stream helper and Chat come in a next update.").pack(anchor="w")
+        self._fill_docks()
+
+    def _dock_link(self, name):
+        return self.plugin.page + "dock/" + name + ("?big=1" if self.plugin.settings["dock_big"] else "")
+
+    def _fill_docks(self):
+        box = self.dock_link
+        box.configure(state="normal")
+        box.delete(0, "end")
+        box.insert(0, self._dock_link("music"))
+        box.configure(state="readonly")
 
     def show_page(self, index):
         self.host.show(index)
@@ -504,6 +541,8 @@ class OverlayWindow:
             box.delete(0, "end")
             box.insert(0, link)
             box.configure(state="readonly")
+        if hasattr(self, "dock_link"):          # (another port)
+            self._fill_docks()
         self._refresh_queue()
         if self.plugin.server.running:
             self.problem.pack_forget()

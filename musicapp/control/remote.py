@@ -10,6 +10,8 @@ Endpoints, all under /api/. Reading (GET):
   state                          current song, position, volume, shuffle, ...
   cover?size=144                 the current song's album cover as PNG
   playlists, outputs             names for the Stream Deck settings panels
+  up-next                        the songs in Up next: [{id, title, artist, who (requested by)}] (the Music dock in OBS)
+  moods                          the names of the moods
   read/<plugin>                  what a plugin offers, such as the sounds of Sound effects
 Actions (POST only, so a link or picture on a website can't trigger them):
   play-pause, play, pause, next, previous, stop
@@ -19,7 +21,8 @@ Actions (POST only, so a link or picture on a website can't trigger them):
   volume?set=50 | volume?change=-5,  mute (toggle)
   seek?to=30 | seek?change=10
   random?list=current|all|<playlist name>
-  play-playlist?name=<name>,  add-current?playlist=<name>
+  play-playlist?name=<name>,  add-current?playlist=<name>,  play-mood?name=<name>
+  up-next-remove?id=<id>,  up-next-move?id=<id>&before=<id>   (no before = to the end)
   output?device=<name>|default
   break?on=1|0&minutes=N,  starting-soon?on=1|0&minutes=N   (no on = toggle; no minutes = as chosen last)
   plugin/<plugin>?...            something a plugin does, see PluginAPI.add_remote()
@@ -36,7 +39,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 DEFAULT_PORT = 8765
-READ_ONLY = {"state", "cover", "playlists", "outputs"}
+READ_ONLY = {"state", "cover", "playlists", "outputs", "up-next", "moods"}
 
 
 def _origin_allowed(origin):

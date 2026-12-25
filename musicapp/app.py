@@ -6666,6 +6666,12 @@ class MusicApp:
             "plugins": self.plugins.remote_states(),
         }
 
+    @staticmethod
+    def _remote_id(path):
+        """A short id of a song in Up next, for the remote control."""
+        import zlib
+        return f"{zlib.crc32(path.encode('utf-8', 'surrogatepass')):08x}"
+
     def cover_png(self, size):
         """The current song's cover as PNG bytes (called on the server's thread)."""
         path = self.player.current
@@ -6831,6 +6837,28 @@ class MusicApp:
                 self.play_playlist(name)
             else:
                 return {"ok": False, "error": f"no playlist called “{name}”"}
+        elif command == "up-next":
+            # The songs in Up next (at most 50), for the Music dock in OBS: id stays the same while the song is there.
+            songs = [path for path in self.up_next if path in self.meta]
+            return {"ok": True, "count": len(songs), "songs": [
+                {"id": self._remote_id(path), "title": self.meta[path]["title"], "artist": self.meta[path]["artist"],
+                 "who": self.plugins.requested(path)[0]} for path in songs[:50]]}
+        elif command == "moods":
+            return {"ok": True, "moods": list(self.moods.names)}
+        elif command == "play-mood":
+            name = p.get("name", "")
+            if name not in self.moods.names:
+                return {"ok": False, "error": f"no mood called “{name}”"}
+            self.play_mood(name)
+        elif command in ("up-next-remove", "up-next-move"):
+            ids = {self._remote_id(path): path for path in self.up_next}
+            path = ids.get(p.get("id", ""))
+            if path is None:
+                return {"ok": False, "error": "that song isn't in Up next any more"}
+            if command == "up-next-remove":
+                self.unqueue([path])
+            else:
+                self.move_queued(path, ids.get(p.get("before", "")))
         elif command == "favourite":
             if self.player.current is None:
                 return {"ok": False, "error": "nothing is playing"}

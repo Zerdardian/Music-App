@@ -48,6 +48,7 @@ from .variations import clean
 from .window import PAGES, STYLING, OverlayWindow
 
 DEFAULTS = {"port": 8767,
+            "dock_big": False,      # the docks in OBS with bigger buttons (?big=1)
             "layout": "bar",        # bar, card or words
             "side": "left",         # left or right
             "colors": "cover",      # cover, dark or light

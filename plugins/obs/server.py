@@ -1,5 +1,6 @@
 """The small web server OBS gets the overlay from. Only this PC can reach it, and it only
-gives things: the page, the song that's playing, its cover, and who requested it."""
+gives things: the page, the song that's playing, its cover, and who requested it. And the docks for OBS's own window (they
+send their buttons to the player's remote control, not here)."""
 
 import json
 import os
@@ -35,6 +36,7 @@ NAMES = {"/events/list": "/eventlist", "/league/alerts": "/leaguealerts", "/chat
 FONTS = {"PixelifySans.ttf": "font/ttf"}        # (in fonts: free ones that go with a look)
 SHARED = {"/shared.css": "text/css; charset=utf-8", "/shared.js": "text/javascript; charset=utf-8"}      # (what several pages have)
 LOCAL = {"127.0.0.1", "localhost"}
+DOCKS = {"/dock/music": "dock_music.html"}      # panels inside OBS (its Docks › Custom Browser Docks): they talk to the player's remote control
 ALERTS = ("alert", "events", "leaguealerts")     # pages of alerts: they can have boxes (?box=2), and pictures and videos
 PIECE = 1 << 16                 # bytes of a video sent at once
 
@@ -145,6 +147,9 @@ class Server:
                 for name, page in NAMES.items():
                     if path.rstrip("/") == name or path.startswith(name + "/"):
                         path = page + path[len(name):]
+                if path.rstrip("/") in DOCKS:
+                    with open(os.path.join(HERE, DOCKS[path.rstrip("/")]), "rb") as f:
+                        return self.answer(200, f.read(), "text/html; charset=utf-8")
                 if path == "/cover":
                     png = owner.cover[1]
                     return self.answer(200, png, "image/png") if png else self.answer(404)
