@@ -14,6 +14,8 @@ wasn't kept.
   ✕ to take out) and a playlist or mood to play, in OBS's own window (Docks › Custom Browser Docks). - 1.27.0
 - A Chat dock inside OBS too (OBS overlay 1.13.0 with Stream helper 1.16.0): your Twitch chat to read, reply to, delete,
   time out and put on stream, a message or announcement to send, and the ad, what's read aloud and the message on stream on top. - 1.27.0
+- A Stream helper dock inside OBS (OBS overlay 1.13.0 with Stream helper 1.16.0), with its tab Events: a shoutout for a raid,
+  thank a sub or Bits in chat, tick off a reward, an alert again. - 1.27.0
 - The remote control (Stream Deck) has up-next, up-next-remove, up-next-move, moods and play-mood. - 1.27.0
 
 ### 1.26.0 (2026-12-25)
@@ -495,6 +497,9 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - The Chat dock (/dock/chat, needs Stream helper 1.16.0): the chat as in Stream helper's tool Chat; point at a message to reply,
   delete it, give a timeout (10 seconds to 1 day) or put it on stream; send a message or an announcement (Enter sends); Show ▾ for
   what's in it. On top: an ad that's coming (Snooze), what's read aloud (Skip, Stop all) and the message on stream (Take it off).
+- The Stream helper dock (/dock/helper, needs Stream helper 1.16.0), tab Events: Stream helper's events, newest first, with All,
+  Follows, Subs, Bits, Raids and Rewards; Shoutout for a raid, Thank for a sub, gift or Bits (your own text: “Thank text…”), Done ✓
+  to tick off a reward, and ↻ for its alert again. The page Docks is shorter, one line for each dock.
 
 **1.12.0** (2026-12-25)
 - The OBS password is named as something to fill in again after restoring a backup on another computer (it's never in a backup).

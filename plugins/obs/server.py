@@ -36,7 +36,7 @@ NAMES = {"/events/list": "/eventlist", "/league/alerts": "/leaguealerts", "/chat
 FONTS = {"PixelifySans.ttf": "font/ttf"}        # (in fonts: free ones that go with a look)
 SHARED = {"/shared.css": "text/css; charset=utf-8", "/shared.js": "text/javascript; charset=utf-8"}      # (what several pages have)
 LOCAL = {"127.0.0.1", "localhost"}
-DOCKS = {"/dock/music": "dock_music.html", "/dock/chat": "dock_chat.html"}      # panels inside OBS (its Docks › Custom Browser Docks): they talk to the player's remote control
+DOCKS = {"/dock/music": "dock_music.html", "/dock/chat": "dock_chat.html", "/dock/helper": "dock_helper.html"}      # panels inside OBS (its Docks › Custom Browser Docks): they talk to the player's remote control
 ALERTS = ("alert", "events", "leaguealerts")     # pages of alerts: they can have boxes (?box=2), and pictures and videos
 PIECE = 1 << 16                 # bytes of a video sent at once
 

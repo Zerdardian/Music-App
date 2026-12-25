@@ -348,17 +348,17 @@ class OverlayWindow:
         ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
                   text="Panels inside OBS itself, next to your scenes and sources, that control the player: you don't have to leave OBS "
                        "to skip a song.").pack(anchor="w")
-        self._heading(page, "MUSIC")
-        ttk.Label(page, wraplength=WIDTH, justify="left",
-                  text="What plays, with its cover; previous, play or pause, next, favourite, shuffle and the volume; Up next (drag a song "
-                       "to move it, ✕ takes it out); and a playlist or a mood to play.").pack(anchor="w")
-        self.dock_links = {"music": self._link_row(page, lambda: self._dock_link("music"), lambda: webbrowser.open(self._dock_link("music")))}
-        self._heading(page, "CHAT")
-        ttk.Label(page, wraplength=WIDTH, justify="left",
-                  text="Your Twitch chat, as in Stream helper's tool Chat: point at a message to reply, delete it, give a timeout or put it "
-                       "on stream; send a message or an announcement. On top: an ad that's coming (Snooze), what's read aloud (Skip, Stop "
-                       "all) and the message that's on stream. Needs Stream helper 1.16.0.").pack(anchor="w")
-        self.dock_links["chat"] = self._link_row(page, lambda: self._dock_link("chat"), lambda: webbrowser.open(self._dock_link("chat")))
+        self.dock_links = {}
+        for name, heading, text in (
+                ("music", "MUSIC", "What plays, the buttons and the volume; Up next (drag to move, ✕ takes out); a playlist or a mood."),
+                ("chat", "CHAT", "Your Twitch chat: reply, delete, timeout, on stream; send a message or an announcement; the ad that's "
+                                 "coming and what's read aloud. Needs Stream helper 1.16.0."),
+                ("helper", "STREAM HELPER", "Events: a shoutout for a raid, thank a sub or Bits in chat, tick off a reward, show an "
+                                            "alert again. Needs Stream helper 1.16.0.")):
+            self._heading(page, heading)
+            ttk.Label(page, wraplength=WIDTH, justify="left", text=text).pack(anchor="w")
+            self.dock_links[name] = self._link_row(page, lambda name=name: self._dock_link(name),
+                                                   lambda name=name: webbrowser.open(self._dock_link(name)))
         var = self.ticks["dock_big"] = tk.BooleanVar(self.win, self.plugin.settings["dock_big"])
         ttk.Checkbutton(page, text="Bigger buttons", variable=var, takefocus=0,
                         command=lambda: (self.plugin.change(dock_big=var.get()), self._fill_docks())).pack(anchor="w", pady=(8, 0))
@@ -372,7 +372,7 @@ class OverlayWindow:
                        "itself.").pack(anchor="w", pady=(10, 0))
         self._heading(page, "MORE DOCKS")
         ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
-                  text="Sound effects, Song requests and Stream helper come in a next update.").pack(anchor="w")
+                  text="Sound effects and Song requests come in a next update.").pack(anchor="w")
         self._fill_docks()
 
     def _dock_link(self, name):

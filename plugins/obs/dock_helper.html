@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<!-- The Stream helper dock: Stream helper inside OBS (Docks › Custom Browser Docks). It asks the player's remote control
+     (127.0.0.1:8765, as the Stream Deck does) for what Stream helper has, and sends the buttons there (see Stream helper's helperdock.py). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Stream helper</title>
+<style>
+  :root { --bg: #272a33; --panel: #1f2129; --ink: #dfe1e8; --muted: #9a9eac; --accent: #4f8ef7; --green: #57c98a; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 13px/1.4 "Segoe UI", sans-serif; overflow: hidden; }
+  body.big { font-size: 15px; }
+  [hidden] { display: none !important; }
+  #page { display: flex; flex-direction: column; height: 100%; padding: 6px 8px; gap: 6px; }
+  button { font: inherit; font-size: .92em; color: var(--ink); background: #3b3e4a; border: 0; border-radius: 4px; padding: 3px 9px; cursor: pointer; white-space: nowrap; }
+  body.big button { padding: 6px 12px; }
+  button:hover { background: #4a4e5c; }
+  button.main { background: var(--accent); color: #fff; }
+  button.did { background: transparent; color: var(--green); }
+  #tabs, #kinds { display: flex; gap: 4px; flex-wrap: wrap; }
+  #tabs button.on { background: var(--accent); color: #fff; }
+  #kinds button { background: transparent; color: var(--muted); padding: 1px 7px; font-size: .85em; border: 1px solid #444; border-radius: 10px; }
+  #kinds button.on { color: var(--ink); border-color: var(--ink); }
+  #list { flex: 1; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 3px; }
+  .event { display: flex; align-items: center; gap: 6px; background: var(--panel); border-left: 3px solid; border-radius: 3px; padding: 4px 6px; }
+  .event.done { opacity: .5; }
+  .event .what { flex: 1; min-width: 0; }
+  .event .top { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .event .time { color: var(--muted); font-size: .85em; margin-right: 4px; }
+  .event .label { font-size: .85em; margin-right: 4px; }
+  .event .name { font-weight: 700; }
+  .event .text { color: var(--muted); font-size: .9em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .event .buttons { display: flex; gap: 4px; flex-shrink: 0; }
+  .event .again { display: none; padding: 3px 6px; }
+  .event:hover .again { display: inline-block; }
+  #empty { color: var(--muted); padding: 8px 2px; }
+  #low { display: flex; gap: 6px; align-items: center; }
+  #told { flex: 1; color: var(--muted); font-size: .85em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #thanking { display: flex; gap: 5px; align-items: center; }
+  #thanking input { flex: 1; min-width: 0; font: inherit; color: var(--ink); background: #1a1b21; border: 1px solid #444; border-radius: 4px; padding: 4px 7px; }
+  #thanking input:focus { outline: 0; border-color: var(--accent); }
+  #off { color: var(--muted); font-size: .9em; }
+  #closed { display: none; position: fixed; inset: 0; background: var(--bg); padding: 18px 14px; color: var(--muted); }
+  body.closed #closed { display: block; }
+  body.narrow .wide { display: none !important; }
+</style>
+</head>
+<body>
+<div id="page">
+  <div id="tabs"><button class="on" data-tab="events">Events</button></div>
+  <div id="kinds" class="wide"></div>
+  <div id="off" hidden>The plugin Twitch isn't connected: Thank and Shoutout wait for it.</div>
+  <div id="list"></div>
+  <div id="thanking" hidden><input id="thanktext" maxlength="400" title="{user} is who you thank"><button id="thanksave" class="main">Save</button></div>
+  <div id="low"><span id="told"></span><button id="thank" class="wide" title="What Thank says in chat">Thank text…</button></div>
+</div>
+<div id="closed">Stream helper isn't on, the player is closed, or its remote control is off (Settings › Controls › “Allow Stream Deck control”).<br><br>
+  This dock connects by itself as soon as it can.</div>
+<script>
+const asked = new URLSearchParams(location.search);
+const API = "http://127.0.0.1:" + (/^\d+$/.test(asked.get("api") || "") ? asked.get("api") : "8765") + "/api/";
+if (asked.get("big") === "1") document.body.classList.add("big");
+const $ = id => document.getElementById(id);
+const KINDS = ["All", "Follows", "Subs", "Bits", "Raids", "Rewards"];
+const NAMES = {shoutout: "Shoutout", thank: "Thank", done: "Done ✓"};
+let version = "", kind = "All", known = null, telling = null;
+
+function element(tag, cls, text) {
+  const made = document.createElement(tag);
+  if (cls) made.className = cls;
+  if (text !== undefined) made.textContent = text;
+  return made;
+}
+
+function tell(text) {
+  $("told").textContent = text;
+  clearTimeout(telling);
+  telling = setTimeout(() => $("told").textContent = "", 5000);
+}
+
+async function send(params) {
+  try {
+    const query = new URLSearchParams({dock: "helper", ...params});
+    const answer = await (await fetch(API + "plugin/streamhelper?" + query, {method: "POST", cache: "no-store"})).json();
+    if (!answer.ok) tell(answer.error || "That didn't work");
+    version = "";
+    setTimeout(tick, 150);
+    return answer.ok;
+  } catch (e) { return false; }
+}
+
+for (const name of KINDS) {
+  const chip = element("button", name === kind ? "on" : "", name);
+  chip.onclick = () => { kind = name; for (const c of $("kinds").children) c.classList.toggle("on", c === chip); if (known) show(known); };
+  $("kinds").append(chip);
+}
+
+function draw(one) {
+  const row = element("div", "event" + (one.done ? " done" : ""));
+  row.style.borderLeftColor = one.color;
+  const what = element("div", "what"), top = element("div", "top");
+  const label = element("span", "label", one.label);
+  label.style.color = one.color;
+  top.append(element("span", "time", one.time), label, element("span", "name", one.user));
+  what.append(top, element("div", "text", one.text));
+  what.title = one.text;
+  const buttons = element("div", "buttons");
+  for (const name of one.buttons) {
+    if (name === "again") continue;
+    const did = name === "thank" && one.thanked || name === "done" && one.done;
+    const button = element("button", did ? "did" : "", name === "thank" && one.thanked ? "Thanked ✓" : NAMES[name]);
+    if (name === "done" && one.done) button.title = "Not done after all";
+    button.onclick = () => send({do: name, id: one.id});
+    buttons.append(button);
+  }
+  if (one.buttons.includes("again")) {
+    const again = element("button", "again", "↻");
+    again.title = "Show its alert again";
+    again.onclick = () => send({do: "again", id: one.id});
+    buttons.append(again);
+  }
+  row.append(what, buttons);
+  return row;
+}
+
+function show(found) {
+  known = found;
+  $("off").hidden = found.connected;
+  const list = $("list"), shown = found.events.filter(one => kind === "All" || one.tab === kind);
+  const at = list.scrollTop;
+  list.replaceChildren(...shown.map(draw));
+  if (!shown.length) list.append(element("div", "", found.events.length ? "Nothing of these yet." : "Nothing happened yet."));
+  list.scrollTop = at;
+  if (found.told) tell(found.told);
+  if ($("thanking").hidden) $("thanktext").value = found.thank;
+}
+
+$("thank").onclick = () => {
+  $("thanking").hidden = !$("thanking").hidden;
+  if (!$("thanking").hidden) { $("thanktext").value = known ? known.thank : ""; $("thanktext").focus(); }
+};
+async function saveThank() {
+  if (await send({do: "thanktext", text: $("thanktext").value})) { $("thanking").hidden = true; tell("Saved: " + ($("thanktext").value.trim() || "Thank you {user}!")); }
+}
+$("thanksave").onclick = saveThank;
+$("thanktext").onkeydown = e => { if (e.key === "Enter") saveThank(); if (e.key === "Escape") $("thanking").hidden = true; };
+
+const narrow = () => document.body.classList.toggle("narrow", innerWidth < 260);
+addEventListener("resize", narrow);
+narrow();
+
+let waiting = null;
+async function tick() {
+  clearTimeout(waiting);
+  try {
+    const answer = await (await fetch(API + "read/streamhelper?" + new URLSearchParams({dock: "helper", v: version}), {cache: "no-store"})).json();
+    if (!answer.ok) throw new Error(answer.error);
+    document.body.classList.remove("closed");
+    if (!answer.same) { version = answer.v; show(answer); }
+  } catch (e) {
+    document.body.classList.add("closed");
+    version = "";
+  }
+  waiting = setTimeout(tick, 1000);
+}
+tick();
+</script>
+</body>
+</html>
