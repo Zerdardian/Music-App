@@ -30,11 +30,19 @@ For streamers:
 
 To make your own, see [plugins/README.md](plugins/README.md).
 
+Outside plugins:
+These plugins are extentions of your Program and are programmed in house. You are able to create your own plugins as well, more info in the plugin folder!
+- **Stream Helper:** The [Stream Helper](https://github.com/Zerdardian/Music-App-StreamHelper) is basicly an entire Twitch bot. Since you are already using Twitch with song requests and posting it in chat, you can now create other twitch command and others to assist your Journey.
+More info: https://github.com/Zerdardian/Music-App-StreamHelper
+- **SoundEffects:** You are now able to create [Sound effects](https://github.com/Zerdardian/Music-App-SoundEffects) Without leaving your player. Also functions with Twitch Rewards with the Stream Helper and Twitch Plugins!
+More info: https://github.com/Zerdardian/Music-App-SoundEffects
+- **Youtube:** Not required to explain here. You will know why :)
+More info: https://github.com/Zerdardian/Music-App-Youtube
+
 ## Stream Deck
 
 You are able to control it with a streamdeck (even with dials). The plugin is available in the [Streamdeck Folder](streamdeck/com.musicplayer.remote.streamDeckPlugin). You can also download it from inside the app as well!
-
-If that doesn't work, you can also install it with Python: `python streamdeck/install.py`. Note: this restarts the Stream Deck app!
+Some plugins also include stream deck support as mentioned above! More info will be avalable on the plugin pages.
 
 For all changes, see [CHANGELOG.md](CHANGELOG.md) for more information!
 
