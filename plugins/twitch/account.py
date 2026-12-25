@@ -37,13 +37,16 @@ ADS, SNOOZE = "channel:read:ads", "channel:manage:ads"
 COMMERCIAL = "channel:edit:commercial"
 SCHEDULE = "channel:manage:schedule"
 HYPE = "channel:read:hype_train"
+# What mods do in the chat (channel.moderate 2, see mod_of in chat.py): Twitch wants all of these (or their manage: ones).
+SEEING_MODS = ("moderator:read:blocked_terms", "moderator:read:chat_settings", "moderator:read:unban_requests", "moderator:read:banned_users",
+               "moderator:read:chat_messages", "moderator:read:warnings", "moderator:read:moderators", "moderator:read:vips")
 MODERATING = (BANS, MESSAGES, WARNINGS, HELD, AUTOMOD_LEVEL, CHAT_MODES, SHIELD)
 NEEDS = {CLIPS: "clips", FOLLOWERS: "seeing since when somebody follows you", TITLE: "changing your title and game",
          SUBS: "seeing your subs", CHEERS: "seeing Bits in chat", GOALS: "seeing your goals", SHOUTOUTS: "shoutouts",
          AUTOMOD: "asking AutoMod about a name", POLLS: "polls", PREDICTIONS: "predictions", ADS: "seeing when ads come", SNOOZE: "snoozing ads", COMMERCIAL: "running an ad", SCHEDULE: "changing your schedule", HYPE: "seeing hype trains",
-         **dict.fromkeys(MODERATING, "moderating your chat")}
+         **dict.fromkeys(MODERATING, "moderating your chat"), **dict.fromkeys(SEEING_MODS, "seeing what your mods do")}
 ALERT_NEEDS = {"follow": (FOLLOWERS,), "sub": (SUBS,), "gift": (SUBS,), "bits": (CHEERS,), "goal": (GOALS,), "held": (HELD,), "hype": (HYPE,),
-               "poll": (POLLS,), "prediction": (PREDICTIONS,)}    # (see ALERTS in chat.py)
+               "poll": (POLLS,), "prediction": (PREDICTIONS,), "moderate": SEEING_MODS}    # (see ALERTS in chat.py)
 # Only asked for with a Client secret: answering in the own chat only, during a shared chat (with the app's own login).
 BOT = ("user:bot", "channel:bot")
 

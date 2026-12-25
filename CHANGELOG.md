@@ -25,6 +25,8 @@ wasn't kept.
 - A hype train in Stream helper 1.14.0, with Twitch 1.12.0 and OBS overlay 1.12.0: alerts, chat texts, a bar in OBS and your record.
 - Clips of Twitch on stream, with Stream helper 1.14.0: your own clips during a break and Starting soon, and !so showing the other
   streamer with one of their clips. OBS overlay 1.12.0 has a new source for them, “Clips”. - 1.26.0
+- A moderator log on Discord in Stream helper 1.14.0, with Twitch 1.12.0: changes to commands, and what Stream helper and your
+  mods do in the chat. - 1.26.0
 
 ### 1.25.0 (2026-12-25)
 - More from OBS in commands, rewards and alerts, with OBS overlay 1.11.0 and Stream helper 1.11.0: a screenshot of the stream
@@ -692,6 +694,9 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
   with the page on Twitch where you change them (Twitch doesn't let a program send a picture).
 - Clips of a channel (yours or another's: the most viewed, from the last days, or featured), and the game another channel
   played last, for the clips of Stream helper 1.14.0. No new permission needed.
+- What mods do in your chat (bans, timeouts, deleted messages, warnings, chat modes, VIPs and mods, blocked words, unban
+  requests: with who did it), for the moderator log of Stream helper 1.14.0. Twitch asks for one more permission (“seeing what
+  your mods do”) when it's turned on.
 
 **1.11.1** (2026-12-25)
 - The login and the Client secret are named as something to fill in again after restoring a backup on another computer (they're

@@ -42,7 +42,8 @@ ALERTS = {"follow": [("channel.follow", "2")], "sub": [("channel.subscribe", "1"
           "goal": [("channel.goal.end", "1")], "held": [("automod.message.hold", "2"), ("automod.message.update", "2")],
           "poll": [(f"channel.poll.{what}", "1") for what in ("begin", "progress", "end")],
           "prediction": [(f"channel.prediction.{what}", "1") for what in ("begin", "progress", "lock", "end")],
-          "hype": [(f"channel.hype_train.{what}", "2") for what in ("begin", "progress", "end")]}
+          "hype": [(f"channel.hype_train.{what}", "2") for what in ("begin", "progress", "end")],
+          "moderate": [("channel.moderate", "2")]}
 ALERT_OF = {kind: alert for alert, types in ALERTS.items() for kind, _ in types}
 GONE = ("channel.chat.message_delete", "channel.chat.clear_user_messages", "channel.chat.clear")
 NOTICE = "channel.chat.notification"
@@ -92,6 +93,8 @@ def alert_of(kind, event):
         return hype_of(kind.rsplit(".", 1)[1], event)
     if kind.startswith(("channel.poll.", "channel.prediction.")):
         return polls.event(kind, event)
+    if kind == "channel.moderate":
+        return mod_of(event)
     if kind.startswith("automod.message."):
         why = event.get("automod") or {}
         try:
@@ -111,6 +114,32 @@ def _moment(text):
         return datetime.fromisoformat(str(text).replace("Z", "+00:00")).timestamp()
     except ValueError:
         return 0.0
+
+
+def mod_of(event):
+    """What a mod (or the streamer, or AutoMod) did in the chat: {"kind": "moderate", "action" (Twitch's: ban, timeout, unban, untimeout,
+    delete, warn, clear, slow, slowoff, followers, followersoff, emoteonly, emoteonlyoff, subscribers, subscribersoff, uniquechat,
+    uniquechatoff, vip, unvip, mod, unmod, raid, unraid, add_blocked_term, remove_blocked_term, add_permitted_term,
+    remove_permitted_term, approve_unban_request, deny_unban_request, and shared_chat_… for another channel of a shared chat),
+    "by", "by_id" (who did it), "user", "user_id" (who it was about, or ""), "reason", "until" (time.time() when a timeout ends, or 0),
+    "text" (a deleted message; an unban request's answer), "number" (minutes of followers-only, seconds of slow mode, raiders),
+    "terms" (blocked or permitted words), "where" (the other channel of a shared chat, or "")}."""
+    action = str(event.get("action") or "")
+    about = event.get(action) or {}
+    if not isinstance(about, dict):
+        about = {}
+    if action.endswith("_term"):
+        about = event.get("automod_terms") or {}
+    elif action.endswith("_unban_request"):
+        about = event.get("unban_request") or {}
+    name = lambda prefix: event.get(f"{prefix}_name") or event.get(f"{prefix}_login") or ""
+    where = name("source_broadcaster_user") if event.get("source_broadcaster_user_id") not in (None, "", event.get("broadcaster_user_id")) else ""
+    return {"kind": "moderate", "action": action, "by": name("moderator_user"), "by_id": event.get("moderator_user_id") or "",
+            "user": about.get("user_name") or about.get("user_login") or "", "user_id": about.get("user_id") or "",
+            "reason": about.get("reason") or "", "until": _moment(about["expires_at"]) if about.get("expires_at") else 0.0,
+            "text": about.get("message_body") or about.get("moderator_message") or "",
+            "number": int(about.get("follow_duration_minutes") or about.get("wait_time_seconds") or about.get("viewer_count") or 0),
+            "terms": [str(term) for term in about.get("terms") or ()], "where": where}
 
 
 def hype_of(stage, event):
@@ -307,7 +336,7 @@ class Chat:
                     try:
                         if kind == "channel.raid":
                             self._subscribe(session, kind, version, to_broadcaster_user_id=self._channel_id, broadcaster_user_id=None)
-                        elif kind == "channel.follow" or alert == "held":
+                        elif kind == "channel.follow" or alert in ("held", "moderate"):
                             self._subscribe(session, kind, version, moderator_user_id=self.account.user_id)
                         else:
                             self._subscribe(session, kind, version)
