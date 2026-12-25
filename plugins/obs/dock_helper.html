@@ -16,6 +16,7 @@
   body.big button { padding: 6px 12px; }
   button:hover { background: #4a4e5c; }
   button.main { background: var(--accent); color: #fff; }
+  button:disabled { opacity: .35; cursor: default; }
   button.did { background: transparent; color: var(--green); }
   #tabs, #kinds { display: flex; gap: 4px; flex-wrap: wrap; }
   #tabs button.on { background: var(--accent); color: #fff; }
@@ -43,6 +44,20 @@
   #menu div { padding: 4px 14px 4px 8px; cursor: pointer; white-space: nowrap; }
   #menu div:hover { background: #3b3e4a; }
   #menu .tick { display: inline-block; width: 1.3em; color: var(--accent); }
+  #quick { flex: 1; overflow-y: auto; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 5px; }
+  #quick button { padding: 6px 11px; }
+  body.big #quick button { padding: 9px 14px; }
+  #quick button.on { background: #2f6b4c; }
+  #quick button.on:hover { background: #38805b; }
+  #quick button.off { color: var(--muted); }
+  #quick .note { color: var(--muted); width: 100%; }
+  #change { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; }
+  #change .item { display: flex; align-items: center; gap: 4px; background: var(--panel); border-radius: 3px; padding: 3px 4px 3px 8px; }
+  #change .item span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #change .item button { padding: 2px 7px; }
+  #change select { font: inherit; color: var(--ink); background: #1a1b21; border: 1px solid #444; border-radius: 4px; padding: 4px; margin-top: 4px; }
+  #change .note { color: var(--muted); font-size: .85em; margin-top: 4px; }
+  body.tab-quick .events-only, body.tab-events .quick-only { display: none !important; }
   #off { color: var(--muted); font-size: .9em; }
   #closed { display: none; position: fixed; inset: 0; background: var(--bg); padding: 18px 14px; color: var(--muted); }
   body.closed #closed { display: block; }
@@ -51,12 +66,14 @@
 </head>
 <body>
 <div id="page">
-  <div id="tabs"><button class="on" data-tab="events">Events</button></div>
-  <div id="kinds" class="wide"></div>
+  <div id="tabs"><button data-tab="events">Events</button><button data-tab="quick">Quick</button></div>
+  <div id="kinds" class="wide events-only"></div>
   <div id="off" hidden>The plugin Twitch isn't connected: Thank and Shoutout wait for it.</div>
-  <div id="list"></div>
-  <div id="thanking" hidden><input id="thanktext" maxlength="400" title="{user} is who you thank"><button id="thanksave" class="main">Save</button></div>
-  <div id="low"><button id="show" title="Which events the dock shows">Show ▾</button><span id="told"></span><button id="thank" class="wide" title="What Thank says in chat">Thank text…</button></div>
+  <div id="list" class="events-only"></div>
+  <div id="quick" class="quick-only"></div>
+  <div id="change" class="quick-only" hidden></div>
+  <div id="thanking" class="events-only" hidden><input id="thanktext" maxlength="400" title="{user} is who you thank"><button id="thanksave" class="main">Save</button></div>
+  <div id="low"><button id="show" class="events-only" title="Which events the dock shows">Show ▾</button><span id="told"></span><button id="thank" class="wide events-only" title="What Thank says in chat">Thank text…</button><button id="changing" class="quick-only" title="Which buttons, in which order">Change…</button></div>
 </div>
 <div id="menu"></div>
 <div id="closed">Stream helper isn't on, the player is closed, or its remote control is off (Settings › Controls › “Allow Stream Deck control”).<br><br>
@@ -68,7 +85,18 @@ if (asked.get("big") === "1") document.body.classList.add("big");
 const $ = id => document.getElementById(id);
 const KINDS = ["All", "Follows", "Subs", "Bits", "Raids", "Rewards"];
 const NAMES = {shoutout: "Shoutout", thank: "Thank", done: "Done ✓"};
-let version = "", kind = "All", known = null, telling = null;
+let version = "", kind = "All", known = null, telling = null, changing = false;
+let tab = localStorage.getItem("tab") === "quick" ? "quick" : "events";
+function setTab(name) {
+  tab = name;
+  localStorage.setItem("tab", name);
+  document.body.classList.toggle("tab-quick", name === "quick");
+  document.body.classList.toggle("tab-events", name === "events");
+  for (const b of $("tabs").children) b.classList.toggle("on", b.dataset.tab === name);
+  $("menu").style.display = "none";
+}
+for (const b of $("tabs").children) b.onclick = () => setTab(b.dataset.tab);
+setTab(tab);
 
 function element(tag, cls, text) {
   const made = document.createElement(tag);
@@ -143,6 +171,7 @@ function show(found) {
   if (found.told) tell(found.told);
   if ($("thanking").hidden) $("thanktext").value = found.thank;
   if ($("menu").style.display === "block") showMenu();
+  drawQuick(found);
 }
 
 $("thank").onclick = () => {
@@ -170,6 +199,63 @@ function showMenu() {
 }
 $("show").onclick = () => { if (!known) return; $("menu").style.display === "block" ? $("menu").style.display = "none" : showMenu(); };
 document.addEventListener("click", e => { if (!e.target.closest("#menu") && !e.target.closest("#show")) $("menu").style.display = "none"; });
+
+// ------------------------------------------------------------ the tab Quick
+function drawQuick(found) {
+  const box = $("quick");
+  box.replaceChildren(...found.quick.map(one => {
+    const button = element("button", one.on === true ? "on" : one.on === false ? "off" : "", one.name);
+    if (one.on !== null && one.on !== undefined) button.title = one.on ? "On: click to turn it off" : "Off: click to turn it on";
+    button.onclick = () => send({do: "quick", id: one.id});
+    return button;
+  }));
+  if (!found.quick.length) box.append(element("div", "note", "No buttons yet: Change… adds them."));
+  if (changing) drawChange(found);
+}
+
+function setQuick(ids) {
+  known.quick = ids.map(id => ({id, name: nameOf(id), on: null}));
+  drawChange(known);
+  send({do: "quickset", ids: ids.join(",")});
+}
+function nameOf(id) {
+  for (const [, keys] of known.all) for (const [key, name] of keys) if (key === id) return name;
+  return id;
+}
+
+function drawChange(found) {
+  const box = $("change"), ids = found.quick.map(one => one.id);
+  const items = found.quick.map((one, i) => {
+    const item = element("div", "item");
+    const up = element("button", "", "↑"), down = element("button", "", "↓"), out = element("button", "", "✕");
+    up.disabled = i === 0; down.disabled = i === ids.length - 1;
+    up.title = "Earlier"; down.title = "Later"; out.title = "Take it off";
+    const move = by => { const next = ids.slice(); next.splice(i + by, 0, next.splice(i, 1)[0]); setQuick(next); };
+    up.onclick = () => move(-1); down.onclick = () => move(1);
+    out.onclick = () => setQuick(ids.filter(id => id !== one.id));
+    item.append(element("span", "", one.name), up, down, out);
+    return item;
+  });
+  const add = element("select");
+  add.append(new Option("+ Add a button…", ""));
+  for (const [group, keys] of found.all) {
+    const part = document.createElement("optgroup");
+    part.label = group;
+    for (const [key, name] of keys) if (!ids.includes(key)) part.append(new Option(name, key));
+    if (part.children.length) add.append(part);
+  }
+  add.onchange = () => { if (add.value) setQuick([...ids, add.value]); };
+  box.replaceChildren(...items, add, element("div", "note", "Your own commands, rewards and timers are there too. A reward or timer turns on or off."));
+}
+
+$("changing").onclick = () => {
+  changing = !changing;
+  $("change").hidden = !changing;
+  $("quick").hidden = changing;
+  $("changing").textContent = changing ? "Ready" : "Change…";
+  $("changing").classList.toggle("main", changing);
+  if (changing && known) drawChange(known);
+};
 
 const narrow = () => document.body.classList.toggle("narrow", innerWidth < 260);
 addEventListener("resize", narrow);

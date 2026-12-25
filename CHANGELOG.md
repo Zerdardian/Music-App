@@ -15,7 +15,7 @@ wasn't kept.
 - A Chat dock inside OBS too (OBS overlay 1.13.0 with Stream helper 1.16.0): your Twitch chat to read, reply to, delete,
   time out and put on stream, a message or announcement to send, and the ad, what's read aloud and the message on stream on top. - 1.27.0
 - A Stream helper dock inside OBS (OBS overlay 1.13.0 with Stream helper 1.16.0), with its tab Events: a shoutout for a raid,
-  thank a sub or Bits in chat, tick off a reward, an alert again. - 1.27.0
+  thank a sub or Bits in chat, tick off a reward, an alert again; and Quick, buttons of your own choice. - 1.27.0
 - The remote control (Stream Deck) has up-next, up-next-remove, up-next-move, moods and play-mood. - 1.27.0
 
 ### 1.26.0 (2026-12-25)
@@ -502,6 +502,9 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
   to tick off a reward, and ↻ for its alert again. The page Docks is shorter, one line for each dock.
 - In the Stream helper dock, Show ▾ hides kinds of events (such as Sounds, or Subs and gifts) in the dock only; the page Events
   keeps them all.
+- The Stream helper dock's tab Quick: buttons of your choice (Change…: ↑ ↓ ✕ and “+ Add a button…”), from an ad (0:30 to 3:00),
+  Snooze, Marker, Shield mode, Pause everything, Chat in OBS, the credits, song requests and more, your commands, and a reward or
+  timer to turn on or off (green while it's on).
 
 **1.12.0** (2026-12-25)
 - The OBS password is named as something to fill in again after restoring a backup on another computer (it's never in a backup).

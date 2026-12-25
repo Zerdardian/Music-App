@@ -353,8 +353,8 @@ class OverlayWindow:
                 ("music", "MUSIC", "What plays, the buttons and the volume; Up next (drag to move, ✕ takes out); a playlist or a mood."),
                 ("chat", "CHAT", "Your Twitch chat: reply, delete, timeout, on stream; send a message or an announcement; the ad that's "
                                  "coming and what's read aloud. Needs Stream helper 1.16.0."),
-                ("helper", "STREAM HELPER", "Events: a shoutout for a raid, thank a sub or Bits in chat, tick off a reward, show an "
-                                            "alert again. Needs Stream helper 1.16.0.")):
+                ("helper", "STREAM HELPER", "Events (a shoutout for a raid, thank a sub or Bits, tick off a reward, an alert again) and "
+                                            "Quick: buttons of your choice. Needs Stream helper 1.16.0.")):
             self._heading(page, heading)
             ttk.Label(page, wraplength=WIDTH, justify="left", text=text).pack(anchor="w")
             self.dock_links[name] = self._link_row(page, lambda name=name: self._dock_link(name),
