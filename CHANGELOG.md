@@ -12,6 +12,8 @@ wasn't kept.
 ### 1.27.0 (2026-12-26)
 - A Music dock inside OBS, with OBS overlay 1.13.0 (its page Docks): what plays, the buttons, the volume, Up next (drag to move,
   ✕ to take out) and a playlist or mood to play, in OBS's own window (Docks › Custom Browser Docks). - 1.27.0
+- A Chat dock inside OBS too (OBS overlay 1.13.0 with Stream helper 1.16.0): your Twitch chat to read, reply to, delete,
+  time out and put on stream, a message or announcement to send, and the ad, what's read aloud and the message on stream on top. - 1.27.0
 - The remote control (Stream Deck) has up-next, up-next-remove, up-next-move, moods and play-mood. - 1.27.0
 
 ### 1.26.0 (2026-12-25)
@@ -490,6 +492,9 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - A new page Docks: the Music dock, a panel inside OBS (Docks › Custom Browser Docks, at /dock/music) that controls the player:
   what plays with its cover, previous, play or pause, next, favourite, shuffle, the volume, Up next (drag to move, ✕ to take out),
   and a playlist or mood to play. “Bigger buttons” (?big=1). It uses the player's remote control (needs Music Player 1.27.0).
+- The Chat dock (/dock/chat, needs Stream helper 1.16.0): the chat as in Stream helper's tool Chat; point at a message to reply,
+  delete it, give a timeout (10 seconds to 1 day) or put it on stream; send a message or an announcement (Enter sends); Show ▾ for
+  what's in it. On top: an ad that's coming (Snooze), what's read aloud (Skip, Stop all) and the message on stream (Take it off).
 
 **1.12.0** (2026-12-25)
 - The OBS password is named as something to fill in again after restoring a backup on another computer (it's never in a backup).

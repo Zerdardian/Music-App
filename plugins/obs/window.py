@@ -352,13 +352,19 @@ class OverlayWindow:
         ttk.Label(page, wraplength=WIDTH, justify="left",
                   text="What plays, with its cover; previous, play or pause, next, favourite, shuffle and the volume; Up next (drag a song "
                        "to move it, ✕ takes it out); and a playlist or a mood to play.").pack(anchor="w")
-        self.dock_link = self._link_row(page, lambda: self._dock_link("music"), lambda: webbrowser.open(self._dock_link("music")))
+        self.dock_links = {"music": self._link_row(page, lambda: self._dock_link("music"), lambda: webbrowser.open(self._dock_link("music")))}
+        self._heading(page, "CHAT")
+        ttk.Label(page, wraplength=WIDTH, justify="left",
+                  text="Your Twitch chat, as in Stream helper's tool Chat: point at a message to reply, delete it, give a timeout or put it "
+                       "on stream; send a message or an announcement. On top: an ad that's coming (Snooze), what's read aloud (Skip, Stop "
+                       "all) and the message that's on stream. Needs Stream helper 1.16.0.").pack(anchor="w")
+        self.dock_links["chat"] = self._link_row(page, lambda: self._dock_link("chat"), lambda: webbrowser.open(self._dock_link("chat")))
         var = self.ticks["dock_big"] = tk.BooleanVar(self.win, self.plugin.settings["dock_big"])
         ttk.Checkbutton(page, text="Bigger buttons", variable=var, takefocus=0,
                         command=lambda: (self.plugin.change(dock_big=var.get()), self._fill_docks())).pack(anchor="w", pady=(8, 0))
         self._heading(page, "IN OBS")
         ttk.Label(page, wraplength=WIDTH, justify="left",
-                  text="1.  Copy the link above.\n2.  In OBS: Docks › Custom Browser Docks…\n3.  Type a name (such as Music), paste the link "
+                  text="1.  Copy a link above.\n2.  In OBS: Docks › Custom Browser Docks…\n3.  Type a name (such as Music), paste the link "
                        "next to it as its URL, and press Apply.\n4.  Drag the dock to where you want it. OBS remembers it: once is enough.").pack(anchor="w")
         ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
                   text="It uses the player's remote control, the same as the Stream Deck: Settings › Controls › “Allow Stream Deck control” "
@@ -366,18 +372,18 @@ class OverlayWindow:
                        "itself.").pack(anchor="w", pady=(10, 0))
         self._heading(page, "MORE DOCKS")
         ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
-                  text="Sound effects, Song requests, Stream helper and Chat come in a next update.").pack(anchor="w")
+                  text="Sound effects, Song requests and Stream helper come in a next update.").pack(anchor="w")
         self._fill_docks()
 
     def _dock_link(self, name):
         return self.plugin.page + "dock/" + name + ("?big=1" if self.plugin.settings["dock_big"] else "")
 
     def _fill_docks(self):
-        box = self.dock_link
-        box.configure(state="normal")
-        box.delete(0, "end")
-        box.insert(0, self._dock_link("music"))
-        box.configure(state="readonly")
+        for name, box in self.dock_links.items():
+            box.configure(state="normal")
+            box.delete(0, "end")
+            box.insert(0, self._dock_link(name))
+            box.configure(state="readonly")
 
     def show_page(self, index):
         self.host.show(index)
@@ -541,7 +547,7 @@ class OverlayWindow:
             box.delete(0, "end")
             box.insert(0, link)
             box.configure(state="readonly")
-        if hasattr(self, "dock_link"):          # (another port)
+        if hasattr(self, "dock_links"):         # (another port)
             self._fill_docks()
         self._refresh_queue()
         if self.plugin.server.running:

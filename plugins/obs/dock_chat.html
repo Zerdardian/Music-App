@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<!-- The Chat dock: Stream helper's chat inside OBS (Docks › Custom Browser Docks). It asks the player's remote control
+     (127.0.0.1:8765, as the Stream Deck does) for the chat of Stream helper, and sends the buttons there (see Stream helper's chatdock.py). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Chat</title>
+<style>
+  :root { --bg: #272a33; --panel: #1f2129; --line: #3a3d48; --ink: #dfe1e8; --muted: #9a9eac; --accent: #4f8ef7; --gold: #ffbf3f; --red: #ff6b6b; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 13px/1.4 "Segoe UI", sans-serif; overflow: hidden; }
+  body.big { font-size: 15px; }
+  #page { display: flex; flex-direction: column; height: 100%; padding: 6px 8px; gap: 5px; }
+  [hidden] { display: none !important; }
+  .bar { display: flex; align-items: center; gap: 6px; padding: 5px 8px; background: var(--panel); border-radius: 4px; font-size: .9em; }
+  .bar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+  #ad span { color: var(--gold); }
+  button { font: inherit; font-size: .92em; color: var(--ink); background: #3b3e4a; border: 0; border-radius: 4px; padding: 3px 9px; cursor: pointer; white-space: nowrap; }
+  body.big button { padding: 6px 12px; }
+  button:hover { background: #4a4e5c; }
+  button.main { background: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  #list { flex: 1; overflow-y: auto; overflow-x: hidden; padding-right: 2px; }
+  .row { padding: 3px 6px; border-radius: 3px; border-left: 3px solid transparent; word-wrap: break-word; position: relative; }
+  .row:hover, .row.open { background: #323541; }
+  .row.event { background: #23252d; margin: 2px 0; }
+  .row.gone .words { text-decoration: line-through; color: var(--muted); }
+  .row .time, .row .from { color: var(--muted); font-size: .85em; margin-right: 4px; }
+  .row .name { font-weight: 700; }
+  .row .badge { height: 1.05em; vertical-align: -2px; margin-right: 3px; }
+  .row .emote { height: 1.6em; vertical-align: middle; margin: -3px 1px; }
+  .row .reply { color: var(--muted); font-size: .85em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .first { color: var(--gold); font-size: .8em; }
+  .row .buttons { display: none; gap: 4px; flex-wrap: wrap; margin: 4px 0 2px; }
+  .row:hover .buttons, .row.open .buttons { display: flex; }
+  .row.asks .buttons { display: flex; }
+  #menu { position: fixed; display: none; background: var(--panel); border: 1px solid #555; border-radius: 4px; padding: 3px 0; z-index: 5; box-shadow: 0 6px 18px #0008; }
+  #menu div { padding: 4px 14px; cursor: pointer; white-space: nowrap; }
+  #menu div:hover { background: #3b3e4a; }
+  #replying { display: none; }
+  #say { display: flex; gap: 5px; }
+  #text { flex: 1; min-width: 0; font: inherit; color: var(--ink); background: #1a1b21; border: 1px solid #444; border-radius: 4px; padding: 6px 8px; resize: none; height: calc(1.4em + 14px); overflow: hidden; box-sizing: border-box; line-height: 1.4; }
+  #text:focus { outline: 0; border-color: var(--accent); }
+  #low { display: flex; gap: 5px; align-items: center; }
+  #told { flex: 1; color: var(--muted); font-size: .85em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #newer { display: none; position: absolute; left: 50%; transform: translateX(-50%); bottom: 96px; z-index: 3; }
+  #closed { display: none; position: fixed; inset: 0; background: var(--bg); padding: 18px 14px; color: var(--muted); }
+  body.closed #closed { display: block; }
+  #off { display: none; color: var(--muted); padding: 6px 2px; font-size: .9em; }
+  body.narrow .wide { display: none !important; }
+</style>
+</head>
+<body>
+<div id="page">
+  <div class="bar" id="ad" hidden><span></span><button id="snooze">Snooze</button></div>
+  <div class="bar" id="reading" hidden><span></span><button id="skip">Skip</button><button id="stopall">Stop all</button></div>
+  <div class="bar" id="one" hidden><span></span><button id="small">Take it off</button></div>
+  <div id="off">The plugin Twitch isn't connected, so there's no chat now.</div>
+  <div id="list"></div>
+  <button id="newer" class="main">↓ Newer messages</button>
+  <div class="bar" id="replying"><span></span><button id="noreply">✕</button></div>
+  <div id="say"><textarea id="text" maxlength="500" placeholder="Send a message…"></textarea></div>
+  <div id="low"><button id="show" class="wide">Show ▾</button><span id="told"></span>
+    <button id="announce" class="wide">As announcement</button><button id="send" class="main">Send</button></div>
+</div>
+<div id="menu"></div>
+<div id="closed">Stream helper isn't on, the player is closed, or its remote control is off (Settings › Controls › “Allow Stream Deck control”).<br><br>
+  This dock connects by itself as soon as it can.</div>
+<script>
+const asked = new URLSearchParams(location.search);
+const API = "http://127.0.0.1:" + (/^\d+$/.test(asked.get("api") || "") ? asked.get("api") : "8765") + "/api/";
+if (asked.get("big") === "1") document.body.classList.add("big");
+const $ = id => document.getElementById(id);
+let version = "", known = null, reply = null, open = null, telling = null;
+
+async function send(params) {
+  try {
+    const query = new URLSearchParams({dock: "chat", ...params});
+    const answer = await (await fetch(API + "plugin/streamhelper?" + query, {method: "POST", cache: "no-store"})).json();
+    if (!answer.ok) tell(answer.error || "That didn't work");
+    version = "";
+    setTimeout(tick, 150);
+    return answer.ok;
+  } catch (e) { return false; }
+}
+
+function tell(text) {
+  $("told").textContent = text;
+  clearTimeout(telling);
+  telling = setTimeout(() => $("told").textContent = "", 5000);
+}
+
+function element(tag, cls, text) {
+  const made = document.createElement(tag);
+  if (cls) made.className = cls;
+  if (text !== undefined) made.textContent = text;
+  return made;
+}
+
+const NAMES = {reply: "Reply", delete: "Delete", timeout: "Timeout ▾", allow: "Allow", large: "On stream", small: "Off stream", yes: "Allow", no: "No"};
+
+function draw(row) {
+  const box = element("div", "row");
+  box.dataset.n = row.n;
+  if (row.event) { box.classList.add("event"); box.style.borderLeftColor = row.event; }
+  else if (row.mark) box.style.borderLeftColor = row.mark;
+  else if (row.gone) box.style.borderLeftColor = "var(--red)";
+  if (row.gone) box.classList.add("gone");
+  if (row.asks) box.classList.add("asks");
+  if (row.first) box.appendChild(element("div", "first", "✦ First message in your chat"));
+  if (row.reply) box.appendChild(element("div", "reply", `↪ ${row.reply.user}: ${row.reply.text}`));
+  if (row.time) box.appendChild(element("span", "time", row.time));
+  if (row.from) box.appendChild(element("span", "from", row.from + " ·"));
+  for (const link of row.badges) { const b = element("img", "badge"); b.src = link; box.appendChild(b); }
+  const name = element("span", "name", row.user);
+  name.style.color = row.color;
+  box.appendChild(name);
+  box.appendChild(document.createTextNode(row.event ? " " : row.asks ? ` wants this ${row.asks}: ` : ": "));
+  const words = element("span", "words");
+  for (const part of row.parts) {
+    if (part.e) { const e = element("img", "emote"); e.src = part.e; e.alt = e.title = part.n; words.appendChild(e); }
+    else words.appendChild(document.createTextNode(part.t));
+  }
+  box.appendChild(words);
+  if (row.buttons.length) {
+    const buttons = element("div", "buttons");
+    for (const what of row.buttons) {
+      const b = element("button", what === "allow" || what === "yes" ? "main" : "", NAMES[what] || what);
+      b.onclick = e => press(what, row, e.target);
+      buttons.appendChild(b);
+    }
+    box.appendChild(buttons);
+  }
+  box.onclick = e => { if (e.target.tagName !== "BUTTON") { open = open === row.n ? null : row.n; mark(); } };
+  return box;
+}
+
+function mark() {
+  document.querySelectorAll(".row.open").forEach(r => r.classList.remove("open"));
+  if (open !== null) { const r = document.querySelector(`.row[data-n="${open}"]`); if (r) r.classList.add("open"); }
+}
+
+function press(what, row, button) {
+  if (what === "reply") {
+    reply = row;
+    $("replying").style.display = "flex";
+    $("replying").querySelector("span").textContent = `Replying to ${row.user}`;
+    $("text").focus();
+    return;
+  }
+  if (what === "timeout") return menu(button, known.timeouts.map(([seconds, text]) => [text, () => send({do: "timeout", n: row.n, seconds})]));
+  send({do: what, n: row.n});
+}
+
+function menu(near, items) {
+  const box = $("menu");
+  box.innerHTML = "";
+  for (const [text, does] of items) {
+    const line = element("div", "", text);
+    line.onclick = () => { box.style.display = "none"; does(); };
+    box.appendChild(line);
+  }
+  box.style.display = "block";
+  const at = near.getBoundingClientRect();
+  box.style.left = Math.max(4, Math.min(at.left, innerWidth - box.offsetWidth - 4)) + "px";
+  box.style.top = (at.bottom + box.offsetHeight + 4 > innerHeight ? at.top - box.offsetHeight - 2 : at.bottom + 2) + "px";
+}
+document.addEventListener("click", e => { if (!e.target.closest("#menu") && !e.target.closest("button")) $("menu").style.display = "none"; });
+
+function stuck() { const l = $("list"); return l.scrollHeight - l.scrollTop - l.clientHeight < 40; }
+
+function show(found) {
+  known = found;
+  $("off").style.display = found.connected ? "none" : "block";
+  const top = found.top || {};
+  $("ad").hidden = !top.ad;
+  if (top.ad) {
+    const m = Math.floor(top.ad.left / 60), s = String(top.ad.left % 60).padStart(2, "0");
+    $("ad").querySelector("span").textContent = `📺 An ad in ${m}:${s}` + (top.ad.seconds ? ` · ${top.ad.seconds} seconds` : "");
+    $("snooze").textContent = `Snooze (${top.ad.snoozes})`;
+    $("snooze").disabled = !top.ad.snoozes;
+  }
+  $("reading").hidden = !top.reading;
+  if (top.reading) $("reading").querySelector("span").textContent = "🔊 " + top.reading.now + (top.reading.waiting ? ` · ${top.reading.waiting} waiting` : "");
+  $("one").hidden = !top.one;
+  if (top.one) $("one").querySelector("span").textContent = `On stream now: ${top.one.user}`;
+  if (found.told) tell(found.told);
+  const list = $("list"), was = stuck(), from = list.scrollTop;
+  list.innerHTML = "";
+  for (const row of found.rows) list.appendChild(draw(row));
+  mark();
+  if (was) list.scrollTop = list.scrollHeight; else list.scrollTop = from;
+  $("newer").style.display = was ? "none" : "block";
+  if (reply && !found.rows.some(r => r.n === reply.n && r.buttons.includes("reply"))) noReply();
+}
+
+function noReply() { reply = null; $("replying").style.display = "none"; }
+
+async function say(announce) {
+  const text = $("text").value.trim();
+  if (!text) return;
+  const params = {do: "send", text};
+  if (reply) params.reply = reply.n;
+  if (announce) params.announce = 1;
+  if (await send(params)) { $("text").value = ""; noReply(); $("list").scrollTop = $("list").scrollHeight; }
+}
+
+$("send").onclick = () => say(false);
+$("announce").onclick = () => say(true);
+$("text").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); say(false); } if (e.key === "Escape") noReply(); };
+$("noreply").onclick = noReply;
+$("snooze").onclick = () => send({do: "snooze"});
+$("skip").onclick = () => send({do: "skip"});
+$("stopall").onclick = () => send({do: "stopall"});
+$("small").onclick = () => send({do: "small"});
+$("newer").onclick = () => { $("list").scrollTop = $("list").scrollHeight; $("newer").style.display = "none"; };
+$("list").onscroll = () => { if (stuck()) $("newer").style.display = "none"; };
+$("show").onclick = e => menu(e.target, (known ? known.show : []).map(([name, text, on]) =>
+  [(on ? "✓ " : "\u2003 ") + text, () => send({do: "show", name, on: on ? 0 : 1})]));
+const narrow = () => document.body.classList.toggle("narrow", innerWidth < 260);
+addEventListener("resize", narrow);
+narrow();
+
+let waiting = null;
+async function tick() {
+  clearTimeout(waiting);
+  try {
+    const answer = await (await fetch(API + "read/streamhelper?" + new URLSearchParams({dock: "chat", v: version}), {cache: "no-store"})).json();
+    if (!answer.ok) throw new Error(answer.error);
+    document.body.classList.remove("closed");
+    if (!answer.same) { version = answer.v; show(answer); }
+  } catch (e) {
+    document.body.classList.add("closed");
+    version = "";
+  }
+  waiting = setTimeout(tick, 1000);
+}
+tick();
+</script>
+</body>
+</html>
