@@ -329,6 +329,33 @@ html body.onlyvideo #panel > :not(#picture) { display: none !important; }
 html body.onlyvideo #panel > #picture.video { position: static; width: min(92vw, 160vh); height: auto; border-radius: 1.4vw; border: none;
                                               box-shadow: 0 1vw 3vw #000a; }
 
+/* a hype train: a bar at the top (Stream helper's alerts only; ?hype=off: never). Its size goes with the width of the source. */
+#hype { position: fixed; left: 50%; top: 1.6vh; width: min(46vw, 82vh); font-size: min(1.15vw, 2.05vh); transform: translate(-50%, -140%);
+        opacity: 0; transition: transform .6s cubic-bezier(.2, 1.1, .4, 1), opacity .4s ease; padding: .8em 1.2em .9em; border-radius: 1em;
+        background: rgb(var(--back) / .93); color: var(--text); box-shadow: 0 .4em 1.4em #0007; z-index: 5; }
+#hype.shown { transform: translate(-50%, 0); opacity: 1; }
+#hype.left { left: 1.6vh; transform: translate(0, -140%); }
+#hype.right { left: auto; right: 1.6vh; transform: translate(0, -140%); }
+#hype.left.shown, #hype.right.shown { transform: none; }
+#hype.bottom { top: auto; bottom: 1.6vh; transform: translate(-50%, 140%); }
+#hype.bottom.shown { transform: translate(-50%, 0); }
+#hype .row { display: flex; align-items: center; gap: .7em; font-size: 1.35em; white-space: nowrap; }
+#hype .train { font-size: 1.3em; }
+#hype .name { font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+#hype .level { padding: .1em .6em; border-radius: .5em; background: var(--accent); color: #111; font-weight: 800; }
+#hype .record { color: #f2c94c; font-size: .85em; }
+#hype .shared { color: var(--soft); font-size: .8em; }
+#hype .time { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; }
+#hype .track { height: .7em; margin: .6em 0 .5em; border-radius: 1em; background: rgb(128 128 128 / .35); overflow: hidden; }
+#hype .fill { height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--accent), #f2c94c); transition: width .8s ease; }
+#hype .under { display: flex; gap: 1.4em; color: var(--soft); white-space: nowrap; overflow: hidden; }
+#hype .under b { color: var(--text); font-weight: 600; }
+#hype .top { margin-left: auto; display: flex; gap: 1.2em; }
+#hype.end .track, #hype.end .time, #hype.end .level, #hype.end .top { display: none; }
+#hype.end .name { text-transform: none; letter-spacing: 0; }
+#hype.end .row { font-size: 1.45em; }
+#hype.short .top { display: none; }
+
 /* end of parts */
 
 /* ?preview: something behind it, instead of your stream */
@@ -346,6 +373,9 @@ html.preview { background: linear-gradient(120deg, #35506b, #6b4a63 55%, #97724f
     <div id="run"><div class="one"><div id="bits" hidden></div><div id="title"></div><div id="text"></div></div></div>
   </div>
 </div>
+<div id="hype" class="hype"><div class="row"><span class="train">🚂</span><span class="name"></span><span class="level"></span><span class="record"></span>
+  <span class="shared">Shared</span><span class="time"></span></div><div class="track"><div class="fill"></div></div>
+  <div class="under"><span class="percent"></span><span class="top"></span></div></div>
 <script>
 // Reload when the player has a newer version of this page: OBS keeps a source that's open on the page it loaded first.
 (() => {
@@ -689,6 +719,38 @@ function start(state) {
   }, left * 1000));
 }
 
+// The bar of a hype train (see hype() in alerts.py). ?preview shows an example.
+function hype(bar) {
+  const box = $("hype"), part = name => box.querySelector("." + name), clock = s => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  if (PART !== "/events" || asked.get("hype") === "off") bar = null;
+  else if (preview && !bar && asked.has("hype")) bar = { stage: "run", level: 2, percent: 64, left: 221, top: [["PixelFox", "500 bits"], ["NightOwl", "2 subs"]],
+                                                    record: 6, where: "top", shows: "all", title: "Hype train" };
+  box.classList.toggle("shown", !!bar);
+  if (!bar) return;
+  for (const where of ["left", "right", "bottom"]) box.classList.toggle(where, bar.where === where);
+  box.classList.toggle("end", bar.stage === "end");
+  box.classList.toggle("short", bar.shows === "short");
+  if (bar.stage === "end") {
+    part("name").textContent = bar.line;
+    part("record").textContent = part("level").textContent = "";
+    part("percent").textContent = bar.under;
+  } else {
+    part("name").textContent = bar.title;
+    part("level").textContent = "Level " + bar.level;
+    part("record").textContent = bar.record ? "🏆 record " + bar.record : "";
+    part("time").textContent = clock(bar.left);
+    part("fill").style.width = bar.percent + "%";
+    part("percent").textContent = bar.percent + "% to level " + (bar.level + 1);
+  }
+  part("shared").hidden = !bar.shared;
+  part("top").replaceChildren(...bar.top.map(([name, what]) => {
+    const one = document.createElement("span"), who = document.createElement("b");
+    who.textContent = name;
+    one.append(who, " " + what);
+    return one;
+  }));
+}
+
 async function refresh() {
   let state;
   try {
@@ -702,8 +764,10 @@ async function refresh() {
     }
   } catch {
     document.body.classList.remove("shown");      // the player is closed
+    hype(null);
     return;
   }
+  hype(state.hype || null);
   const body = document.body, text = "body {" + Object.entries(state.colors || {})
     .map(([name, value]) => `--${name}: ${value};`).join(" ") + "}";
   if ($("colors").textContent !== text) $("colors").textContent = text;       // (before the user's own, so that can change them)

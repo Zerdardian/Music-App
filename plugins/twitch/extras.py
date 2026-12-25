@@ -146,6 +146,8 @@ class Extras:
         self.plugin.needs_changed()
         self.plugin.need_alerts()
 
+    hype_trains = True          # (alert() tells about hype trains: see hype_of() in chat.py)
+
     def alerts_wanted(self):
         return {kind for owner in list(self.guests) if hasattr(self.guests[owner], "alerts") for kind in self.call(owner, "alerts", default=())}
 

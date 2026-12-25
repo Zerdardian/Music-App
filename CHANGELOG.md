@@ -22,6 +22,7 @@ wasn't kept.
 - Folders for playlists: right-click a playlist › Move to folder › New folder…, or drag playlists onto a folder (also folders
   in folders, and your own smart lists). Click the arrow to fold a folder away, double-click a folder to play everything in
   it. Dragging a playlist onto another sorts it there; dragging it below the list takes it out of its folder. - 1.26.0
+- A hype train in Stream helper 1.14.0, with Twitch 1.12.0 and OBS overlay 1.12.0: alerts, chat texts, a bar in OBS and your record.
 
 ### 1.25.0 (2026-12-25)
 - More from OBS in commands, rewards and alerts, with OBS overlay 1.11.0 and Stream helper 1.11.0: a screenshot of the stream
@@ -480,6 +481,9 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - The OBS password is named as something to fill in again after restoring a backup on another computer (it's never in a backup).
 - For “Ready to go live?” of Stream helper 1.13.0: which of its sources OBS has open now (with their names, also the boxes of
   alerts), the scene that's on, and whether a microphone is muted.
+- For the hype train of Stream helper 1.14.0: a bar at the top of Stream helper's alert source (/events) while a train runs (level,
+  how far to the next one, the time left, the top two and the record), then what it reached. ?hype=off in a link never shows it;
+  #hype (.hype) in Styling › Events for your own CSS; /events?preview&hype shows an example.
 
 **1.11.0** (2026-12-25)
 - New for Stream helper 1.11.0: a screenshot of the scene that's on or of a source (saved where the plugin asks), a picture that
@@ -676,6 +680,10 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - The song that's playing as a wide bar, a card or only text, with colours from the cover. - 0.1.0
 
 ### Twitch
+**1.12.0** (2026-12-25)
+- Hype trains, for Stream helper 1.14.0: when one begins, goes on and ends (with the top helpers, the time left and your channel's
+  all-time high). Twitch asks for one more permission (“seeing hype trains”) when it's turned on.
+
 **1.11.1** (2026-12-25)
 - The login and the Client secret are named as something to fill in again after restoring a backup on another computer (they're
   never in a backup).

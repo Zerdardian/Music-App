@@ -41,7 +41,8 @@ ALERTS = {"follow": [("channel.follow", "2")], "sub": [("channel.subscribe", "1"
           "gift": [("channel.subscription.gift", "1")], "raid": [("channel.raid", "1")], "bits": [("channel.cheer", "1")],
           "goal": [("channel.goal.end", "1")], "held": [("automod.message.hold", "2"), ("automod.message.update", "2")],
           "poll": [(f"channel.poll.{what}", "1") for what in ("begin", "progress", "end")],
-          "prediction": [(f"channel.prediction.{what}", "1") for what in ("begin", "progress", "lock", "end")]}
+          "prediction": [(f"channel.prediction.{what}", "1") for what in ("begin", "progress", "lock", "end")],
+          "hype": [(f"channel.hype_train.{what}", "2") for what in ("begin", "progress", "end")]}
 ALERT_OF = {kind: alert for alert, types in ALERTS.items() for kind, _ in types}
 GONE = ("channel.chat.message_delete", "channel.chat.clear_user_messages", "channel.chat.clear")
 NOTICE = "channel.chat.notification"
@@ -87,6 +88,8 @@ def alert_of(kind, event):
     if kind == "channel.goal.end" and event.get("is_achieved"):
         return {"kind": "goal", "user": "", "user_id": "", "goal": event.get("description") or "", "type": event.get("type") or "",
                 "number": int(event.get("target_amount") or 0)}
+    if kind.startswith("channel.hype_train."):
+        return hype_of(kind.rsplit(".", 1)[1], event)
     if kind.startswith(("channel.poll.", "channel.prediction.")):
         return polls.event(kind, event)
     if kind.startswith("automod.message."):
@@ -100,6 +103,32 @@ def alert_of(kind, event):
                 "about": why.get("category") or "", "level": int(why.get("level") or 0), "at": at,
                 "answered": (event.get("status") or "").lower() if kind.endswith("update") else "", "by": name("moderator_user")}
     return None
+
+
+def _moment(text):
+    """time.time() of a time from Twitch, or 0."""
+    try:
+        return datetime.fromisoformat(str(text).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def hype_of(stage, event):
+    """A hype train: {"kind": "hype", "stage" ("begin", "progress" or "end"), "id", "level", "total" (its points), "progress" and
+    "goal" (points in this level, and how many it needs; not at the end), "top": [{"user", "user_id", "type" ("bits", "subscription"
+    or "other"), "total"}], "started", "until" (time.time() when it ends unless there's more; at the end: when it ended), "type"
+    ("regular", "golden_kappa", "treasure", "mythic"), "shared" (the other channels' names, if it's a shared train), "best_level" and
+    "best_total" (the channel's all-time high: only when it begins, 0 if Twitch doesn't say)}."""
+    top = [{"user": one.get("user_name") or one.get("user_login") or "", "user_id": one.get("user_id") or "",
+            "type": one.get("type") or "other", "total": int(one.get("total") or 0)} for one in event.get("top_contributions") or ()]
+    shared = [one.get("broadcaster_user_name") or one.get("broadcaster_user_login") or "" for one in event.get("shared_train_participants") or ()
+              if one.get("broadcaster_user_id") != event.get("broadcaster_user_id")] if event.get("is_shared_train") else []
+    return {"kind": "hype", "stage": stage, "id": event.get("id") or "", "user": "", "user_id": "", "level": int(event.get("level") or 1),
+            "total": int(event.get("total") or 0), "progress": int(event.get("progress") or 0), "goal": int(event.get("goal") or 0),
+            "top": [one for one in top if one["user"]], "started": _moment(event.get("started_at")),
+            "until": _moment(event.get("ended_at" if stage == "end" else "expires_at")), "type": event.get("type") or "regular",
+            "shared": [name for name in shared if name], "best_level": int(event.get("all_time_high_level") or 0),
+            "best_total": int(event.get("all_time_high_total") or 0)}
 
 
 def prime_of(event):
