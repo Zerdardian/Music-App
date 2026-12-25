@@ -79,6 +79,7 @@ class Extras:
         self.plugin, self.api = plugin, plugin.api
         self.guests = {OWNER: plugin.bit_song}      # plugin id -> guest
         self.problems = {}              # "plugin:key" -> why that reward isn't on Twitch
+        self.pictures = {}              # "plugin:key" (or "song", "skip") -> its picture on Twitch, see picture()
         self.live = None                # is the channel live? None: not known
         self.stream = {"game": "", "began": 0.0}        # what it's about, and since when it's live (time.time(), 0: it isn't)
         self._went_live = -1e9
@@ -113,6 +114,24 @@ class Extras:
 
     def sync_bits(self, owner, changed=()):
         self.powerups.sync({f"{owner}:{key}" for key in changed})
+
+    def picture(self, full):
+        """A reward's picture on Twitch: {"image" (a link to its own, 56 × 56; "" if it has none), "standard" (Twitch's
+        own, on "color"), "color" ("#rrggbb")}, or None while that isn't known (or for a Power-up: those have no picture). full:
+        "plugin:key", or "song" / "skip" for this plugin's own. Twitch doesn't let an app send a picture: see rewards_page()."""
+        found = self.pictures.get(full)
+        return dict(found) if found else None
+
+    def rewards_page(self):
+        """Where the streamer changes the pictures of their rewards, on Twitch's website."""
+        own = self.plugin.own_account()
+        name = own.name if own.ready else self.plugin.settings["channel"]
+        return f"https://dashboard.twitch.tv/u/{name}/viewer-rewards/channel-points/rewards" if name else \
+            "https://dashboard.twitch.tv/viewer-rewards/channel-points/rewards"
+
+    def look_again(self):
+        """Ask Twitch again how the rewards are (their pictures too)."""
+        self.plugin.points.sync()
 
     def bits_status(self):
         return self.powerups.status()

@@ -683,6 +683,8 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 **1.12.0** (2026-12-25)
 - Hype trains, for Stream helper 1.14.0: when one begins, goes on and ends (with the top helpers, the time left and your channel's
   all-time high). Twitch asks for one more permission (“seeing hype trains”) when it's turned on.
+- The pictures of rewards (their own or Twitch's standard one, and the colour), for Stream helper 1.14.0 and Sound effects 1.5.3,
+  with the page on Twitch where you change them (Twitch doesn't let a program send a picture).
 
 **1.11.1** (2026-12-25)
 - The login and the Client secret are named as something to fill in again after restoring a backup on another computer (they're

@@ -253,7 +253,10 @@ class Points:
                     continue
                 result[key] = {"id": found["id"], "title": found["title"], "cost": found["cost"],
                                "prompt": found.get("prompt") or bare.get(key, ""), "cooldown": cooldown_of(found), "most": most_of(found),
-                               "paused": reward["closed"], "theirs": found.get("is_paused", False) and not reward["closed"]}
+                               "paused": reward["closed"], "theirs": found.get("is_paused", False) and not reward["closed"],
+                               "picture": {"image": (found.get("image") or {}).get("url_2x") or "",
+                                           "standard": (found.get("default_image") or {}).get("url_2x") or "",
+                                           "color": found.get("background_color") or ""}}
                 if key not in REWARDS and not missed and key.partition(":")[0] not in back:
                     continue
                 # What was used while we weren't connected:
@@ -274,6 +277,7 @@ class Points:
                             self.plugin.extras.synced(key, rewards[key], None, again)
                         continue
                     (self._theirs.add if values.pop("theirs") else self._theirs.discard)(key)
+                    self.plugin.extras.pictures[key] = values.pop("picture")
                     values["paused"] = values["paused"] or self._stopped      # (stopped in the meantime)
                     if key not in REWARDS:
                         self.plugin.extras.synced(key, rewards[key], values, again)
