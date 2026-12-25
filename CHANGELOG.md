@@ -9,6 +9,10 @@ wasn't kept.
 
 ## Music Player
 
+### 1.26.0 (2026-12-25)
+- “Ready to go live?” in Stream helper 1.13.0 can see, with OBS overlay 1.12.0, which of its sources OBS has open, the scene
+  that's on, and whether a microphone is muted. - 1.26.0
+
 ### 1.25.0 (2026-12-25)
 - More from OBS in commands, rewards and alerts, with OBS overlay 1.11.0 and Stream helper 1.11.0: a screenshot of the stream
   (kept, with who took it), a picture that changes (also to the screenshot just taken), a source that moves to another spot
@@ -462,6 +466,10 @@ wasn't kept.
 A plugin to download, with a changelog of its own: https://github.com/Zerdardian/Music-App-SoundEffects
 
 ### OBS overlay
+**1.12.0** (2026-12-25)
+- For “Ready to go live?” of Stream helper 1.13.0: which of its sources OBS has open now (with their names, also the boxes of
+  alerts), the scene that's on, and whether a microphone is muted.
+
 **1.11.0** (2026-12-25)
 - New for Stream helper 1.11.0: a screenshot of the scene that's on or of a source (saved where the plugin asks), a picture that
   changes (an image source), a source that moves (glides or jumps) to another spot and size, and a filter's number that slides

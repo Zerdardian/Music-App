@@ -18,6 +18,10 @@ STEP = 33                       # ms between two frames of a moving effect
 EASE = 0.4                      # seconds to go there and back
 LONGEST = 600                   # seconds an effect can last
 MEDIA_LONGEST = 300             # seconds before a video is hidden, if OBS doesn't tell that it ended
+SOURCE_NAMES = {"": "Song", "countdown": "Countdown", "big": "Big song", "queue": "Queue", "alert": "Alerts", "events": "Stream helper alerts",
+                "leaguealerts": "League alerts", "eventlist": "Event list", "chat": "Chat", "chatone": "Chat, one at a time", "poll": "Polls",
+                "wall": "Emote wall", "league": "League", "credits": "Credits", "slides": "Slideshow"}
+OPEN = 3.0                      # seconds: OBS asks for an open source a few times a second
 GRAY = "Stream helper: black and white"     # the name of the filter that it adds for a while
 TEXT_KINDS = ("text_gdiplus", "text_ft2_source")
 PICTURE_KINDS = ("image_source",)
@@ -72,6 +76,32 @@ class Effects:
         connection = self.plugin.scenes.connection
         if connection is not None:
             connection.meters(bool(self.listening))
+
+    @property
+    def scene(self):
+        """The scene that's on in OBS, or None."""
+        return self.plugin.scenes.now if self.connected else None
+
+    def open_sources(self):
+        """The sources of this plugin that OBS has open now (in a scene that's on, or kept open): {key: name}. A key is the page
+        ("chat", "alert", …), with "#" and the box for the other boxes of alerts ("alert#2")."""
+        now, found = time.monotonic(), {}
+        for key, at in list(self.plugin.server.asked.items()):
+            if now - at < OPEN:
+                found[key] = self.source_name(key)
+        return found
+
+    def source_name(self, key):
+        page, _, box = key.partition("#")
+        name = SOURCE_NAMES.get(page, page)
+        if box:
+            named = (self.plugin.server.box_names.get(page) or {}).get(box)
+            name += f" box {box}" + (f" · {named}" if named and named != box else "")
+        return name
+
+    def muted(self, name, done):
+        """Ask OBS: is this source muted? done(True, False or None if it isn't known)."""
+        self._ask("GetInputMute", lambda ok, answer: done(bool(answer["inputMuted"]) if ok else None), inputName=name)
 
     def mics(self):
         """The microphones in OBS (as known after look())."""
