@@ -39,6 +39,10 @@
   #thanking { display: flex; gap: 5px; align-items: center; }
   #thanking input { flex: 1; min-width: 0; font: inherit; color: var(--ink); background: #1a1b21; border: 1px solid #444; border-radius: 4px; padding: 4px 7px; }
   #thanking input:focus { outline: 0; border-color: var(--accent); }
+  #menu { position: fixed; display: none; background: var(--panel); border: 1px solid #555; border-radius: 4px; padding: 3px 0; z-index: 5; box-shadow: 0 6px 18px #0008; }
+  #menu div { padding: 4px 14px 4px 8px; cursor: pointer; white-space: nowrap; }
+  #menu div:hover { background: #3b3e4a; }
+  #menu .tick { display: inline-block; width: 1.3em; color: var(--accent); }
   #off { color: var(--muted); font-size: .9em; }
   #closed { display: none; position: fixed; inset: 0; background: var(--bg); padding: 18px 14px; color: var(--muted); }
   body.closed #closed { display: block; }
@@ -52,8 +56,9 @@
   <div id="off" hidden>The plugin Twitch isn't connected: Thank and Shoutout wait for it.</div>
   <div id="list"></div>
   <div id="thanking" hidden><input id="thanktext" maxlength="400" title="{user} is who you thank"><button id="thanksave" class="main">Save</button></div>
-  <div id="low"><span id="told"></span><button id="thank" class="wide" title="What Thank says in chat">Thank text…</button></div>
+  <div id="low"><button id="show" title="Which events the dock shows">Show ▾</button><span id="told"></span><button id="thank" class="wide" title="What Thank says in chat">Thank text…</button></div>
 </div>
+<div id="menu"></div>
 <div id="closed">Stream helper isn't on, the player is closed, or its remote control is off (Settings › Controls › “Allow Stream Deck control”).<br><br>
   This dock connects by itself as soon as it can.</div>
 <script>
@@ -125,6 +130,10 @@ function draw(one) {
 
 function show(found) {
   known = found;
+  const on = Object.fromEntries(found.kinds.map(k => [k[0], k[2]]));
+  const chips = {Follows: on.follow, Subs: on.sub, Bits: on.bits, Raids: on.raid, Rewards: on.reward || on.sound};
+  for (const chip of $("kinds").children) chip.hidden = chips[chip.textContent] === false;
+  if (chips[kind] === false) { kind = "All"; for (const c of $("kinds").children) c.classList.toggle("on", c.textContent === "All"); }
   $("off").hidden = found.connected;
   const list = $("list"), shown = found.events.filter(one => kind === "All" || one.tab === kind);
   const at = list.scrollTop;
@@ -133,6 +142,7 @@ function show(found) {
   list.scrollTop = at;
   if (found.told) tell(found.told);
   if ($("thanking").hidden) $("thanktext").value = found.thank;
+  if ($("menu").style.display === "block") showMenu();
 }
 
 $("thank").onclick = () => {
@@ -144,6 +154,22 @@ async function saveThank() {
 }
 $("thanksave").onclick = saveThank;
 $("thanktext").onkeydown = e => { if (e.key === "Enter") saveThank(); if (e.key === "Escape") $("thanking").hidden = true; };
+
+function showMenu() {
+  const box = $("menu");
+  box.replaceChildren(...known.kinds.map(([name, text, on]) => {
+    const line = element("div");
+    line.append(element("span", "tick", on ? "✓" : ""), text);
+    line.onclick = async () => { known.kinds = known.kinds.map(k => k[0] === name ? [name, text, !on] : k); showMenu(); await send({do: "hide", kind: name, on: on ? 1 : 0}); };
+    return line;
+  }));
+  box.style.display = "block";
+  const at = $("show").getBoundingClientRect();
+  box.style.left = Math.max(4, Math.min(at.left, innerWidth - box.offsetWidth - 4)) + "px";
+  box.style.top = Math.max(4, at.top - box.offsetHeight - 2) + "px";
+}
+$("show").onclick = () => { if (!known) return; $("menu").style.display === "block" ? $("menu").style.display = "none" : showMenu(); };
+document.addEventListener("click", e => { if (!e.target.closest("#menu") && !e.target.closest("#show")) $("menu").style.display = "none"; });
 
 const narrow = () => document.body.classList.toggle("narrow", innerWidth < 260);
 addEventListener("resize", narrow);

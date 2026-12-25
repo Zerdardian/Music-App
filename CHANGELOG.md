@@ -500,6 +500,8 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - The Stream helper dock (/dock/helper, needs Stream helper 1.16.0), tab Events: Stream helper's events, newest first, with All,
   Follows, Subs, Bits, Raids and Rewards; Shoutout for a raid, Thank for a sub, gift or Bits (your own text: “Thank text…”), Done ✓
   to tick off a reward, and ↻ for its alert again. The page Docks is shorter, one line for each dock.
+- In the Stream helper dock, Show ▾ hides kinds of events (such as Sounds, or Subs and gifts) in the dock only; the page Events
+  keeps them all.
 
 **1.12.0** (2026-12-25)
 - The OBS password is named as something to fill in again after restoring a backup on another computer (it's never in a backup).
