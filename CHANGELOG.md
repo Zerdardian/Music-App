@@ -504,7 +504,8 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
   keeps them all.
 - The Stream helper dock's tab Quick: buttons of your choice (Change…: ↑ ↓ ✕ and “+ Add a button…”), from an ad (0:30 to 3:00),
   Snooze, Marker, Shield mode, Pause everything, Chat in OBS, the credits, song requests and more, your commands, and a reward or
-  timer to turn on or off (green while it's on).
+  timer to turn on or off (green while it's on). Big buttons, at least 2 in a row; a reward of Sound effects shows the picture of its
+  sound (Sound effects 1.7.0), grey while it's off.
 
 **1.12.0** (2026-12-25)
 - The OBS password is named as something to fill in again after restoring a backup on another computer (it's never in a backup).
