@@ -474,6 +474,7 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 
 ### OBS overlay
 **1.12.0** (2026-12-25)
+- The OBS password is named as something to fill in again after restoring a backup on another computer (it's never in a backup).
 - For “Ready to go live?” of Stream helper 1.13.0: which of its sources OBS has open now (with their names, also the boxes of
   alerts), the scene that's on, and whether a microphone is muted.
 
