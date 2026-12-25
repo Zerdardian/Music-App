@@ -10,6 +10,7 @@
     league.html   League of Legends for Stream helper: the rank card, the KDA or one line; see league.py
     queue.html    the same for the songs that come next; queue.py has what's in it
     slides.html   the same for a slideshow of the screenshots of Stream helper during a break; see slides.py
+    clips.html    clips of Twitch for Stream helper (during a break, a shoutout); see clips.py
     alert.html    the same for alerts of other plugins, such as a sound; see alerts.py. variations.py has the ways it can look, and
                   alertdraw.py draws them for Settings
     styles.py     the styles to choose from
@@ -35,6 +36,7 @@ from .eventlist import EventList
 from .polls import PollBox
 from .credits import CreditsSource
 from .slides import SlidesSource
+from .clips import ClipsSource
 from .queue import Queue
 from .scenes import Scenes
 from .server import Server
@@ -224,6 +226,8 @@ class Overlay:
         api.share("credits", self.credits)
         self.slides = SlidesSource(self)
         api.share("slides", self.slides)
+        self.clips = ClipsSource(self)
+        api.share("clips", self.clips)
         api.share("event_list", self.event_list)
         api.on("song_started", self._song_started)
         self.effects = Effects(self)
@@ -272,6 +276,7 @@ class Overlay:
         self.poll_link = self._link("poll.html", self.page + "poll", "Polls and predictions")
         self.credits_link = self._link("credits.html", self.page + "credits", "Credits")
         self.slides_link = self._link("slides.html", self.page + "slides", "Screenshots")
+        self.clips_link = self._link("clips.html", self.page + "clips", "Clips")
 
     def style_of(self, part):
         """The style that this part has: one of its own, or the one for all of them."""

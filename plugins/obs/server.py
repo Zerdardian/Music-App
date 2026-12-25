@@ -30,7 +30,7 @@ PAGES = {"": "overlay.html", "countdown": "countdown.html", "big": "big.html",  
          "eventlist": "queue.html",                         # (its list, at /events/list)
          "chat": "chat.html", "chatone": "chat.html",       # (the last one is at /chat/one)
          "poll": "poll.html", "wall": "wall.html", "league": "league.html",
-         "credits": "credits.html", "slides": "slides.html"}         # (the emote wall, at /chat/wall)
+         "credits": "credits.html", "slides": "slides.html", "clips": "clips.html"}         # (the emote wall, at /chat/wall)
 NAMES = {"/events/list": "/eventlist", "/league/alerts": "/leaguealerts", "/chat/one": "/chatone", "/chat/wall": "/wall"}
 FONTS = {"PixelifySans.ttf": "font/ttf"}        # (in fonts: free ones that go with a look)
 SHARED = {"/shared.css": "text/css; charset=utf-8", "/shared.js": "text/javascript; charset=utf-8"}      # (what several pages have)

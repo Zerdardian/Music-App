@@ -20,7 +20,7 @@ LONGEST = 600                   # seconds an effect can last
 MEDIA_LONGEST = 300             # seconds before a video is hidden, if OBS doesn't tell that it ended
 SOURCE_NAMES = {"": "Song", "countdown": "Countdown", "big": "Big song", "queue": "Queue", "alert": "Alerts", "events": "Stream helper alerts",
                 "leaguealerts": "League alerts", "eventlist": "Event list", "chat": "Chat", "chatone": "Chat, one at a time", "poll": "Polls",
-                "wall": "Emote wall", "league": "League", "credits": "Credits", "slides": "Slideshow"}
+                "wall": "Emote wall", "league": "League", "credits": "Credits", "slides": "Slideshow", "clips": "Clips"}
 OPEN = 3.0                      # seconds: OBS asks for an open source a few times a second
 GRAY = "Stream helper: black and white"     # the name of the filter that it adds for a while
 TEXT_KINDS = ("text_gdiplus", "text_ft2_source")

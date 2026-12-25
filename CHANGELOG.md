@@ -23,6 +23,8 @@ wasn't kept.
   in folders, and your own smart lists). Click the arrow to fold a folder away, double-click a folder to play everything in
   it. Dragging a playlist onto another sorts it there; dragging it below the list takes it out of its folder. - 1.26.0
 - A hype train in Stream helper 1.14.0, with Twitch 1.12.0 and OBS overlay 1.12.0: alerts, chat texts, a bar in OBS and your record.
+- Clips of Twitch on stream, with Stream helper 1.14.0: your own clips during a break and Starting soon, and !so showing the other
+  streamer with one of their clips. OBS overlay 1.12.0 has a new source for them, “Clips”. - 1.26.0
 
 ### 1.25.0 (2026-12-25)
 - More from OBS in commands, rewards and alerts, with OBS overlay 1.11.0 and Stream helper 1.11.0: a screenshot of the stream
@@ -484,6 +486,9 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - For the hype train of Stream helper 1.14.0: a bar at the top of Stream helper's alert source (/events) while a train runs (level,
   how far to the next one, the time left, the top two and the record), then what it reached. ?hype=off in a link never shows it;
   #hype (.hype) in Styling › Events for your own CSS; /events?preview&hype shows an example.
+- A new source “Clips” (1920 × 1080), for Stream helper 1.14.0: clips of Twitch, played by Twitch's own player, big in the middle,
+  small in a corner or with the clips that come next under it, and a card for a shoutout. Its link in OBS opens the page at the
+  player's address (Twitch only plays clips there). /clips?preview shows an example, /clips?preview&shout with a shoutout card.
 
 **1.11.0** (2026-12-25)
 - New for Stream helper 1.11.0: a screenshot of the scene that's on or of a source (saved where the plugin asks), a picture that
@@ -685,6 +690,8 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
   all-time high). Twitch asks for one more permission (“seeing hype trains”) when it's turned on.
 - The pictures of rewards (their own or Twitch's standard one, and the colour), for Stream helper 1.14.0 and Sound effects 1.5.3,
   with the page on Twitch where you change them (Twitch doesn't let a program send a picture).
+- Clips of a channel (yours or another's: the most viewed, from the last days, or featured), and the game another channel
+  played last, for the clips of Stream helper 1.14.0. No new permission needed.
 
 **1.11.1** (2026-12-25)
 - The login and the Client secret are named as something to fill in again after restoring a backup on another computer (they're

@@ -185,13 +185,13 @@ class Chat:
         return {"live": False, "game": about and about[0].get("game_name") or "", "began": 0}
 
     def about(self, login):
-        """Another channel: {"name", "link", "game" (what it streamed last)}, or None if there's no such channel. Asks Twitch."""
+        """Another channel: {"name", "link", "game" (what it streamed last), "game_id"}, or None if there's no such channel. Asks Twitch."""
         found = self.account.api("GET", "users", {"login": login})["data"]
         if not found:
             return None
         about = self.account.api("GET", "channels", {"broadcaster_id": found[0]["id"]})["data"]
         return {"name": found[0].get("display_name") or found[0]["login"], "link": "twitch.tv/" + found[0]["login"],
-                "game": about and about[0].get("game_name") or ""}
+                "game": about and about[0].get("game_name") or "", "game_id": about and about[0].get("game_id") or ""}
 
     def role(self):
         """What the account is in this channel: "broadcaster", "moderator" or "" (neither). Needs the permissions for

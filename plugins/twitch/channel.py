@@ -130,10 +130,27 @@ class Channel(Moderation, Polls):
         self._ask(work, done)
 
     def about(self, done):
-        """{"title", "game"} as they are now."""
+        """{"title", "game", "game_id"} as they are now."""
         def work(account, channel):
             found = account.api("GET", "channels", {"broadcaster_id": channel})["data"][0]
-            return {"title": found.get("title") or "", "game": found.get("game_name") or ""}
+            return {"title": found.get("title") or "", "game": found.get("game_name") or "", "game_id": found.get("game_id") or ""}
+        self._ask(work, done)
+
+    def clips(self, done, user_id="", days=30, featured=False, most=100):
+        """Clips of a channel (user_id; "": this one), the most viewed first: [{"id" (for the player: clips.twitch.tv/embed?clip=id),
+        "title", "by" (who made it), "by_id", "views", "seconds", "game_id", "made" (time.time()), "picture" (a link), "featured"}].
+        days: only from the last so many days (0: all of them); featured: only those the streamer featured. No permission needed."""
+        def work(account, channel):
+            asked = {"broadcaster_id": user_id or channel, "first": max(1, min(100, most))}
+            if days:
+                asked["started_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - days * 86400))
+            if featured:
+                asked["is_featured"] = "true"
+            found = account.api("GET", "clips", asked)["data"]
+            return [{"id": one["id"], "title": one.get("title") or "", "by": one.get("creator_name") or "", "by_id": one.get("creator_id") or "",
+                     "views": int(one.get("view_count") or 0), "seconds": float(one.get("duration") or 0), "game_id": one.get("game_id") or "",
+                     "made": moment(one["created_at"]) if one.get("created_at") else 0.0, "picture": one.get("thumbnail_url") or "",
+                     "featured": bool(one.get("is_featured"))} for one in found if one.get("id")]
         self._ask(work, done)
 
     def shoutout(self, user_id, done):

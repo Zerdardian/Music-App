@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Clips</title>
+<style>
+/* Sizes go with the source (1920 × 1080): 1vw is 1/100 of its width. */
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: transparent; }
+body { font-family: "Segoe UI", "Yu Gothic UI", "Malgun Gothic", sans-serif; color: var(--text); --text: #fff; --soft: #ffffffb8;
+       --accent: #1db954; --back: 18 20 26; }
+#stage { position: fixed; inset: 0; opacity: 0; transition: opacity .6s ease; }
+body.shown #stage { opacity: 1; }
+#label { position: absolute; left: 50%; top: 2.2vw; transform: translateX(-50%); padding: .5vw 1.4vw; border-radius: 2vw;
+         background: rgb(var(--back) / .85); font-size: 1.25vw; letter-spacing: .12vw; text-transform: uppercase; white-space: nowrap; }
+#label:empty { display: none; }
+#box { position: absolute; left: 50%; top: 7vw; width: 62vw; transform: translateX(-50%); }
+#player { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 1vw; overflow: hidden; background: #000;
+          box-shadow: 0 1vw 3vw #000a; }
+#player iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+#about { margin-top: 1vw; display: flex; align-items: baseline; gap: 1vw; text-shadow: 0 .1vw .4vw #000c; }
+#title { font-size: 1.9vw; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#by { font-size: 1.15vw; color: var(--soft); white-space: nowrap; }
+/* in a corner: small, the title in a strip under it */
+body.corner #box { left: auto; right: 2vw; top: auto; bottom: 2vw; width: 30vw; transform: none; }
+body.corner.top-right #box, body.corner.top-left #box { top: 2vw; bottom: auto; }
+body.corner.bottom-left #box, body.corner.top-left #box { left: 2vw; right: auto; }
+body.corner #about { margin: 0; padding: .6vw .9vw; background: rgb(var(--back) / .9); border-radius: 0 0 .8vw .8vw; text-shadow: none; }
+body.corner #player { border-radius: .8vw .8vw 0 0; }
+body.corner #title { font-size: 1.1vw; }
+body.corner #by { font-size: .8vw; }
+body.corner #label { display: none; }
+/* the wall: what comes next, under it */
+#coming { display: none; }
+body.wall #box { width: 56vw; top: 5.5vw; }
+body.wall #coming { display: flex; position: absolute; left: 50%; bottom: 2.4vw; transform: translateX(-50%); gap: 1.2vw; }
+#coming div { width: 11vw; aspect-ratio: 16 / 9; border-radius: .6vw; background: #000 center / cover; opacity: .75; box-shadow: 0 .4vw 1vw #0008;
+              position: relative; overflow: hidden; }
+#coming span { position: absolute; left: 0; right: 0; bottom: 0; padding: .3vw .5vw; font-size: .75vw; background: linear-gradient(transparent, #000c);
+               white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* a shoutout: a card next to the clip */
+#card { display: none; }
+body.shout #card { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: .8vw;
+                   position: absolute; top: 9vw; right: 4vw; width: 26vw; padding: 2vw; border-radius: 1.4vw; background: rgb(var(--back) / .92);
+                   box-shadow: 0 1vw 3vw #000a; }
+body.shout #box { left: 4vw; transform: none; width: 60vw; top: 9vw; }
+body.shout.nobox #card { right: 50%; transform: translateX(50%); top: 50%; margin-top: -10vw; }
+body.nobox #box { display: none; }
+#picture { width: 9vw; height: 9vw; border-radius: 50%; background: #333 center / cover; border: .35vw solid var(--accent); }
+#name { font-size: 2.4vw; font-weight: 800; }
+#text { font-size: 1.3vw; color: var(--soft); }
+#game { font-size: 1.05vw; color: var(--accent); }
+#game:empty, #text:empty { display: none; }
+/* ?preview: something behind it, instead of your stream */
+html.preview { background: linear-gradient(120deg, #35506b, #6b4a63 55%, #97724f); }
+#needs { display: none; position: fixed; inset: 0; align-items: center; justify-content: center; font-size: 1.6vw; text-align: center; padding: 4vw; }
+body.file #needs { display: flex; }
+</style>
+<style id="colors"></style>
+</head>
+<body>
+<div id="needs">Clips need this page at its address: start the player, and use the link of “Clips” from OBS overlay.</div>
+<div id="stage">
+  <div id="label"></div>
+  <div id="box"><div id="player"></div><div id="about"><div id="title"></div><div id="by"></div></div></div>
+  <div id="coming"></div>
+  <div id="card"><div id="picture"></div><div id="name"></div><div id="text"></div><div id="game"></div></div>
+</div>
+<script>
+// Reload when the player has a newer version of this page: OBS keeps a source that's open on the page it loaded first.
+(() => {
+  const real = window.fetch.bind(window);
+  let seen = null;
+  window.fetch = async (...args) => {
+    const answer = await real(...args);
+    if (String(args[0]).split("?")[0].endsWith("/state")) answer.clone().json().then(s => {
+      if (!s || !s.v) return;
+      if (seen === null) seen = s.v;
+      else if (s.v !== seen) location.reload();
+    }).catch(() => {});
+    return answer;
+  };
+})();
+</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const asked = new URLSearchParams(location.search), preview = asked.has("preview");
+if (preview) document.documentElement.classList.add("preview");
+if (location.protocol === "file:") document.body.classList.add("file");
+let shown = 0, got = 0, now = null;
+const views = n => n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(/\.0$/, "") + "k views" : n + (n === 1 ? " view" : " views");
+const clock = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+
+// Twitch's own player, the only one that may play a clip: it has to know the page's address (parent).
+function player(clip, sound) {
+  const box = $("player");
+  if (!clip) { box.replaceChildren(); return; }
+  const frame = document.createElement("iframe");
+  frame.allow = "autoplay; fullscreen";
+  frame.src = "https://clips.twitch.tv/embed?clip=" + encodeURIComponent(clip.id) + "&parent=" + location.hostname +
+              (location.hostname === "localhost" ? "" : "&parent=localhost") + "&autoplay=true&muted=" + !sound;
+  box.replaceChildren(frame);
+}
+
+function start(state) {
+  const body = document.body, clip = state.clip;
+  body.classList.remove("big", "corner", "wall", "bottom-right", "bottom-left", "top-right", "top-left");
+  body.classList.add(state.look, state.corner);
+  body.classList.toggle("shout", !!state.shout);
+  body.classList.toggle("nobox", !clip);
+  player(preview ? null : clip, state.sound);
+  $("title").textContent = clip ? clip.title : "";
+  $("by").textContent = clip ? "· clipped by " + clip.by + (clip.views ? " · " + views(clip.views) : "") : "";
+  $("coming").replaceChildren(...(state.coming || []).map(one => {
+    const tile = document.createElement("div"), title = document.createElement("span");
+    tile.style.backgroundImage = `url("${one.picture}")`;
+    title.textContent = one.title;
+    tile.append(title);
+    return tile;
+  }));
+  const shout = state.shout || {};
+  $("name").textContent = shout.name || "";
+  $("text").textContent = shout.text || "";
+  $("game").textContent = shout.game || "";
+  $("picture").style.backgroundImage = shout.picture ? `url("${shout.picture}")` : "";
+}
+
+function label() {
+  if (!now || !now.on) return;
+  const left = now.left ? Math.max(0, now.left - (Date.now() / 1000 - (now.at || Date.now() / 1000))) : 0;
+  $("label").textContent = now.label + (now.left ? " · " + clock(left) : "");
+}
+
+function example() {
+  return { on: true, n: 1, look: asked.get("look") || "big", corner: "bottom-right", sound: false, label: "Be right back", left: 252,
+           clip: { id: "", title: "That jump though", by: "PixelFox", views: 1200 }, coming: [],
+           shout: asked.has("shout") ? { name: "NightOwl", text: "Go give them a follow!", game: "Hollow Hills", picture: "" } : null };
+}
+
+async function refresh() {
+  let state;
+  try {
+    const answer = await fetch("/clips/state" + location.search, { cache: "no-store" });
+    state = await answer.json();
+  } catch {
+    document.body.classList.remove("shown");      // the player is closed
+    return;
+  }
+  if (preview && !state.on) state = { ...state, ...example() };
+  const text = "body {" + Object.entries(state.colors || {}).map(([name, value]) => `--${name}: ${value};`).join(" ") + "}";
+  if ($("colors").textContent !== text) $("colors").textContent = text;
+  if (!state.on) {
+    document.body.classList.remove("shown");
+    if (shown) setTimeout(() => { if (!now || !now.on) player(null); }, 700);
+    shown = 0;
+    now = state;
+    return;
+  }
+  if (state.n !== shown) {
+    shown = state.n;
+    got = performance.now();
+    start(state);
+  }
+  now = state;
+  document.body.classList.add("shown");
+  label();
+}
+
+(async () => { for (;;) { await refresh(); await new Promise(done => setTimeout(done, 400)); } })();
+setInterval(label, 250);
+</script>
+</body>
+</html>
