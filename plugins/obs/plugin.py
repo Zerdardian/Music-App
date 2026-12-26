@@ -34,6 +34,7 @@ from .effects import Effects
 from .golive import GoLive
 from .eventlist import EventList
 from .polls import PollBox
+from .goals import GoalSources
 from .credits import CreditsSource
 from .slides import SlidesSource
 from .clips import ClipsSource
@@ -118,6 +119,7 @@ DEFAULTS = {"port": 8767,
             "eventlist_own_style": True,    # and for its list of what happened (/events/list)
             "chat_own_style": True,     # for the chat of Stream helper
             "poll_own_style": True,     # and for its polls and predictions
+            "goal_own_style": True,     # and for its goals (/goal/1, …)
             "credits_own_style": True,  # and for its credits
             "wall_own_style": True,     # and for its emote wall (the combo)
             # The source for League of Legends (from Stream helper), see league.py
@@ -142,13 +144,13 @@ DEFAULTS = {"port": 8767,
             "undo": []}             # what effects.py still has to put back in OBS
 # part of a style -> page of the server, and the setting that turns the user's own CSS on
 PAGE_OF = {"song": "", "countdown": "countdown", "queue": "queue", "big": "big", "alert": "alert", "events": "events", "eventlist": "eventlist",
-           "chat": "chat", "poll": "poll", "credits": "credits", "league": "league", "leaguealerts": "leaguealerts", "wall": "wall"}      # (the page with one message, "chatone", has the CSS of "chat")
+           "chat": "chat", "poll": "poll", "credits": "credits", "league": "league", "leaguealerts": "leaguealerts", "wall": "wall", "goal": "goal"}      # (the page with one message, "chatone", has the CSS of "chat")
 OWN = {"song": "own_style", "countdown": "countdown_own_style", "queue": "queue_own_style", "big": "big_own_style",
        "alert": "alert_own_style", "events": "events_own_style",
        "eventlist": "eventlist_own_style", "chat": "chat_own_style", "poll": "poll_own_style",
        "credits": "credits_own_style", "league": "league_own_style", "leaguealerts": "leaguealerts_own_style",
-       "wall": "wall_own_style"}
-LOOKS_LIKE = {"events": "alert", "leaguealerts": "alert", "eventlist": "queue", "chat": "queue", "poll": "queue", "credits": "queue"}     # which part of a style those get
+       "wall": "wall_own_style", "goal": "goal_own_style"}
+LOOKS_LIKE = {"events": "alert", "leaguealerts": "alert", "eventlist": "queue", "chat": "queue", "poll": "queue", "credits": "queue", "goal": "queue"}     # which part of a style those get
 OVER = 30                           # seconds that the text at the end shows
 LOOK = ("layout", "side", "opacity", "seconds", "paused", "progress", "picture", "example")
 BARS = ("bars", "mirrored", "wave", "ring")
@@ -196,7 +198,7 @@ class Overlay:
         start = int(time.time())
         self._number = start        # of the song
         self._picture = start       # of the profile picture
-        self._styles = dict.fromkeys((*PARTS, "events", "eventlist", "chat", "poll", "credits", "league", "leaguealerts", "wall"), start)      # of the styling of each page
+        self._styles = dict.fromkeys((*PARTS, "events", "eventlist", "chat", "poll", "credits", "league", "leaguealerts", "wall", "goal"), start)      # of the styling of each page
         self._started = 0.0
         self._counted = None        # the last countdown: {"left", "end", "began"}
         self._cover = 0             # 0 = no cover (yet), else it goes up when there's a new one
@@ -214,6 +216,7 @@ class Overlay:
         self.credits_styling = Styling(api, self._styled, "credits.scss")
         self.league_styling = Styling(api, self._styled, "league.scss")
         self.wall_styling = Styling(api, self._styled, "wall.scss")
+        self.goal_styling = Styling(api, self._styled, "goal.scss")
         self.queue = Queue(self)
         self.colors = DARK
         self.alerts = Alerts(self)
@@ -238,6 +241,8 @@ class Overlay:
         self.league_changed()
         self.poll = PollBox(self)
         api.share("polls", self.poll)
+        self.goals = GoalSources(self)
+        api.share("goals", self.goals)
         self.credits = CreditsSource(self)
         api.share("credits", self.credits)
         self.slides = SlidesSource(self)
@@ -308,6 +313,13 @@ class Overlay:
         self.slides_link = self._link("slides.html", self.page + "slides", "Screenshots")
         self.clips_link = self._link("clips.html", self.page + "clips", "Clips")
         self.bars_link = self._link("bars.html", self.page + "bars", "Moving bars")
+        self._goal_links = {}
+
+    def goal_link(self, number):
+        """The link for the source of a goal of Stream helper."""
+        if number not in self._goal_links:
+            self._goal_links[number] = self._link(f"goal{number}.html", self.page + f"goal/{number}", f"Goal {number}")
+        return self._goal_links[number]
 
     def style_of(self, part):
         """The style that this part has: one of its own, or the one for all of them."""
@@ -389,7 +401,7 @@ class Overlay:
                 "big": self.big_styling, "alert": self.alert_styling, "events": self.events_styling,
                 "eventlist": self.eventlist_styling, "chat": self.chat_styling, "poll": self.poll_styling,
                 "credits": self.credits_styling, "league": self.league_styling,
-                "leaguealerts": self.leaguealerts_styling, "wall": self.wall_styling}
+                "leaguealerts": self.leaguealerts_styling, "wall": self.wall_styling, "goal": self.goal_styling}
 
     @property
     def own_variations(self):
@@ -533,6 +545,7 @@ class Overlay:
 
         self.chat_changed()
         self.poll_changed()
+        self.goals_changed()
         self.credits_changed()
         self.league_changed()
         self.wall_changed()
@@ -560,6 +573,21 @@ class Overlay:
 
     def poll_changed(self):
         self.server.states["poll"] = {**self.poll.state(), "style": self._styles["poll"], "colors": self.colors}
+
+    def goal_changed(self, number):
+        if not hasattr(self, "goals"):
+            return
+        key = f"goal#{number}"
+        if number in self.goals.goals:
+            self.server.states[key] = {**self.goals.state(number), "style": self._styles["goal"], "colors": self.colors}
+        else:
+            self.server.states.pop(key, None)
+
+    def goals_changed(self):
+        if hasattr(self, "goals"):
+            self.server.states["goal"] = {"style": self._styles["goal"], "colors": self.colors, "on": False}
+            for number in list(self.goals.goals):
+                self.goal_changed(number)
 
     def _count(self, colors):
         """What the countdown shows: until the stream starts (after it, the other text for a while; nothing when it was

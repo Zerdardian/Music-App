@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Goal</title>
+<link rel="stylesheet" href="/shared.css">
+<style>
+/* 1rem = 1/10 of the design's size unit: the script scales it to the size of the source in OBS. */
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: transparent; }
+body { font-family: "Segoe UI", "Yu Gothic UI", "Malgun Gothic", "Segoe UI Emoji", sans-serif; color: var(--text); --text: #fff; --soft: #ffffffb8;
+       --accent: #1db954; --back: 18 20 26; --own: #9b6bff; --p: 0; }
+body.subs { --own: #e0405a; }
+body.bits { --own: #4fb3ff; }
+/* parts */
+#goal { position: absolute; left: 1rem; top: 1rem; right: 1rem; opacity: 0; transform: translateY(-1.5rem); transition: opacity .5s ease, transform .5s ease; }
+body.shown #goal { opacity: 1; transform: none; }
+#track { position: relative; height: 4.6rem; border-radius: .9rem; overflow: hidden; background: #000a; border: .15rem solid #fff2; }
+#fill { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--p) * 100%); background: linear-gradient(90deg, var(--own), color-mix(in srgb, var(--own) 60%, #0000));
+        transition: width 1s cubic-bezier(.3, 1.3, .5, 1), background .6s ease; }
+#line { position: absolute; inset: 0; display: flex; align-items: center; gap: 1rem; padding: 0 1.5rem; font-size: 1.9rem; font-weight: 700;
+        text-shadow: 0 .1rem .3rem #000a; white-space: nowrap; }
+#icon { flex: none; }
+#text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#count { flex: none; font-variant-numeric: tabular-nums; }
+#last { height: 2.6rem; margin-top: .5rem; font-size: 1.6rem; font-weight: 600; color: var(--soft); opacity: 0; transition: opacity .5s ease; white-space: nowrap; }
+body.helped #last { opacity: 1; }
+#last b { color: var(--own); }
+#reached { display: none; margin-top: .5rem; font-size: 3.2rem; font-weight: 800; color: #e0b040; letter-spacing: .05rem; text-shadow: 0 .15rem .4rem #000a; }
+body.reached #reached { display: block; animation: pop .7s cubic-bezier(.2, 1.6, .4, 1); }
+body.reached #last { display: none; }
+body.reached #fill { background: linear-gradient(90deg, #e0b040, #ffd36b); }
+@keyframes pop { from { scale: .6; opacity: 0; } to { scale: 1; opacity: 1; } }
+#confetti { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+#confetti i { position: absolute; top: -2rem; width: .8rem; height: 1.3rem; animation: fall var(--t) linear forwards; }
+@keyframes fall { to { transform: translate(var(--x), calc(100vh + 4rem)) rotate(var(--r)); } }
+
+/* The looks (the one above is Bar). Each has a class of its own, so in your CSS "body.slim #track" is only for Slim. */
+/* slim: a thin line, with the text above it */
+body.slim #track { height: auto; overflow: visible; background: none; border: none; border-radius: 0; }
+body.slim #line { position: static; padding: 0 0 .5rem; font-size: 1.6rem; color: #ddd; }
+body.slim #count { font-weight: 800; color: var(--text); }
+body.slim #track::after { content: ""; display: block; height: 1.1rem; border-radius: .55rem; background: #0008; }
+body.slim #fill { top: auto; bottom: 0; height: 1.1rem; border-radius: .55rem; z-index: 1; }
+body.slim #reached { font-size: 2.4rem; }
+/* counter: only the numbers, in a pill of its own colour */
+body.counter #goal { right: auto; }
+body.counter #track { display: inline-flex; height: auto; overflow: visible; border-radius: 5rem; border: .3rem solid var(--own); padding: .8rem 2.2rem; }
+body.counter #fill, body.counter #text { display: none; }
+body.counter #line { position: static; padding: 0; gap: 1.2rem; }
+body.counter #icon { font-size: 3.2rem; color: var(--own); }
+body.counter #now { font-size: 3.6rem; font-weight: 800; }
+body.counter #target { font-size: 2.2rem; font-weight: 600; color: var(--soft); }
+body.counter.reached #track { border-color: #e0b040; }
+body.counter.reached #icon { color: #e0b040; }
+[hidden] { display: none !important; }
+
+/* end of parts */
+
+/* ?preview: something behind it, instead of your stream */
+html.preview { background: linear-gradient(160deg, #2a3348, #121620); }
+</style>
+<style id="colors"></style>
+<style id="own"></style>
+</head>
+<body class="goal follows bar">
+<div id="goal">
+  <div id="track"><div id="fill"></div><div id="line"><span id="icon">❤</span><span id="text"></span><span id="count"><span id="now">0</span> <span id="target">/ 0</span></span></div></div>
+  <div id="last"></div>
+  <div id="reached">GOAL REACHED!</div>
+</div>
+<div id="confetti"></div>
+<script>
+// Reload when the player has a newer version of this page: OBS keeps a source that's open on the page it loaded first.
+(() => {
+  const real = window.fetch.bind(window);
+  let seen = null;
+  window.fetch = async (...args) => {
+    const answer = await real(...args);
+    if (String(args[0]).split("?")[0].endsWith("/state")) answer.clone().json().then(s => {
+      if (!s || !s.v) return;
+      if (seen === null) seen = s.v;
+      else if (s.v !== seen) location.reload();
+    }).catch(() => {});
+    return answer;
+  };
+})();
+</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const ASK = 500, LOOKS = ["bar", "slim", "counter"], KINDS = ["follows", "subs", "bits"];
+const ICONS = { follows: "❤", subs: "★", bits: "💎" };
+const SHOWN = 12000, HELPED = 8000;         // ms: how long it shows after a change (while it hides), and who helped
+const CONFETTI = ["#ff6b9b", "#e0b040", "#5bc8ff", "#57c98a", "#9b6bff", "#ff8a5b"];
+const preview = new URLSearchParams(location.search).has("preview");
+if (preview) document.documentElement.classList.add("preview");
+const number = (location.pathname.match(/\/goal\/(\d+)/) || [])[1] || "1";
+let style = 0, look = "bar", changed = null, changedAt = -1e9, wasReached = null, sized = "";
+
+// How large the design of a look is: the same as in goals.py.
+function scale() {
+  const [wide, high] = { bar: [400, 85], slim: [400, 55], counter: [210, 85] }[look];
+  let size = Math.min(innerWidth / wide, innerHeight / high) * 5;
+  if (preview) size = Math.min(size, 12);
+  document.documentElement.style.fontSize = size + "px";
+}
+
+// Without a goal, the preview has an example.
+function example(s) {
+  return { ...s, on: true, kind: "follows", text: "Road to 500 followers", now: 437, target: 500, look: "bar", color: "", last: "+1 NightOwl",
+           changed: 1, hide: false, reached: false, confetti: true };
+}
+
+const many = n => Number(n || 0).toLocaleString("en-US");
+const put = (box, text) => { if (box.textContent !== text) box.textContent = text; };
+
+function confetti() {
+  const box = $("confetti");
+  box.replaceChildren(...Array.from({ length: 70 }, (_, i) => {
+    const one = document.createElement("i");
+    one.style.left = Math.random() * 100 + "%";
+    one.style.background = CONFETTI[i % CONFETTI.length];
+    one.style.animationDelay = (Math.random() * 1.2).toFixed(2) + "s";
+    one.style.setProperty("--t", (2.2 + Math.random() * 1.8).toFixed(2) + "s");
+    one.style.setProperty("--x", ((Math.random() - .5) * 20).toFixed(1) + "rem");
+    one.style.setProperty("--r", Math.round((Math.random() - .5) * 900) + "deg");
+    return one;
+  }));
+  setTimeout(() => box.replaceChildren(), 5500);
+}
+
+function fill(s) {
+  const body = document.body.classList;
+  const was = look;
+  look = LOOKS.includes(s.look) ? s.look : "bar";
+  for (const one of LOOKS) body.toggle(one, look === one);
+  for (const one of KINDS) body.toggle(one, s.kind === one);
+  if (s.color) document.body.style.setProperty("--own", s.color); else document.body.style.removeProperty("--own");
+  document.body.style.setProperty("--p", Math.min(1, s.now / Math.max(1, s.target)).toFixed(4));
+  put($("icon"), s.reached && look !== "counter" ? "🏆 " + ICONS[s.kind] : ICONS[s.kind] || "❤");
+  put($("text"), s.text);
+  put($("now"), many(s.now));
+  put($("target"), "/ " + many(s.target));
+  if (changed !== null && s.changed !== changed) changedAt = performance.now();
+  changed = s.changed;
+  if (s.last) { $("last").innerHTML = ""; const part = s.last.match(/^([+−-]\S*)\s+(.*)$/);
+    if (part) { $("last").append(Object.assign(document.createElement("b"), { textContent: part[1] }), " " + part[2]); } else put($("last"), s.last); }
+  const recent = performance.now() - changedAt < HELPED;
+  body.toggle("helped", !!s.last && (recent || preview));
+  if (wasReached === false && s.reached && s.confetti) confetti();
+  wasReached = s.reached;
+  body.toggle("reached", s.reached);
+  const size = [look, s.style].join("/");
+  if (was !== look || size !== sized) { sized = size; scale(); }
+  return !s.hide || s.reached || preview || performance.now() - changedAt < SHOWN;
+}
+
+async function refresh() {
+  let shown = false;
+  try {
+    let s = await (await fetch(`/goal/${number}/state` + location.search, { cache: "no-store" })).json();
+    if (preview && !s.on) s = example(s);
+    if (s.style !== style) {
+      $("own").textContent = await (await fetch(`/goal/${number}/style` + location.search, { cache: "no-store" })).text();
+      style = s.style;
+    }
+    const text = "body {" + Object.entries(s.colors || {}).map(([name, value]) => `--${name}: ${value};`).join(" ") + "}";
+    if ($("colors").textContent !== text) $("colors").textContent = text;
+    if (s.on) shown = fill(s);
+  } catch { }                           // the player is closed
+  document.body.classList.toggle("shown", shown);
+}
+
+addEventListener("resize", scale);
+scale();
+(async () => { for (;;) { await refresh(); await new Promise(done => setTimeout(done, ASK)); } })();
+</script>
+</body>
+</html>

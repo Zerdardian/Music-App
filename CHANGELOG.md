@@ -18,6 +18,9 @@ wasn't kept.
   votes, end it, say who won or give the points back. - 1.28.0
 - A Giveaway dock inside OBS (OBS overlay 1.14.0 with Stream helper 1.17.0): the giveaway with more room, its own rules this time,
   find a name, the winner's answer in chat, the roll on stream again and mark a prize as given. - 1.28.0
+- Goals in Stream helper 1.17.0 (with OBS overlay 1.14.0 and Twitch 1.14.0), on a page of their own: as many as you like for
+  followers, subs (or sub points) and Bits, each one its own source in OBS. A goal of subs keeps its own count, also when a sub
+  ends and isn't renewed. Reached: gold and confetti at the goal itself, a sound and a chat text if you like. - 1.28.0
 - Moving bars in OBS (OBS overlay 1.14.0): the player measures the music it plays (through the equalizer's route, also when the
   equalizer is off), so bars can move with it; the volume doesn't change them. For plugins: measure_music() and music_levels(). - 1.28.0
 - Better versions: songs that sound poorer than they could (an MP3 under 192 kbps, a file that says 320 kbps but was made from a
@@ -549,6 +552,9 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 
 ### OBS overlay
 **1.14.0** (2026-12-26)
+- A source for each goal of Stream helper 1.17.0 (/goal/1, /goal/2, …): Bar, Slim or Counter, in the goal's own colour; gold
+  with confetti and GOAL REACHED! at the goal itself; who helped last for a moment; hidden while nothing changes, if chosen. Its own
+  CSS on the Styling page (Goals: body.goal, with .follows, .subs or .bits), and a style of its own on the Styles page.
 - Moving bars with the song (needs Music Player 1.28.0): Settings › Plugins › OBS overlay › Overlay › Moving bars. Bars, Mirrored, a
   wave line or a ring around the cover; under the song or behind it; 12 to 64 bars; lively, smooth or calm; the colour of the cover,
   white or your own. They fall when the music pauses (or stay). Also on the big screen, along the bottom, and on their own as the
@@ -798,6 +804,10 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - The song that's playing as a wide bar, a card or only text, with colours from the cover. - 0.1.0
 
 ### Twitch
+**1.14.0** (2026-12-26)
+- For the goals of Stream helper 1.17.0: a sub that ends and isn't renewed (a new alert, "sub_end"; the permission to see subs is
+  enough), and how many follow you and your subs and sub points as Twitch counts them (channel.followers() and channel.subs()).
+
 **1.13.0** (2026-12-26)
 - For the Song requests dock of OBS overlay 1.13.0 (needs Music Player 1.27.0): whether requests are open (and open or close them),
   the song that plays for a viewer, and the requests that wait, in the order of Up next, with who asked and how (!sr, points or

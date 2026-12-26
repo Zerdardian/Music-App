@@ -434,7 +434,7 @@ class SwitchesPage:
 SOURCES = {"song": "The song", "countdown": "The countdown", "queue": "The queue", "big": "The big screen", "chat": "The chat",
            "alert": "Alerts of sounds", "events": "Alerts of the stream", "eventlist": "The events list",
            "poll": "Polls and predictions", "credits": "The credits",
-           "leaguealerts": "League alerts"}
+           "leaguealerts": "League alerts", "goal": "Goals"}
 
 
 class StylesPage:
@@ -471,7 +471,8 @@ class StylesPage:
             row.pack(fill="x", pady=(0, 5))
             ttk.Label(row, text=name, width=19).pack(side="left")
             self.window.style_box(row, part, 27).pack(side="left")
-            self.window._always_button(row, part).pack(side="right", padx=(12, 10))
+            if part != "goal":          # (each goal has a link of its own, in Stream helper)
+                self.window._always_button(row, part).pack(side="right", padx=(12, 10))
         self.list.wheel(box)
         self.refresh()
 

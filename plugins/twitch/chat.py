@@ -38,6 +38,7 @@ POWER_UP_USED = "channel.custom_power_up_redemption.add"
 STREAM_ON, STREAM_OFF = "stream.online", "stream.offline"
 # Alerts that another plugin can want (see alerts() in extras.py): kind -> [(type, version)]
 ALERTS = {"follow": [("channel.follow", "2")], "sub": [("channel.subscribe", "1"), ("channel.subscription.message", "1")],
+          "sub_end": [("channel.subscription.end", "1")],
           "gift": [("channel.subscription.gift", "1")], "raid": [("channel.raid", "1")], "bits": [("channel.cheer", "1")],
           "goal": [("channel.goal.end", "1")], "held": [("automod.message.hold", "2"), ("automod.message.update", "2")],
           "poll": [(f"channel.poll.{what}", "1") for what in ("begin", "progress", "end")],
@@ -62,6 +63,7 @@ class Problem(Exception):
 def alert_of(kind, event):
     """What another plugin hears about one of ALERTS: {"kind" (of ALERTS), "user", "user_id", and what that kind has: "months",
     "tier" (1, 2 or 3), "prime" (a sub with Prime: put in by plugin.py), "gift" (this sub was a gift), "number" (of gifted subs, or raiders), "bits", "message", "goal"}. None: nothing.
+    A sub that ended (not renewed): {"kind": "sub_end", "user", "user_id", "tier", "gift"}.
     AutoMod held a message: {"kind": "held", "id" (of the message), "text", "reason" (automod, blocked_term, blocked_link or unknown),
     "about" (AutoMod's subject), "level", "at" (time.time())}, and "answered" once somebody did: "approved" or "denied", with "by".
     A poll or prediction that starts, changes or ends: see polls.py. With "found": it was there already when we connected (or it's done)."""
@@ -75,6 +77,8 @@ def alert_of(kind, event):
     if kind == "channel.subscription.message":
         return {"kind": "sub", "user": name(), "user_id": event.get("user_id") or "", "months": int(event.get("cumulative_months") or 1),
                 "tier": tier(), "gift": False, "message": (event.get("message") or {}).get("text") or ""}
+    if kind == "channel.subscription.end":          # (a sub that wasn't renewed, or a gift that ran out)
+        return {"kind": "sub_end", "user": name(), "user_id": event.get("user_id") or "", "tier": tier(), "gift": bool(event.get("is_gift"))}
     if kind == "channel.subscription.gift":
         anonymous = event.get("is_anonymous") or not name()
         return {"kind": "gift", "user": "" if anonymous else name(), "user_id": "" if anonymous else event.get("user_id") or "",

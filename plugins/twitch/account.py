@@ -45,7 +45,7 @@ NEEDS = {CLIPS: "clips", FOLLOWERS: "seeing since when somebody follows you", TI
          SUBS: "seeing your subs", CHEERS: "seeing Bits in chat", GOALS: "seeing your goals", SHOUTOUTS: "shoutouts",
          AUTOMOD: "asking AutoMod about a name", POLLS: "polls", PREDICTIONS: "predictions", ADS: "seeing when ads come", SNOOZE: "snoozing ads", COMMERCIAL: "running an ad", SCHEDULE: "changing your schedule", HYPE: "seeing hype trains",
          **dict.fromkeys(MODERATING, "moderating your chat"), **dict.fromkeys(SEEING_MODS, "seeing what your mods do")}
-ALERT_NEEDS = {"follow": (FOLLOWERS,), "sub": (SUBS,), "gift": (SUBS,), "bits": (CHEERS,), "goal": (GOALS,), "held": (HELD,), "hype": (HYPE,),
+ALERT_NEEDS = {"follow": (FOLLOWERS,), "sub": (SUBS,), "sub_end": (SUBS,), "gift": (SUBS,), "bits": (CHEERS,), "goal": (GOALS,), "held": (HELD,), "hype": (HYPE,),
                "poll": (POLLS,), "prediction": (PREDICTIONS,), "moderate": SEEING_MODS}    # (see ALERTS in chat.py)
 # Only asked for with a Client secret: answering in the own chat only, during a shared chat (with the app's own login).
 BOT = ("user:bot", "channel:bot")

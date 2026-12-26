@@ -167,6 +167,7 @@ class Extras:
 
     hype_trains = True          # (alert() tells about hype trains: see hype_of() in chat.py)
     mods_seen = True            # (alert() tells what mods do in the chat: see mod_of() in chat.py)
+    sub_ends = True             # (alert() tells when a sub ends: "sub_end", see alert_of() in chat.py)
 
     def alerts_wanted(self):
         return {kind for owner in list(self.guests) if hasattr(self.guests[owner], "alerts") for kind in self.call(owner, "alerts", default=())}

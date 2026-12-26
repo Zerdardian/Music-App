@@ -217,6 +217,31 @@ POLL = """/* The polls and predictions of Stream helper: a source of its own in 
 """
 
 
+GOAL = """/* The goals of Stream helper: each is a source of its own in OBS (/goal/1, /goal/2, …). This comes on top of the look you
+   chose there. The parts:
+
+   #goal      everything together, with the background
+   #track     the bar (#fill: how far it is)
+   #icon  #text  #count (#now and #target)
+   #last      who helped last, such as “+1 NightOwl”
+   #reached   GOAL REACHED!  (#confetti: the pieces)
+
+   body.goal                          always there
+   body.follows  body.subs  body.bits   what it counts, so “.goal.subs” is only for goals of subs
+   body.bar  body.slim  body.counter     the look
+   body.reached                       the goal is reached
+   body.shown                         it's visible
+
+   var(--p)  how far, from 0 to 1;  var(--own)  its colour
+   var(--accent)  var(--text)  var(--soft)   the colours
+   1rem is 10 pixels, and grows along with the size in OBS */
+
+.goal.subs #fill {
+  /* a goal of subs only */
+}
+"""
+
+
 BIG = """/* This comes on top of the standard look. The parts:
 
    #back      the background (#back div: the blurred cover)

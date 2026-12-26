@@ -31,7 +31,8 @@ PAGES = {"": "overlay.html", "countdown": "countdown.html", "big": "big.html",  
          "eventlist": "queue.html",                         # (its list, at /events/list)
          "chat": "chat.html", "chatone": "chat.html",       # (the last one is at /chat/one)
          "poll": "poll.html", "wall": "wall.html", "league": "league.html",
-         "credits": "credits.html", "slides": "slides.html", "clips": "clips.html", "bars": "bars.html"}         # (the emote wall, at /chat/wall)
+         "credits": "credits.html", "slides": "slides.html", "clips": "clips.html", "bars": "bars.html",         # (the emote wall, at /chat/wall)
+         "goal": "goal.html"}           # (each goal of Stream helper, at /goal/1, /goal/2, …)
 NAMES = {"/events/list": "/eventlist", "/league/alerts": "/leaguealerts", "/chat/one": "/chatone", "/chat/wall": "/wall"}
 FONTS = {"PixelifySans.ttf": "font/ttf"}        # (in fonts: free ones that go with a look)
 SHARED = {"/shared.css": "text/css; charset=utf-8", "/shared.js": "text/javascript; charset=utf-8"}      # (what several pages have)
@@ -163,6 +164,23 @@ class Server:
                 finally:
                     owner.listening -= 1
 
+            def goal(self, number, what, asked):
+                """A goal of Stream helper: each one is a source of its own, /goal/1 and so on."""
+                key = f"goal#{number}"
+                if not what:
+                    with open(os.path.join(HERE, PAGES["goal"]), "rb") as f:
+                        return self.answer(200, f.read(), "text/html; charset=utf-8")
+                if what == "state":
+                    if "preview" not in urlparse(self.path).query:
+                        owner.asked[key] = time.monotonic()
+                    state = owner.states.get(key) or {**{word: value for word, value in owner.states["goal"].items()
+                                                         if word in ("colors", "style")}, "on": False}
+                    return self.answer(200, json.dumps({**state, "v": version(PAGES["goal"])}).encode(), "application/json")
+                if what == "style":
+                    css = owner.style_for("goal", asked["style"]) if asked.get("style") and owner.style_for is not None else None
+                    return self.answer(200, (owner.styles["goal"] if css is None else css).encode(), "text/css; charset=utf-8")
+                return self.answer(404)
+
             def do_GET(self):
                 # (Another name in Host means that a website is trying to get in.)
                 if (self.headers.get("Host") or "").rsplit(":", 1)[0] not in LOCAL:
@@ -217,6 +235,8 @@ class Server:
                         return self.video(media.get("video"))
                     picture = media.get("picture")
                     return self.answer(200, *picture) if picture else self.answer(404)
+                if len(parts) in (2, 3) and parts[0] == "goal" and parts[1].isdecimal() and len(parts[1]) < 6:
+                    return self.goal(int(parts[1]), parts[2] if len(parts) == 3 else "", asked)
                 page, _, what = path.strip("/").rpartition("/")
                 if what in PAGES:           # ("/countdown" is a page, "/countdown/state" belongs to it)
                     page, what = what, ""

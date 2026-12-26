@@ -12,7 +12,7 @@ from datetime import datetime, timezone as _tz
 import base64
 import json
 
-from .account import ADS, AUTOMOD, CLIPS, COMMERCIAL, FOLLOWERS, SCHEDULE, SHOUTOUTS, SNOOZE, TITLE, LoginNeeded, TwitchError
+from .account import ADS, AUTOMOD, CLIPS, COMMERCIAL, FOLLOWERS, SCHEDULE, SHOUTOUTS, SNOOZE, SUBS, TITLE, LoginNeeded, TwitchError
 from .moderation import Moderation
 from .polls import Polls
 
@@ -218,6 +218,22 @@ class Channel(Moderation, Polls):
                     "followed": moment(followed[0]["followed_at"]) if followed else None, "own": found[0]["id"] == channel,
                     "picture": found[0].get("profile_image_url") or ""}
         self._ask(work, done, FOLLOWERS if follows else "")
+
+    def followers(self, done):
+        """How many follow the channel now: {"total"}. Needs FOLLOWERS."""
+        def work(account, channel):
+            return {"total": int(account.api("GET", "channels/followers", {"broadcaster_id": channel, "first": 1}).get("total") or 0)}
+        self._ask(work, done, FOLLOWERS)
+
+    def subs(self, done):
+        """The subs of the channel now, as Twitch counts them: {"total", "points" (Tier 1 = 1, Tier 2 = 2, Tier 3 = 6), "own" (the tier of
+        the streamer's own sub, which is in both, or 0)}. Needs SUBS."""
+        def work(account, channel):
+            found = account.api("GET", "subscriptions", {"broadcaster_id": channel, "first": 1})
+            mine = account.api("GET", "subscriptions", {"broadcaster_id": channel, "user_id": channel}).get("data") or ()
+            own = max(1, int(str(mine[0].get("tier") or "1000")[:1] or 1)) if mine else 0
+            return {"total": int(found.get("total") or 0), "points": int(found.get("points") or 0), "own": own}
+        self._ask(work, done, SUBS)
 
     def ads(self, done):
         """The ad schedule: {"next" (time.time() of the next ad, 0: none planned), "seconds" (how long it is), "snoozes" (left),
