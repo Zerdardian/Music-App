@@ -8,13 +8,14 @@ from tkinter import ttk
 
 from PIL import ImageTk
 
+from ..core.better import poor_songs
 from ..core.checkup import CHECKS, one_name, songs_with, spelled_twice
 from ..core.duplicates import find_groups
 from . import fonts
 from .playlistfiles import _count, _Dialog
 
 ICONS = {"broken": "!", "twins": "≈", "artist": "♪", "album": "♪", "track": "#", "year": "○", "cover": "▣",
-         "doubles": "⧉"}
+         "doubles": "⧉", "better": "↑"}
 WIDTH = 560
 COVER = 56
 
@@ -94,13 +95,16 @@ class CheckupWindow:
             self._job = self.win.after(500, self.check)
             return
         for kind in CHECKS:
-            if kind not in ("twins", "doubles"):
+            if kind not in ("twins", "doubles", "better"):
                 self.counts[kind] = len(self._cover_albums()) if kind == "cover" else len(app.songs_to_check(kind))
         self.twins, left = spelled_twice(app.meta, app.album_rows, app.checkup.not_same)
         self.counts["twins"] = len(self.twins)
         self.counts["doubles"] = len(find_groups(app.meta, app.library, app.not_duplicates))
+        self.counts["better"] = len(poor_songs(app.meta, app.library, app.better))
         tool = self._covers_tool()
         notes = {"cover": "Opens Missing covers" if tool else "The Missing covers plugin can look for them"}
+        if not app.better.on:
+            notes["better"] = "Not looked at yet: Open to start looking"
         if self.twins:
             notes["twins"] = " and ".join(f"“{s['name']}”" for s in self.twins[0][:2])
         elif left:
@@ -110,8 +114,8 @@ class CheckupWindow:
             note.configure(text=_fit(notes.get(kind, CHECKS[kind][1]), fonts.SMALL, WIDTH - 230, note))
             count.configure(text=f"{n:,}" if n else "None", style="TLabel" if n else "Muted.TLabel")
             button.configure(text="Look at them" if kind == "twins" else
-                             "Open" if kind == "doubles" or (kind == "cover" and tool) else "Show")
-            button.state(["!disabled" if n else "disabled"])
+                             "Open" if kind in ("doubles", "better") or (kind == "cover" and tool) else "Show")
+            button.state(["!disabled" if n or kind == "better" else "disabled"])
         self.summary.configure(text=f"{_count(len(app.library))} checked · today {time.strftime('%H:%M')}")
 
     def _cover_albums(self):
@@ -134,6 +138,9 @@ class CheckupWindow:
         elif kind == "doubles":
             self.close()
             app.open_duplicates()
+        elif kind == "better":
+            self.close()
+            app.open_better()
         elif kind == "cover" and self._covers_tool():
             self.close()
             app.tools.show("covers")

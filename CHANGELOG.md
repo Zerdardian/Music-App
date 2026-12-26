@@ -20,6 +20,13 @@ wasn't kept.
   find a name, the winner's answer in chat, the roll on stream again and mark a prize as given. - 1.28.0
 - Moving bars in OBS (OBS overlay 1.14.0): the player measures the music it plays (through the equalizer's route, also when the
   equalizer is off), so bars can move with it; the volume doesn't change them. For plugins: measure_music() and music_levels(). - 1.28.0
+- Better versions: songs that sound poorer than they could (an MP3 under 192 kbps, a file that says 320 kbps but was made from a
+  poorer one, mono, or cut off), and where a better one is: another copy in your library first, then YouTube Music (with the
+  YouTube plugin 1.5.0, only when that's really better), else links to look for it in a shop. “Use this one” puts the better one
+  in its place everywhere (playlists in the same spot, Favourites, plays, moods, Twitch likes); the old file only goes to the
+  Recycle Bin when you tick that. “This one is fine” is remembered. The Steam soundtracks are left out. Opened from the menu of
+  All music, the library check-up, or right-click a song › Find a better version…; it looks in the background, a song or two at
+  a time, once it was opened. - 1.28.0
 - The remote control has moments, soon-start, soon-more, soon-now, soon-stop, soon-change, break-start, break-more, break-text,
   break-stop and ending (see control/moments.py). - 1.28.0
 

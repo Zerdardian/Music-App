@@ -19,6 +19,8 @@ from PIL import Image, ImageTk
 from .ui.albums import AlbumGrid
 from .core.added import AddedDates
 from .core.favourites import Favourites
+from .core.better import BetterStore
+from .core.filenames import is_steam
 from .core.formats import Doubles, find_pairs
 from .core import renaming
 from .core.plfolders import LIST as FOLDER_LIST, SMART as FOLDER_SMART, Folders
@@ -60,6 +62,7 @@ from .control.instance import InstanceGuard
 from .control.tray import PAUSED, PLAYING, Tray
 from .control.filedrop import FileDrop
 from .control import autostart, moments, streamdeck
+from .ui.better import BetterWindow
 from .ui.checkup import CheckupWindow
 from .ui.copystick import CopyWindow
 from .ui.duplicates import DuplicatesWindow
@@ -579,6 +582,10 @@ class MusicApp:
         self.duplicates_window = None
         self.checkup = checkup.Choices(os.path.join(library_dir, "checkup.json"))
         self.checkup_window = None
+        self.better = BetterStore(os.path.join(library_dir, "better.json"))   # Better versions (core/better.py)
+        self.better_window = None
+        self._better_todo = None    # songs still to look at (an iterator; False: all done)
+        self._better_pending = {}   # path -> since (time.monotonic())
         self.copy_window = None
         # The same song in two formats: only the best one is shown (see core/formats.py)
         self.doubles = Doubles(os.path.join(library_dir, "hidden.json"))
@@ -3122,6 +3129,7 @@ class MusicApp:
             if view is LIBRARY:
                 menu.add_command(label="Find duplicates…", command=self.open_duplicates)
                 menu.add_command(label="Library check-up…", command=self.open_checkup)
+                menu.add_command(label="Find better versions…", command=self.open_better)
                 menu.add_command(label="Copy to a USB stick or phone…", command=self.open_copy)
             if view == FAVOURITES:
                 menu.add_command(label="Copy to a USB stick or phone…", command=lambda: self.open_copy(["favourites"]))
@@ -3205,6 +3213,8 @@ class MusicApp:
         menu.add_command(label="Rename file…" if n == 1 else f"Rename {plural(n, 'file')}…",
                          command=lambda: self.rename_songs(songs), accelerator="Ctrl+R")
         menu.add_command(label="Copy to a USB stick or phone…", command=lambda: self.open_copy(songs=songs))
+        if n == 1 and not is_steam(songs[0]):
+            menu.add_command(label="Find a better version…", command=lambda: self.open_better(songs[0]))
         menu.add_separator()
         if self.view == QUEUE:
             menu.add_command(label="Remove from Up next", command=self.remove_selected)
@@ -3738,6 +3748,7 @@ class MusicApp:
         self.moods.move(moved)
         self.cache.move(moved)
         self.doubles.move(moved)
+        self.better.move(moved)
         for key in touched:
             for grid in (self.album_grid, self.artist_grid, self.series_grid):
                 grid.forget_cover(key)
@@ -4337,6 +4348,77 @@ class MusicApp:
         without = self.checkup.without_steam if steam is None else not steam or self.checkup.without_steam
         return checkup.songs_with(kind, self.meta, self.library, self.track_album, self._broken,
                                   self.covers.has_cover, without)
+
+    # ---------------------------------------------------------- better versions
+    def open_better(self, path=None):
+        """The Better versions window (ui/better.py); path: a song to look at first (right-click › Find a better version…)."""
+        if not self.better.on:
+            self.better.on = True
+            self.better.save(force=True)
+            self._better_todo = None
+        if path is not None and not self.better.known(path) and self.better.wanted(path) and path not in self._better_pending:
+            if self.analyzer.quality(path):
+                self._better_pending[path] = time.monotonic()
+        if self.better_window is not None:
+            self.better_window.lift(path)
+        else:
+            self.better_window = BetterWindow(self, path)
+
+    def look_for_better_again(self):
+        self.better.again()
+        self._better_todo = None
+        self._feed_better()
+
+    def better_progress(self):
+        """(songs looked at, songs to look at), without the Steam soundtracks."""
+        todo = [p for p in self.library if self.better.wanted(p)]
+        return sum(1 for p in todo if p in self.better.songs), len(todo)
+
+    def _feed_better(self):
+        """Look at a song or two at a time, once the Better versions window was opened."""
+        if not self.better.on or self._better_todo is False or self.scanning:
+            return
+        if self._tail_asked is not None and self._tail is None and self._tail_asked == self.player.current:
+            return
+        now = time.monotonic()
+        for path, since in list(self._better_pending.items()):
+            if now - since > 120:
+                del self._better_pending[path]      # (dropped by the helper: asked again another time)
+        if self._better_todo is None:
+            self._better_todo = iter(list(self.library))
+        while len(self._better_pending) < 2:
+            path = next(self._better_todo, None)
+            if path is None:
+                if not self._better_pending:
+                    self._better_todo = False
+                    self.better.looked = time.time()
+                    self.better.save(force=True)
+                return
+            if path in self.meta and self.better.wanted(path) and not self.better.known(path):
+                if not self.analyzer.quality(path):
+                    self._better_todo = False
+                    return
+                self._better_pending[path] = now
+
+    def use_better(self, old, new, recycle=False):
+        """Use `new` instead of `old` everywhere: playlists (same spot), Up next, Favourites, plays, moods, Twitch likes
+        (and what other plugins keep, through "songs_moved"). recycle: the old file goes to the Recycle Bin, else it
+        stays where it is, only left out of the library. Steam's files are never touched. Returns True if it's done."""
+        if old == new or is_steam(old) or not os.path.exists(new):
+            return False
+        if new not in self._known:
+            return False
+        own = self.moods.own.get(old)
+        if own is not None and new not in self.moods.own:
+            self.moods.own[new] = own
+            self.moods._changed()
+        removed, failed = self.merge_duplicates([(new, [old])], recycle)
+        if failed:
+            return False
+        self.better.forget([old])
+        self.plugins.emit("songs_moved", {old: new})
+        self.plugins.emit("library_changed")
+        return bool(removed)
 
     def mark_not_duplicates(self, paths):
         self.not_duplicates.append(set(paths))
@@ -5098,6 +5180,10 @@ class MusicApp:
                 _, path, start, pcm = result
                 if path == self.player.current and pcm:
                     self._tail = (path, start, pcm)
+            elif result[0] == "quality":
+                _, path, mtime, size, details = result
+                self._better_pending.pop(path, None)
+                self.better.put(path, mtime, size, details)
             elif result[0] == "mood":
                 _, path, mtime, size, features = result
                 self.moods.put(path, mtime, size, features)
@@ -5105,6 +5191,7 @@ class MusicApp:
                 self._moods_measured = True
         self._feed_levelling()
         self._feed_moods()
+        self._feed_better()
         self.loudness.save()
         self.moods.save()
 
@@ -7100,6 +7187,7 @@ class MusicApp:
         self._log_listen()
         self.loudness.save(force=True)
         self.moods.save(force=True)
+        self.better.save(force=True)
         self.added.save(force=True)
         self.cache.save(self.library + self._unloaded_saved, background=False)
         self.covers.save_thumb_cache(None if self.scanning else self.album_rows, background=False)

@@ -128,6 +128,11 @@ class Analyzer:
         answer is ("tail", path, start_seconds, pcm bytes) (pcm None if it failed)."""
         return self._request(("tail", TAIL, path, tuple(audio_format), seconds))
 
+    def quality(self, path):
+        """Ask how good a song sounds (see better.py); the answer is ("quality", path, mtime, size, details)
+        (details None if it couldn't be read)."""
+        return self._request(("quality", BACKGROUND, path))
+
     def forget_background(self):
         """Drop background measurements that haven't started yet."""
         if self._proc is not None:
@@ -331,6 +336,11 @@ def _worker():
         del sound
         return stat, mood_features(np, samples, LEVEL_FORMAT[0])
 
+    def quality(path):
+        from . import better
+        stat = os.stat(path)
+        return stat, better.measure(np, path, lambda: decode(path, better.FORMAT))
+
     def cut_tail(path, audio_format, seconds):
         sound = decode(path, audio_format)
         if sound.get_length() > MAX_TAIL_SECONDS:
@@ -357,11 +367,14 @@ def _worker():
             elif kind == "mood":
                 stat, features = moods(path)
                 result = ("mood", path, stat.st_mtime, stat.st_size, features)
+            elif kind == "quality":
+                stat, details = quality(path)
+                result = ("quality", path, stat.st_mtime, stat.st_size, details)
             else:
                 start, pcm = cut_tail(path, message[3], message[4])
                 result = ("tail", path, start, pcm)
         except Exception:
-            result = (kind, path, None, None, None) if kind in ("level", "mood") else ("tail", path, None, None)
+            result = (kind, path, None, None, None) if kind in ("level", "mood", "quality") else ("tail", path, None, None)
         try:
             _send(protocol_out, result)
         except (OSError, ValueError):
