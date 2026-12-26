@@ -66,7 +66,28 @@
   #change .item button { padding: 2px 7px; }
   #change select { font: inherit; color: var(--ink); background: #1a1b21; border: 1px solid #444; border-radius: 4px; padding: 4px; margin-top: 4px; }
   #change .note { color: var(--muted); font-size: .85em; margin-top: 4px; }
-  body.tab-quick .events-only, body.tab-events .quick-only { display: none !important; }
+  body:not(.tab-events) .events-only, body:not(.tab-quick) .quick-only, body:not(.tab-giveaway) .giveaway-only { display: none !important; }
+  #gw { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+  #gw .form { display: flex; flex-direction: column; gap: 6px; background: var(--panel); border-radius: 4px; padding: 8px; }
+  #gw .form label { color: var(--muted); font-size: .85em; }
+  #gw input, #gw select { font: inherit; color: var(--ink); background: #1a1b21; border: 1px solid #444; border-radius: 4px; padding: 4px 7px; min-width: 0; }
+  #gw input:focus { outline: 0; border-color: var(--accent); }
+  #gw .line { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  #gw .head { display: flex; gap: 8px; align-items: center; }
+  #gw .badge { font-size: .75em; font-weight: 700; color: #fff; padding: 1px 6px; border-radius: 3px; background: var(--green); }
+  #gw .badge.closed { background: #e0a030; } #gw .badge.drawn { background: #c99a2e; }
+  #gw .prize { font-weight: 700; font-size: 1.1em; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #gw .muted { color: var(--muted); font-size: .9em; }
+  #gw .winner { background: var(--panel); border-left: 3px solid #f2b84b; border-radius: 3px; padding: 6px 8px; color: #f2b84b; font-weight: 700; }
+  #gw .steps { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+  #gw .steps button { min-height: 40px; font-weight: 600; white-space: normal; }
+  #gw .steps button.stop { grid-column: 1 / -1; min-height: 0; background: transparent; color: var(--muted); border: 1px solid #444; }
+  #gw .people { display: flex; flex-direction: column; gap: 2px; }
+  #gw .person { display: flex; gap: 6px; align-items: center; background: var(--panel); border-radius: 3px; padding: 3px 4px 3px 8px; }
+  #gw .person span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #gw .person.won span:first-child { color: #f2b84b; font-weight: 700; }
+  #gw .person button { padding: 1px 6px; background: transparent; color: var(--muted); }
+  #gw .person button:hover { color: var(--ink); background: #3b3e4a; }
   #off { color: var(--muted); font-size: .9em; }
   #closed { display: none; position: fixed; inset: 0; background: var(--bg); padding: 18px 14px; color: var(--muted); }
   body.closed #closed { display: block; }
@@ -75,12 +96,13 @@
 </head>
 <body>
 <div id="page">
-  <div id="tabs"><button data-tab="events">Events</button><button data-tab="quick">Quick</button></div>
+  <div id="tabs"><button data-tab="events">Events</button><button data-tab="quick">Quick</button><button data-tab="giveaway">Giveaway</button></div>
   <div id="kinds" class="wide events-only"></div>
   <div id="off" hidden>The plugin Twitch isn't connected: Thank and Shoutout wait for it.</div>
   <div id="list" class="events-only"></div>
   <div id="quick" class="quick-only"></div>
   <div id="change" class="quick-only" hidden></div>
+  <div id="gw" class="giveaway-only"></div>
   <div id="thanking" class="events-only" hidden><input id="thanktext" maxlength="400" title="{user} is who you thank"><button id="thanksave" class="main">Save</button></div>
   <div id="low"><button id="show" class="events-only" title="Which events the dock shows">Show ▾</button><span id="told"></span><button id="thank" class="wide events-only" title="What Thank says in chat">Thank text…</button><button id="changing" class="quick-only" title="Which buttons, in which order">Change…</button></div>
 </div>
@@ -95,12 +117,13 @@ const $ = id => document.getElementById(id);
 const KINDS = ["All", "Follows", "Subs", "Bits", "Raids", "Rewards"];
 const NAMES = {shoutout: "Shoutout", thank: "Thank", done: "Done ✓"};
 let version = "", kind = "All", known = null, telling = null, changing = false;
-let tab = localStorage.getItem("tab") === "quick" ? "quick" : "events";
+let tab = ["quick", "giveaway"].includes(localStorage.getItem("tab")) ? localStorage.getItem("tab") : "events";
 function setTab(name) {
   tab = name;
   localStorage.setItem("tab", name);
   document.body.classList.toggle("tab-quick", name === "quick");
   document.body.classList.toggle("tab-events", name === "events");
+  document.body.classList.toggle("tab-giveaway", name === "giveaway");
   for (const b of $("tabs").children) b.classList.toggle("on", b.dataset.tab === name);
   $("menu").style.display = "none";
 }
@@ -181,6 +204,7 @@ function show(found) {
   if ($("thanking").hidden) $("thanktext").value = found.thank;
   if ($("menu").style.display === "block") showMenu();
   drawQuick(found);
+  if (found.giveaway) drawGiveaway(found.giveaway);
 }
 
 $("thank").onclick = () => {
@@ -287,6 +311,81 @@ $("changing").onclick = () => {
   $("changing").classList.toggle("main", changing);
   if (changing && known) drawChange(known);
 };
+
+// ------------------------------------------------------------ the tab Giveaway (see Stream helper's giveaway.py)
+const clock = s => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+const chances = n => n + (n === 1 ? " chance" : " chances");
+let gwForm = null;
+function startForm(gw) {
+  if (!gwForm) {
+    gwForm = element("div", "form");
+    const prize = element("input"), winners = element("select"), open = element("button", "main", "🎁 Open the giveaway");
+    prize.id = "gwprize"; prize.maxLength = 100; prize.placeholder = "What they can win";
+    for (let n = 1; n <= 5; n++) winners.append(new Option(n === 1 ? "1 winner" : n + " winners", n));
+    winners.id = "gwwinners";
+    const go = () => send({do: "gw_start", prize: prize.value, winners: winners.value});
+    open.onclick = go;
+    prize.onkeydown = e => { if (e.key === "Enter") go(); };
+    const line = element("div", "line");
+    line.append(winners, open);
+    gwForm.append(element("label", "", "PRIZE"), prize, line, element("div", "muted"));
+  }
+  const prize = gwForm.querySelector("#gwprize");
+  if (document.activeElement !== prize && !prize.dataset.typed) prize.value = gw.prize;
+  prize.oninput = () => prize.dataset.typed = "1";
+  if (document.activeElement !== gwForm.querySelector("#gwwinners")) gwForm.querySelector("#gwwinners").value = gw.winners;
+  gwForm.querySelector(".muted").textContent = gw.word ? "They join with " + gw.word + " in chat." : "They join with the reward (Settings › Giveaways › Rules).";
+  return gwForm;
+}
+function drawGiveaway(gw) {
+  const box = $("gw"), now = gw.now, parts = [];
+  if (!now) {
+    parts.push(startForm(gw));
+    if (gw.past.length) {
+      parts.push(element("div", "muted", "LAST GIVEAWAYS"));
+      for (const one of gw.past) parts.push(element("div", "muted", one.prize + " · " + (one.winners.length ? "🏆 " + one.winners.join(", ") : "nobody won") + (one.given ? " · given ✓" : "")));
+    }
+  } else {
+    if (gwForm) gwForm.querySelector("#gwprize").dataset.typed = "";
+    const state = now.state, drawn = state === "waiting" || state === "decide";
+    const head = element("div", "head");
+    head.append(element("span", "badge " + (state === "open" ? "" : drawn ? "drawn" : "closed"), state === "open" ? "OPEN" : drawn ? "DRAWN" : "CLOSED"),
+                element("span", "prize", now.prize));
+    parts.push(head);
+    parts.push(element("div", "muted", (state === "open" ? "open for " + clock(now.open_for) + (now.left !== null ? " · closes in " + clock(now.left) : "") + " · " : "") +
+      now.count + " joined · " + chances(now.chances) + (now.won.length ? " · won: " + now.won.join(", ") : "") + (now.winners > 1 ? " · " + now.winners + " winners" : "")));
+    if (state === "waiting") parts.push(element("div", "winner", "🏆 " + now.winner + " won · waiting for an answer… " + clock(now.left || 0)));
+    if (state === "decide") parts.push(element("div", "winner", "🏆 " + now.winner + " won · didn't answer in time"));
+    const steps = element("div", "steps");
+    const step = (text, what, main) => { const b = element("button", main ? "main" : "", text); b.onclick = () => send({do: "gw_" + what}); steps.append(b); };
+    if (state === "open") { step("Close joining", "close"); step("Draw a winner", "draw", true); }
+    if (state === "closed") { step("Draw a winner", "draw", true); step("Done", "done"); }
+    if (drawn) { step("They answered ✓", "answered", true); step("Draw again", "again"); }
+    const stop = element("button", "stop", "Stop… (nobody wins)");
+    stop.onclick = () => { if (confirm("Stop the giveaway? Nobody (more) wins.")) send({do: "gw_stop"}); };
+    steps.append(stop);
+    parts.push(steps);
+    const people = element("div", "people");
+    const won = new Set(now.won);
+    for (const one of now.people) {
+      const row = element("div", "person" + (won.has(one.name) ? " won" : ""));
+      const gone = element("button", "", "✕");
+      gone.title = "Take " + one.name + " out";
+      gone.onclick = () => send({do: "gw_remove", login: one.login});
+      row.append(element("span", "", (won.has(one.name) ? "🏆 " : "") + one.name), element("span", "muted", chances(one.chances)), gone);
+      people.append(row);
+    }
+    if (!now.people.length) people.append(element("div", "muted", state === "open" ? "Nobody joined yet." : "Nobody joined."));
+    parts.push(people);
+  }
+  const at = box.scrollTop;
+  if (!now && box.firstChild === gwForm) {           // (so what's typed keeps its focus)
+    while (gwForm.nextSibling) gwForm.nextSibling.remove();
+    box.append(...parts.slice(1));
+  } else box.replaceChildren(...parts);
+  box.scrollTop = at;
+  if (gw.told) tell(gw.told);
+}
 
 const narrow = () => document.body.classList.toggle("narrow", innerWidth < 260);
 addEventListener("resize", narrow);
