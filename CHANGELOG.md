@@ -27,6 +27,12 @@ wasn't kept.
   Recycle Bin when you tick that. “This one is fine” is remembered. The Steam soundtracks are left out. Opened from the menu of
   All music, the library check-up, or right-click a song › Find a better version…; it looks in the background, a song or two at
   a time, once it was opened. - 1.28.0
+- Report a problem: one zip on your desktop with what's needed to find a problem: what you typed, about when, what it's
+  about, the logs of the last days (3, up to 14), the versions and which plugins are on, with their settings. Logins, keys,
+  webhook links and the Riot key are always left out, and song names unless you tick them (then they show as “a song”; your
+  Windows name as %USERPROFILE%). Look inside… shows every file first. Nothing is sent: Report on GitHub opens a new report
+  with your text filled in (a plugin's own page, if it has one), and you add the zip. In Settings › About, the Tools menu and
+  each plugin's page. After the player closed unexpectedly, it asks once at the next start (Not now / Never ask). - 1.28.0
 - The remote control has moments, soon-start, soon-more, soon-now, soon-stop, soon-change, break-start, break-more, break-text,
   break-stop and ending (see control/moments.py). - 1.28.0
 

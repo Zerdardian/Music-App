@@ -38,7 +38,7 @@ from .core.themes import (ACCENTS, DEFAULT_ACCENT, DEFAULT_THEME, ROLES, THEMES,
 from .ui.stats import StatsPanel
 from .ui.moods import MoodsEditor, MoodsPanel, mood_menu
 from .core.history import HEARD_SECONDS, PLAY_FRACTION, PLAY_SECONDS, PlayHistory
-from .core import checkup, equalizer, layouts, mythemes
+from .core import checkup, equalizer, layouts, mythemes, report
 from .core.jsonfile import load_json, write_json
 from .core.loudness import LoudnessStore
 from .core.recycle import to_recycle_bin
@@ -57,12 +57,13 @@ from .control.mediakeys import MediaKeys
 from .core.player import (CROSSFADE_CHOICES, READ_AHEAD, SOFT_CHOICES, SUPPORTED_EXTENSIONS, Player,
                           output_devices, read_embedded_cover, read_metadata)
 from .control.remote import RemoteServer, png_bytes
-from .ui.modal import wait_over
+from .ui.modal import asking, wait_over
 from .control.instance import InstanceGuard
 from .control.tray import PAUSED, PLAYING, Tray
 from .control.filedrop import FileDrop
 from .control import autostart, moments, streamdeck
 from .ui.better import BetterWindow
+from .ui.report import AfterCrash, ReportWindow
 from .ui.checkup import CheckupWindow
 from .ui.copystick import CopyWindow
 from .ui.duplicates import DuplicatesWindow
@@ -582,6 +583,13 @@ class MusicApp:
         self.duplicates_window = None
         self.checkup = checkup.Choices(os.path.join(library_dir, "checkup.json"))
         self.checkup_window = None
+        self.data_dir = DATA_DIR
+        self.report_choices = report.Choices(DATA_DIR)      # Report a problem (core/report.py)
+        self.report_window = None
+        self.crash_window = None
+        self._crashed = report.started(DATA_DIR, __version__)   # did the last one close unexpectedly? (when, or None)
+        if self._crashed and not self.report_choices.never_ask:
+            self.root.after(4000, self._ask_after_crash)
         self.better = BetterStore(os.path.join(library_dir, "better.json"))   # Better versions (core/better.py)
         self.better_window = None
         self._better_todo = None    # songs still to look at (an iterator; False: all done)
@@ -4364,6 +4372,23 @@ class MusicApp:
         else:
             self.better_window = BetterWindow(self, path)
 
+    # ---------------------------------------------------------- report a problem
+    def open_report(self, about=None, when=None):
+        """Report a problem (ui/report.py); about: a plugin's id; when: about when it happened (a time)."""
+        if self.report_window is not None:
+            self.report_window.lift(about)
+        else:
+            self.report_window = ReportWindow(self, about, when)
+
+    def _ask_after_crash(self):
+        """Once, at the start after the player closed unexpectedly."""
+        if self._closed or self.crash_window is not None:
+            return
+        if asking(self.root):                               # (another question first)
+            self.root.after(3000, self._ask_after_crash)
+            return
+        self.crash_window = AfterCrash(self, self._crashed)
+
     def look_for_better_again(self):
         self.better.again()
         self._better_todo = None
@@ -7212,6 +7237,7 @@ class MusicApp:
         for after_id in self.root.tk.splitlist(self.root.tk.call("after", "info")):
             self.root.tk.call("after", "cancel", after_id)
         self.player.quit()
+        report.closed(DATA_DIR)
         self.root.destroy()
 
 

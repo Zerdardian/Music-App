@@ -30,6 +30,7 @@ class ToolMenu:
         self.frame = tk.Frame(root, bg=c["PANEL"], highlightthickness=1, highlightbackground=c["TRACK_BG"], takefocus=1, pady=5)
         for pid, host in self.panel.hosts.items():
             self._row(pid, host)
+        self._report_row(c)
         for key, does in (("<Down>", lambda e: self._step(1)), ("<Up>", lambda e: self._step(-1)), ("<Return>", lambda e: self._choose()),
                           ("<space>", lambda e: self._choose()), ("<Right>", lambda e: self._choose(move=True))):
             self.frame.bind(key, does)
@@ -83,6 +84,18 @@ class ToolMenu:
         move.bind("<ButtonRelease-1>", lambda e: self._choose(pid, move=True))
         row.bind("<Enter>", lambda e: self._light(pid))
         self.rows[pid] = row, (row, move, count, name)
+
+    def _report_row(self, c):
+        """At the bottom: Report a problem… (ui/report.py)."""
+        if self.panel.hosts:
+            tk.Frame(self.frame, bg=c["TRACK_BG"], height=1).pack(fill="x", padx=10, pady=4)
+        row = tk.Label(self.frame, text="Report a problem…", font=("Segoe UI", 10), bg=c["PANEL"], fg=c["MUTED"], anchor="w",
+                       padx=16, pady=7, cursor="hand2")
+        row.pack(fill="x", padx=5)
+        row.bind("<Enter>", lambda e: row.configure(bg=c["TRACK_BG"], fg=c["FG"]))
+        row.bind("<Leave>", lambda e: row.configure(bg=c["PANEL"], fg=c["MUTED"]))
+        row.bind("<ButtonRelease-1>", lambda e: (self.close(), self.app.open_report()))
+        self.report_row = row
 
     def _light(self, pid):
         c = self.panel._colors()

@@ -193,6 +193,8 @@ class SettingsWindow:
         self.sidebar_var = tk.BooleanVar(win)
         self.sidebar_check = ttk.Checkbutton(top, text="Also in the sidebar of the player", variable=self.sidebar_var,
                                              takefocus=0, command=self._sidebar_chosen)
+        self.report_btn = ttk.Button(top, text="Report a problem…", takefocus=0,          # (on a plugin's page: about it)
+                                     command=lambda: self.app.open_report(about=self._plugin_page(self.page)[0]))
         self.title_label = ttk.Label(top, text="", style="View.TLabel", padding=(0, 14, 0, 4))
         self.title_label.pack(anchor="w", side="left")
         holder = self.holder = ttk.Frame(right, padding=(26, 6, 22, 0))
@@ -260,6 +262,7 @@ class SettingsWindow:
             self.title_label.configure(padding=(0, 0, 0, 4))
             self.sidebar_var.set(self.app.plugins.shows_in_sidebar(self.app.plugins.plugins[pid]))
             self.sidebar_check.pack(side="right", anchor="s", pady=(0, 8))
+            self.report_btn.pack(side="right", anchor="s", pady=(0, 4), padx=(0, 14))
             self.bottom.pack_forget()       # (a plugin's page has the whole height, as in its own window before)
             frame.pack(fill="both", expand=True, pady=(0, 18))
             self._fit()
@@ -267,6 +270,7 @@ class SettingsWindow:
             self.title_label.configure(text=dict((p[0], p[2]) for p in PAGES)[page_id], padding=(0, 14, 0, 4))
             self.path_label.pack_forget()
             self.sidebar_check.pack_forget()
+            self.report_btn.pack_forget()
             if not self.bottom.winfo_manager():
                 self.bottom.pack(side="bottom", fill="x", before=self._top)
             frame.pack(fill="both", expand=True)
@@ -1795,6 +1799,7 @@ class SettingsWindow:
         ttk.Button(buttons, text="Open data folder", command=self._open_data_folder).pack(side="left")
         ttk.Button(buttons, text="Open logs", command=self._open_logs).pack(side="left", padx=(8, 0))
         ttk.Button(buttons, text="Copy details", command=self._copy_details).pack(side="left", padx=8)
+        ttk.Button(buttons, text="Report a problem…", command=self.app.open_report).pack(side="left")
 
     @staticmethod
     def _details():
