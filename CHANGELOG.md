@@ -28,9 +28,9 @@ wasn't kept.
   All music, the library check-up, or right-click a song › Find a better version…; it looks in the background, a song or two at
   a time, once it was opened. - 1.28.0
 - Report a problem: one zip on your desktop with what's needed to find a problem: what you typed, about when, what it's
-  about, the logs of the last days (3, up to 14), the versions and which plugins are on, with their settings. Logins, keys,
-  webhook links and the Riot key are always left out, and song names unless you tick them (then they show as “a song”; your
-  Windows name as %USERPROFILE%). Look inside… shows every file first. Nothing is sent: Report on GitHub opens a new report
+  about, the logs of the last days (3, up to 14), the versions and which plugins are on, with their settings. Sensitive
+  data, such as logins, keys, webhook links and the Riot key, is never included in these reports. Song names are left out
+  unless you tick them (they show as “a song”; your Windows name as %USERPROFILE%). Look inside… shows every file first. Nothing is sent: Report on GitHub opens a new report
   with your text filled in (a plugin's own page, if it has one), and you add the zip. In Settings › About, the Tools menu and
   each plugin's page. After the player closed unexpectedly, it asks once at the next start (Not now / Never ask). - 1.28.0
 - The remote control has moments, soon-start, soon-more, soon-now, soon-stop, soon-change, break-start, break-more, break-text,
@@ -531,6 +531,9 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
   wave line or a ring around the cover; under the song or behind it; 12 to 64 bars; lively, smooth or calm; the colour of the cover,
   white or your own. They fall when the music pauses (or stay). Also on the big screen, along the bottom, and on their own as the
   source /bars (for a Starting soon or break scene). Your own CSS: .bars, with --bars (and --bars-top for a second colour). Off at first.
+- The big screen has moving bars along the bottom by default, with a tick of its own on its page (Moving bars along the bottom);
+  Now playing keeps its own tick, off at first. Both use the look set on the Overlay page. The player only measures the music
+  while a source with bars is watched in OBS (or a preview of one is open), and stops ten seconds after.
 - The Break & countdown dock (/dock/break, needs Music Player 1.28.0): Starting soon, a break and the end of the music inside OBS, with
   the clip that plays (⏭ next clip, with Stream helper), whether the microphone is muted for it, and whether the stream starts in OBS
   when the countdown ends. Narrow: only the time, +1 / +5 and the main button.

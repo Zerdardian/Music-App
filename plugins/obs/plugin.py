@@ -73,7 +73,8 @@ DEFAULTS = {"port": 8767,
             "countdown_sign_break": "Break",
             "countdown_own_style": True,
             # Moving bars with the song (1.14.0), measured by the player (api.measure_music)
-            "bars": False,          # in Now playing and the big screen
+            "bars": False,          # in Now playing (the song source)
+            "big_bars": True,       # along the bottom of the big screen (the look and the rest are shared)
             "bars_look": "bars",    # one of BARS
             "bars_where": "under",  # under the song, or behind it (a ring is always around the cover)
             "bars_count": 24,
@@ -151,6 +152,9 @@ LOOKS_LIKE = {"events": "alert", "leaguealerts": "alert", "eventlist": "queue", 
 OVER = 30                           # seconds that the text at the end shows
 LOOK = ("layout", "side", "opacity", "seconds", "paused", "progress", "picture", "example")
 BARS = ("bars", "mirrored", "wave", "ring")
+BARS_FOR = {"song": "bars", "big": "big_bars", "alone": "bars_alone"}     # which tick each place has
+BARS_PAGE = {"song": "", "big": "big", "alone": "bars"}                   # and its page
+BARS_WAIT = 10.0        # seconds: measuring stops this long after no source with bars is watched
 DARK = {"text": "#ffffff", "soft": "#ffffffb8", "accent": "#1db954", "back": "18 20 26"}
 LIGHT = {"text": "#15171c", "soft": "#15171cb8", "accent": "#12823b", "back": "248 248 250"}
 COVER = 800                         # pixels
@@ -338,7 +342,7 @@ class Overlay:
     def change(self, **settings):
         self.settings.update(settings)
         self.api.save_settings(self.settings)
-        if {"bars", "bars_alone"} & set(settings):
+        if {"bars", "big_bars", "bars_alone"} & set(settings):
             self._measure()
         if "port" in settings:
             self.server.stop()
@@ -349,16 +353,28 @@ class Overlay:
         self.queue.again()
         self._update()
 
-    def _measure(self):
-        """The player measures the music while moving bars are on (that can open its output again for a moment)."""
-        if hasattr(self.api, "measure_music"):
-            wanted = self.settings["bars"] or self.settings["bars_alone"]
-            if not self.api.measure_music(wanted) and wanted:
-                self.api.log("moving bars: the music can't be measured with this output")
+    def bars_watched(self):
+        """Is a source with moving bars watched now (OBS asked for it lately), or does a page get the levels?"""
+        now, asked = time.monotonic(), self.server.asked
+        return self.server.listening > 0 or any(
+            self.settings[flag] and now - asked.get(BARS_PAGE[part], -1e9) < BARS_WAIT for part, flag in BARS_FOR.items())
 
-    def bars_look(self, colors, alone=False):
-        """What a page needs for its moving bars, or None when it has none."""
-        if not (self.settings["bars_alone"] if alone else self.settings["bars"]):
+    def _measure(self):
+        """The player measures the music only while a source with moving bars is watched (turning it on can open its
+        output again for a moment, so not all the time just because the big screen has them)."""
+        if not hasattr(self.api, "measure_music"):
+            return
+        wanted = self.bars_watched()
+        if wanted == getattr(self, "_measuring", None):
+            return
+        self._measuring = wanted
+        if not self.api.measure_music(wanted) and wanted:
+            self.api.log("moving bars: the music can't be measured with this output")
+
+    def bars_look(self, colors, part="song"):
+        """What a page needs for its moving bars ("song": Now playing, "big": the big screen, "alone": /bars), or None
+        when it has none. The look, colour, number and the rest are the same everywhere."""
+        if not self.settings[BARS_FOR[part]]:
             return None
         look = self.settings["bars_look"] if self.settings["bars_look"] in BARS else "bars"
         color = {"white": "#ffffff", "own": self.settings["bars_own"]}.get(self.settings["bars_color"], colors["accent"])
@@ -422,6 +438,9 @@ class Overlay:
         self._update()
         if hasattr(self, "slides"):
             self.slides.step()
+        self._ticks = getattr(self, "_ticks", 0) + 1
+        if self._ticks % 5 == 0:            # (once a second: is a source with bars watched?)
+            self._measure()
         self.api.after(200, self._tick)
 
     def _song_started(self, song):
@@ -473,7 +492,7 @@ class Overlay:
                  "style": self._styles["song"],
                  "look": {key: self.settings[key] for key in LOOK}}
         state["look"]["bars"] = self.bars_look(colors)
-        self.server.states["bars"] = {"colors": colors, "bars": self.bars_look(colors, alone=True), "song": song is not None,
+        self.server.states["bars"] = {"colors": colors, "bars": self.bars_look(colors, "alone"), "song": song is not None,
                                       "playing": bool(song and song["playing"])}
         request = self.api.shared("twitch", "request", False)       # False: that plugin isn't on
         state["look"]["requester"] = self.settings["requester"] and request is not False
@@ -505,7 +524,7 @@ class Overlay:
             "likes": likes.get("count", 0) if self.settings["big_likes"] else 0,
             "count": count if self.settings["big_count"] else None,
             "requester": request["user"] if self.settings["requester"] else "", "next": self.queue.next, "upnext": self.queue.big,
-            "bars": self.bars_look(colors),
+            "bars": self.bars_look(colors, "big"),
             "look": {"look": self.settings["big_look"], "album": self.settings["big_album"], "back": self.settings["big_back"],
                      "next": self.settings["big_next_where"] if self.settings["big_next"] else "off"}}
 

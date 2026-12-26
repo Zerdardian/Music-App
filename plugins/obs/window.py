@@ -75,7 +75,7 @@ BARS_CHOICES = {
     "bars_motion": ("How they move", {"lively": "Lively", "smooth": "Smooth", "calm": "Calm"}),
     "bars_color": ("Colour", {"cover": "From the cover", "white": "White", "own": "My own colour"}),
 }
-BARS_TICKS = {"bars": "Moving bars with the song and big screen",
+BARS_TICKS = {"bars": "Moving bars with the song (Now playing)",
               "bars_fall": "They fall down when the music pauses"}
 BARS_SIZE = (1920, 200)
 BIG_SIZE = (1920, 1080)         # same as in big.html
@@ -83,7 +83,8 @@ BIG_BACKS = {"cover": "The cover, blurred", "color": "The colour of the cover", 
              "none": "None: see-through"}
 BIG_TICKS = {"big_count": "Show the countdown (“Starting soon” or a break)",
              "big_album": "Show the album",
-             "big_likes": "Show the likes from chat (with the Twitch plugin)"}
+             "big_likes": "Show the likes from chat (with the Twitch plugin)",
+             "big_bars": "Moving bars along the bottom (look: Overlay page)"}
 BIG_NEXT = {"big_next_where": ("Where", {"right": "On the right", "bottom": "At the bottom"}),
             "big_next_songs": ("How many songs", {n: str(n) for n in (1, 2, 3, 4, 5)}),
             "big_next_what": ("Which songs", {"all": "Up next, then the list", "queued": "Only Up next", "requests": "Only requests"})}
@@ -444,7 +445,9 @@ class OverlayWindow:
         self._heading(page, "MOVING BARS")
         ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
                   text="Bars that move with the music, measured in the player from what it plays (never your microphone or game). "
-                       "Your volume doesn't change them. Turning them on can make the music stop for a moment once.").pack(anchor="w")
+                       "Your volume doesn't change them. This tick is for Now playing; the big screen has its own tick on its "
+                       "page (on by default), and uses the look set here. The music is only measured while a source with "
+                       "bars is watched; starting can make the music stop for a moment once.").pack(anchor="w")
         left, right = self._halves(page)
         self._ticks(left, {"bars": BARS_TICKS["bars"]})
         for key, (label, values) in BARS_CHOICES.items():
@@ -593,7 +596,7 @@ class OverlayWindow:
                                   f"Width to {width} and Height to {height}. " + ("That's for a stream of 1920 pixels wide." if look == "strip" else
                                                                                   "For a bigger one, use double those numbers.") + " It doesn't matter "
                                   "whether you open OBS or the player first.")
-        on = self.plugin.settings["bars"] or self.plugin.settings["bars_alone"]
+        on = self.plugin.settings["bars"] or self.plugin.settings["big_bars"] or self.plugin.settings["bars_alone"]
         for key in BARS_CHOICES:
             self.boxes[key].configure(state="readonly" if on else "disabled")
         if on and self.plugin.settings["bars_look"] == "ring":

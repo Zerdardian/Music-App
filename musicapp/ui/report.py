@@ -102,7 +102,7 @@ class ReportWindow:
             one.pack(anchor="w", pady=(4, 0))
             ttk.Label(one, text="✓", style="Accent.TLabel").pack(side="left", padx=(0, 8))
             ttk.Label(one, text=line).pack(side="left")
-        ttk.Label(page, text="Logins, keys, webhooks and the Riot key are always left out.", style="Muted.TLabel",
+        ttk.Label(page, text="Sensitive data, such as logins, keys, webhook links and the Riot key, is never included in these reports.", style="Muted.TLabel",
                   font=fonts.SMALL).pack(anchor="w", padx=(22, 0), pady=(2, 0))
         self.songs = tk.BooleanVar(self.win, False)
         ttk.Checkbutton(page, text="Song names in the logs", variable=self.songs,
