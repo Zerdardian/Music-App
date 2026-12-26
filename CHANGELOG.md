@@ -23,6 +23,7 @@ wasn't kept.
   screen, in a corner or as a lower third; the number counts up, and full screen can open the presents with who got them), From → To
   and Confetti cannon. In a gift alert, Card, Banner, Neon, Blocky, Trading card, Stamp, Pop-up window, Speech bubble and Unlocked
   show a present that opens. - 1.27.0
+- Present rain: one present for each gifted sub (at most 200), falling over a longer time for more; in a corner the text is in front. - 1.27.0
 
 ### 1.26.0 (2026-12-25)
 - “Ready to go live?” in Stream helper 1.13.0 can see, with OBS overlay 1.12.0, which of its sources OBS has open, the scene

@@ -386,6 +386,7 @@ html body.confetti #text b { color: #fff; font-weight: 900; }
 html body:is(.rain, .raincorner, .rainthird) #panel { flex-direction: column; gap: .2rem; padding: 0; border: none; background: none; box-shadow: none;
                                                      text-align: center; transform: scale(.6); transition: opacity .3s ease, transform .5s cubic-bezier(.3, 1.5, .5, 1); }
 html body:is(.rain, .raincorner, .rainthird).shown #panel { transform: none; }
+html body:is(.rain, .raincorner, .rainthird, .confetti) #panel { z-index: 1; }      /* (the text in front of the presents and the box) */
 html body:is(.rain, .raincorner, .rainthird) #picture { display: none; }
 html body:is(.rain, .raincorner, .rainthird) #title { font-size: 9rem; font-weight: 900; line-height: 1.05; color: #ffd35c; overflow: visible;
                                                      text-shadow: 0 .5rem 0 #a0601a, 0 1rem 2.4rem #000a; font-variant-numeric: tabular-nums; }
@@ -531,6 +532,7 @@ const HEADS = { goal: "Goal reached!", toast: "Advancement made!", challenge: "C
 const TALL = ["spire", "trading", "giftbox", "fromto", "confetti", "rain", "raincorner", "rainthird"];    // they need more room than one line
 // Gifted subs: the looks there are get a present as their picture; these are made of presents (see gifts()).
 const PRESENT_IN = ["card", "unlocked", "bubble", "banner", "neon", "popup", "trading", "blocky"];
+const MOST_RAIN = 200;          // presents at most (one for each gifted sub; 1000 would be too many for the source)
 const RAINS = ["rain", "raincorner", "rainthird"], TINT = { red: "#e0505a", green: "#57c98a", blue: "#4f8fe0", purple: "#9b6bff", orange: "#ffb347" };
 const COLORS = ["#ff5fa2", "#9b6bff", "#57c98a", "#ffb347"];
 // Where the presents with a name land, in % of the source: around the middle, where the number is.
@@ -799,15 +801,19 @@ function gifts(state) {
   }
 }
 
+// Seconds over which the presents start to fall: longer for more (the same as rain_seconds in Stream helper's alerts.py).
+function rainSpread(number) { return Math.min(10, 1.5 + .08 * number); }
+
 // Present rain: presents fall over the whole source (or its corner or band); the number counts up. With the names, the first
 // ten land on SPOTS and open, each with a name on a tag.
 function rain(state, gift, number, color) {
-  const layer = $("gifts"), full = base === "rain", named = full && gift.open ? gift.names || [] : [];
-  const many = full ? Math.min(36, 8 + number) : Math.min(16, 5 + Math.ceil(number / 2)), size = full ? 6 : 4;
+  // One present for each gifted sub, falling over a longer time for more (Stream helper keeps the alert as long: rain_seconds there).
+  const layer = $("gifts"), full = base === "rain", count = number ? Math.min(MOST_RAIN, number) : 10, spread = rainSpread(number);
+  const named = (full && gift.open ? gift.names || [] : []).slice(0, count), size = full ? 6 : 4;
   const colors = color ? [color, ...COLORS.filter(one => one !== color)] : COLORS;
-  for (let i = 0; i < many + named.length; i++) {
+  for (let i = 0; i < count; i++) {
     const name = named[i], fall = document.createElement("div"), tint = colors[i % colors.length];
-    const at = name !== undefined ? .3 + i * .35 : Math.random() * 2.4, turn = (Math.random() * 60 - 30).toFixed(0);
+    const at = name !== undefined ? .3 + i * .35 : Math.random() * spread, turn = (Math.random() * 60 - 30).toFixed(0);
     fall.className = "falling";
     fall.style.cssText = `font-size: ${(name !== undefined ? 5.5 : size * (.7 + Math.random() * .5)).toFixed(1)}rem; --c: ${tint}`;
     const gifted = present(tint, name !== undefined, at + 1);
@@ -830,7 +836,7 @@ function rain(state, gift, number, color) {
     }
   }
   if (!number) return;
-  const counter = $("title"), began = performance.now(), long = Math.min(3, 1 + number / 40) * 1000;
+  const counter = $("title"), began = performance.now(), long = Math.max(1, spread) * 1000;
   counter.textContent = "× 0";
   const tick = () => {
     if (!document.body.classList.contains(base)) return;
