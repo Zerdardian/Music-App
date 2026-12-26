@@ -14,6 +14,8 @@ wasn't kept.
   a break (its minutes, its text and its music) and the end of the music (one last song, fade out now), as in the menu of the moon.
   While it runs: the time left, −1 / +1 / +5 minutes, the songs with when each one starts, Start now, Change… and Stop this; a break's
   text can be changed while it runs, and I'm back ends it. With clips: the clip that plays and ⏭ for the next one. - 1.28.0
+- A Polls & predictions dock inside OBS (OBS overlay 1.14.0 with Stream helper 1.17.0): start a saved one or a new one, follow the
+  votes, end it, say who won or give the points back. - 1.28.0
 - The remote control has moments, soon-start, soon-more, soon-now, soon-stop, soon-change, break-start, break-more, break-text,
   break-stop and ending (see control/moments.py). - 1.28.0
 
@@ -511,6 +513,9 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - The Break & countdown dock (/dock/break, needs Music Player 1.28.0): Starting soon, a break and the end of the music inside OBS, with
   the clip that plays (⏭ next clip, with Stream helper), whether the microphone is muted for it, and whether the stream starts in OBS
   when the countdown ends. Narrow: only the time, +1 / +5 and the main button.
+- The Polls & predictions dock (/dock/polls, needs Stream helper 1.17.0): tabs Poll and Prediction, the saved ones with Start, a new
+  one (2 to 5 answers, or 10 for a prediction), the votes live, Stop now / Throw it away…, Close it now / It won / Give the points
+  back…, the last one with Again, and In OBS on or off.
 
 **1.13.0** (2026-12-26)
 - A new page Docks: the Music dock, a panel inside OBS (Docks › Custom Browser Docks, at /dock/music) that controls the player:

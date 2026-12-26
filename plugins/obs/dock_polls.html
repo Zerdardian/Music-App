@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<!-- The Polls & predictions dock: Stream helper's tool Polls inside OBS (Docks › Custom Browser Docks). It asks the player's remote control
+     (127.0.0.1:8765, as the Stream Deck does) and Stream helper answers (dock=polls, see its polldock.py). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Polls &amp; predictions</title>
+<style>
+  :root { --bg: #272a33; --panel: #1f2129; --line: #3a3d48; --ink: #dfe1e8; --muted: #9a9eac; --accent: #4f8ef7; --green: #2f9c5c; --gold: #e0b040; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 13px/1.35 "Segoe UI", sans-serif; overflow: hidden; }
+  body.big { font-size: 15px; }
+  [hidden] { display: none !important; }
+  #page { height: 100%; overflow-y: auto; padding: 6px 9px 10px; }
+  button { font: inherit; font-size: .92em; color: var(--ink); background: #3b3e4a; border: 0; border-radius: 4px; padding: 3px 9px; cursor: pointer; white-space: nowrap; }
+  body.big button { padding: 6px 12px; }
+  button:hover { background: #4a4e5c; }
+  button.main, button.tab.on { background: var(--accent); color: #fff; }
+  button:disabled { opacity: .45; cursor: default; }
+  input, select { font: inherit; font-size: .92em; color: var(--ink); background: var(--panel); border: 1px solid #444; border-radius: 3px; padding: 4px 7px; min-width: 0; }
+  input { width: 100%; }
+  input:focus, select:focus { outline: none; border-color: var(--accent); }
+  .head { font-size: .75em; font-weight: 700; color: var(--muted); letter-spacing: .04em; margin: 10px 0 4px; }
+  .row { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; margin-top: 5px; }
+  .grow { flex: 1; min-width: 0; }
+  .muted { color: var(--muted); font-size: .85em; }
+  #top { display: flex; gap: 4px; align-items: center; margin-bottom: 6px; }
+  #obs { background: transparent; color: var(--muted); font-size: .85em; padding: 2px 4px; }
+  #obs.on b { color: #57c98a; }
+  .badge { font-size: .72em; font-weight: 700; padding: 2px 6px; border-radius: 2px; background: var(--green); color: #111; }
+  .left { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .title { font-weight: 700; font-size: 1.02em; margin: 7px 0 3px; }
+  .saved { display: flex; gap: 6px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line); }
+  .bar { margin: 5px 0; }
+  .bar .line { display: flex; font-size: .9em; }
+  .bar .track { height: 6px; background: #444; border-radius: 3px; margin-top: 2px; }
+  .bar .fill { height: 6px; border-radius: 3px; background: var(--accent); }
+  .steps { display: flex; gap: 4px; font-size: .78em; margin: 2px 0 6px; }
+  .steps span { flex: 1; text-align: center; padding: 3px 0; background: #3b3e4a; border-radius: 3px; }
+  .steps span.on { background: var(--accent); }
+  .sides { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .side { flex: 1 1 40%; border: 1px solid; border-radius: 4px; padding: 6px; min-width: 0; }
+  .side .name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .side .pct { font-size: 1.5em; font-weight: 700; }
+  .won { display: flex; gap: 6px; align-items: center; padding: 6px; border: 1px solid; border-radius: 4px; margin-bottom: 5px; }
+  #told { color: var(--muted); font-size: .85em; min-height: 1.2em; margin-top: 8px; }
+  #closed { display: none; position: fixed; inset: 0; background: var(--bg); padding: 18px 14px; color: var(--muted); }
+  body.closed #closed { display: block; }
+  body.narrow .wide { display: none !important; }
+</style>
+</head>
+<body>
+<div id="page">
+  <div id="top"><button class="tab" data-kind="poll">Poll</button><button class="tab" data-kind="prediction">Prediction</button>
+    <span class="grow"></span><button id="obs" title="Show it in OBS (Stream helper's tool Polls › In OBS)"></button></div>
+  <div id="allow" class="row" hidden><span class="muted grow" id="why"></span><button id="allowbutton">Allow…</button></div>
+  <div id="body"></div>
+  <div id="told"></div>
+</div>
+<div id="closed">Stream helper isn't on, the player is closed, or its remote control is off (Settings › Controls › “Allow Stream Deck control”).
+  This dock needs Stream helper 1.17.0.<br><br>This dock connects by itself as soon as it can.</div>
+<script>
+const asked = new URLSearchParams(location.search);
+const API = "http://127.0.0.1:" + (/^\d+$/.test(asked.get("api") || "") ? asked.get("api") : "8765") + "/api/";
+if (asked.get("big") === "1") document.body.classList.add("big");
+const $ = id => document.getElementById(id);
+const COLORS = ["#4b8dff", "#f5509b", "#57c98a", "#e0b040", "#b07cff", "#5bc8ff", "#ff8a5b", "#9aa3b2", "#e05a5a", "#7fd1b9"];
+const MOST = {poll: 5, prediction: 10};
+let kind = localStorage.getItem("kind") === "prediction" ? "prediction" : "poll";
+let version = "", known = null, telling = null, waiting = null, shownKey = "";
+const forms = {};
+
+function element(tag, cls, text) {
+  const made = document.createElement(tag);
+  if (cls) made.className = cls;
+  if (text !== undefined) made.textContent = text;
+  return made;
+}
+function button(text, does, main) { const made = element("button", main ? "main" : "", text); made.onclick = does; return made; }
+function tell(text) {
+  $("told").textContent = text;
+  clearTimeout(telling);
+  telling = setTimeout(() => $("told").textContent = "", 6000);
+}
+const clock = s => Math.floor(Math.max(0, s) / 60) + ":" + String(Math.floor(Math.max(0, s) % 60)).padStart(2, "0");
+const n = v => v.toLocaleString("en");
+
+async function send(params) {
+  try {
+    const query = new URLSearchParams({dock: "polls", ...params});
+    const answer = await (await fetch(API + "plugin/streamhelper?" + query, {method: "POST", cache: "no-store"})).json();
+    if (answer.ok === false) tell(answer.error || "That didn't work");
+    setTimeout(tick, 150);
+    return answer.ok !== false;
+  } catch (e) { tell("The player didn't answer"); return false; }
+}
+
+// ------------------------------------------------------------ a new one (kept while the dock redraws)
+function form(of) {
+  if (forms[of]) return forms[of];
+  const box = element("div"), question = element("input"), answers = element("div"), takes = element("select");
+  question.placeholder = "The question"; question.maxLength = of === "poll" ? 60 : 45;
+  const add = () => {
+    if (answers.children.length >= MOST[of]) return;
+    const one = element("input"); one.placeholder = "An answer"; one.maxLength = 25; one.style.marginTop = "4px";
+    answers.append(one);
+  };
+  add(); add();
+  const more = button("+ An answer", () => { add(); answers.lastChild.focus(); });
+  const values = () => ({kind: of, title: question.value, answers: [...answers.children].map(one => one.value).join("\n"), seconds: takes.value});
+  const start = button("Start", async () => { if (await send({do: "start", ...values()})) clear(); }, true);
+  const save = button("Save for later", () => send({do: "save", ...values()}));
+  const clear = () => { question.value = ""; answers.replaceChildren(); add(); add(); };
+  const line = element("div", "row");
+  line.append(more, element("span", "grow"), element("span", "muted", of === "poll" ? "Takes" : "Choose for"), takes);
+  const end = element("div", "row");
+  end.append(element("span", "grow"), save, start);
+  box.append(element("div", "head", "A NEW ONE"), question, answers, line, end);
+  box.takes = takes;
+  return forms[of] = box;
+}
+
+function saved(of) {
+  const list = known[of].saved;
+  if (!list.length) return [];
+  return [element("div", "head", "SAVED"), ...list.map(one => {
+    const row = element("div", "saved"), text = element("span", "grow");
+    text.append(one.title, element("br"), element("span", "muted", one.answers + " answers · " + one.takes));
+    row.append(text, button("Start", () => send({do: "saved", id: one.id})));
+    return row;
+  })];
+}
+
+function winnerText(one) {
+  if (one.state === "gone") return "thrown away";
+  if (one.state === "back") return "the points were given back";
+  const wins = one.answers.filter(a => one.wins.includes(a.id));
+  const best = wins.length ? wins : one.total ? [one.answers.reduce((a, b) => b.votes > a.votes ? b : a)] : [];
+  return best.length ? "👑 " + best.map(a => a.title).join(", ") + " (" + best[0].percent + "%)" : "no votes";
+}
+function last(one) {
+  const box = element("div");
+  box.append(element("div", "head", "THE LAST ONE"), element("div", "muted", one.title + " · " + winnerText(one)));
+  const row = element("div", "row");
+  row.append(button("Again", () => send({do: "again", kind})));
+  box.append(row);
+  return box;
+}
+
+function pollRunning(one) {
+  const parts = [], top = element("div", "row");
+  top.append(element("span", "badge", "RUNNING"), element("span", "grow"), element("span", "left", clock(one.ends - Date.now() / 1000)));
+  parts.push(top, element("div", "title", one.title));
+  const most = Math.max(...one.answers.map(a => a.votes));
+  for (const answer of one.answers) {
+    const bar = element("div", "bar"), line = element("div", "line"), track = element("div", "track"), fill = element("div", "fill");
+    line.append(element("span", "grow", (answer.votes && answer.votes === most ? "👑 " : "") + answer.title), element("span", "muted", n(answer.votes) + " · " + answer.percent + "%"));
+    fill.style.width = answer.percent + "%";
+    track.append(fill); bar.append(line, track); parts.push(bar);
+  }
+  parts.push(element("div", "muted", n(one.total) + " votes"));
+  const row = element("div", "row");
+  row.append(button("Stop now", () => send({do: "end", kind: "poll", how: "stop"})), element("span", "grow"),
+             button("Throw it away…", () => { if (confirm("End the poll and show nobody how it ended, also not on Twitch?")) send({do: "end", kind: "poll", how: "gone"}); }));
+  parts.push(row);
+  return parts;
+}
+
+function steps(at) {
+  const box = element("div", "steps");
+  ["1. They choose", "2. You play", "3. Who won?"].forEach((t, i) => box.append(element("span", i === at ? "on" : "", t)));
+  return box;
+}
+const back = one => button("Give the points back…", () => { if (confirm("Stop “" + one.title + "”, and give everybody their channel points back?")) send({do: "end", kind: "prediction", how: "back"}); });
+function predictionRunning(one) {
+  const parts = [steps(one.state === "open" ? 0 : 1)];
+  const top = element("div", "row");
+  top.append(element("span", "title grow", one.title), element("span", "left", one.state === "open" ? clock(one.ends - Date.now() / 1000) : ""));
+  parts.push(top);
+  if (one.state === "open") {
+    const sides = element("div", "sides");
+    one.answers.forEach((answer, i) => {
+      const side = element("div", "side"), color = COLORS[i % COLORS.length];
+      side.style.borderColor = color; side.style.background = color + "22";
+      const name = element("div", "name", answer.title); name.style.color = color;
+      side.append(name, element("div", "pct", answer.percent + "%"), element("div", "muted", "🪙 " + n(answer.votes) + (answer.viewers ? " · 👥 " + n(answer.viewers) : "")));
+      sides.append(side);
+    });
+    parts.push(sides);
+    const row = element("div", "row");
+    row.append(button("Close it now", () => send({do: "end", kind: "prediction", how: "close"}), true), element("span", "grow"), back(one));
+    parts.push(row);
+  } else {
+    parts[0] = steps(2);
+    const people = one.answers.reduce((s, a) => s + a.viewers, 0);
+    parts.push(element("div", "muted", "Closed · " + (people ? n(people) + " people · " : "") + n(one.total) + " points"));
+    one.answers.forEach((answer, i) => {
+      const row = element("div", "won"), color = COLORS[i % COLORS.length];
+      row.style.borderColor = color;
+      const name = element("span", "grow"), b = element("b", "", answer.title); b.style.color = color;
+      name.append(b, " · " + (answer.viewers ? n(answer.viewers) + " people" : n(answer.votes) + " points"));
+      row.append(name, button("It won", () => { if (confirm("“" + answer.title + "” won?")) send({do: "end", kind: "prediction", how: "won", winner: answer.id}); }, true));
+      parts.push(row);
+    });
+    const row = element("div", "row");
+    row.append(element("span", "grow"), back(one));
+    parts.push(row);
+  }
+  return parts;
+}
+
+function draw() {
+  for (const tab of document.querySelectorAll(".tab")) tab.classList.toggle("on", tab.dataset.kind === kind);
+  const mine = known[kind], one = mine.now, running = one && !one.over;
+  $("obs").replaceChildren("In OBS ", element("b", "", mine.show ? "● on" : "○ off"));
+  $("obs").classList.toggle("on", mine.show);
+  $("allow").hidden = !mine.why;
+  $("why").textContent = mine.why;
+  $("allowbutton").hidden = !known.allow;
+  const key = JSON.stringify([kind, mine, known.allow]);
+  if (key === shownKey && !running) return;
+  shownKey = key;
+  const parts = [];
+  if (running) parts.push(...(kind === "poll" ? pollRunning(one) : predictionRunning(one)));
+  else {
+    if (mine.starting) parts.push(element("div", "muted", "Starting…"));
+    parts.push(...saved(kind));
+    const box = form(kind);
+    const takes = box.takes, picked = takes.value;
+    if (!takes.options.length || takes.dataset.k !== JSON.stringify(mine.takes)) {
+      takes.replaceChildren(...mine.takes.map(([s, t]) => new Option(t, s)));
+      takes.dataset.k = JSON.stringify(mine.takes);
+      takes.value = picked || (kind === "poll" ? "60" : "120");
+    }
+    parts.push(box);
+  }
+  if (one && one.over) parts.push(last(one));
+  const active = document.activeElement;
+  $("body").replaceChildren(...parts);
+  if (active && $("body").contains(active)) active.focus();
+  if (known.told) tell(known.told);
+}
+
+for (const tab of document.querySelectorAll(".tab")) tab.onclick = () => { kind = tab.dataset.kind; localStorage.setItem("kind", kind); shownKey = ""; draw(); };
+$("obs").onclick = () => send({do: "show", kind, on: known[kind].show ? 0 : 1});
+$("allowbutton").onclick = () => send({do: "allow"});
+
+const narrow = () => document.body.classList.toggle("narrow", innerWidth < 260);
+addEventListener("resize", narrow);
+narrow();
+
+async function tick() {
+  clearTimeout(waiting);
+  try {
+    const answer = await (await fetch(API + "read/streamhelper?" + new URLSearchParams({dock: "polls", v: version}), {cache: "no-store"})).json();
+    if (answer.ok === false) throw new Error(answer.error);
+    document.body.classList.remove("closed");
+    if (!answer.same) { version = answer.v; known = answer; }
+    if (known) draw();
+  } catch (e) {
+    document.body.classList.add("closed");
+    version = "";
+  }
+  waiting = setTimeout(tick, 1000);
+}
+tick();
+</script>
+</body>
+</html>

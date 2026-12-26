@@ -361,7 +361,9 @@ class OverlayWindow:
                                               "⛔ block the song or the viewer."),
                 ("break", "BREAK & COUNTDOWN", "“Starting soon…”, a break and the end of the music, as in the menu of the moon: start "
                                                "it, give it more time (or less), change the break's text, and “I'm back”. Needs Music "
-                                               "Player 1.28.0.")):
+                                               "Player 1.28.0."),
+                ("polls", "POLLS & PREDICTIONS", "Start a saved poll or prediction, or a new one; the votes as they come in; stop it, close "
+                                                 "it, say who won or give the points back; on or off in OBS. Needs Stream helper 1.17.0.")):
             self._heading(page, heading)
             ttk.Label(page, wraplength=WIDTH, justify="left", text=text).pack(anchor="w")
             self.dock_links[name] = self._link_row(page, lambda name=name: self._dock_link(name),
