@@ -33,6 +33,7 @@ class Alerts:
         self._number = int(time.time())         # (OBS keeps the page open when the player restarts)
         self._lines = {}        # box (see box_key) -> [the alert, when it began, until when]: each box shows one at a time
         self._hype = None       # the bar of a hype train (only part "events"): see hype()
+        self._hype_box = ""     # which box shows it (see box_key)
         self.look = {"size": "large", "from": "left"}
         self.examples = None    # a function of that plugin: [{"name", "group", "color"}], sounds that the Styling page can show
 
@@ -121,7 +122,7 @@ class Alerts:
     @staticmethod
     def show_takes():
         """What show() takes since 1.13.0, so a plugin knows it can send it (not to an older one)."""
-        return ("gift",)
+        return ("gift", "hype_box")
 
     def show(self, title, text="", user="", icon="♪", picture=None, color="", seconds=3.0, roll=(), rare=False, variation="card",
              group="", bits=0, show_bits=True, kind="", card=None, video=None, only_video=False, box="", video_from=0.0,
@@ -182,12 +183,12 @@ class Alerts:
                 line[0] = None
                 self.refresh()
 
-    def hype(self, bar):
+    def hype(self, bar, box=""):
         """The bar of a hype train at the top of this source (only the alerts of Stream helper, /events), or None: it slides away.
         bar: {"stage" ("run", or "end": what it reached), "level", "percent" (to the next level), "left" (seconds), "top" ([name, what
         they gave], at most two), "record" (the level to beat, 0: not shown), "shared" (a shared train), "where" ("top", "left" (top left),
         "right" or "bottom"), "shows" ("all": also the top two; "short": level and time), "title", "line" and "under" (at the end)}.
-        A link with ?hype=off never shows it."""
+        A link with ?hype=off never shows it. box: which source shows it (see box_key): the first one, at first."""
         if bar is not None:
             bar = {"stage": "end" if bar.get("stage") == "end" else "run", "level": int(bar.get("level") or 1),
                    "percent": max(0, min(100, int(bar.get("percent") or 0))), "left": max(0, int(bar.get("left") or 0)),
@@ -196,18 +197,21 @@ class Alerts:
                    "where": bar.get("where") if bar.get("where") in ("top", "left", "right", "bottom") else "top",
                    "shows": "short" if bar.get("shows") == "short" else "all", "title": str(bar.get("title") or "Hype train")[:30],
                    "line": str(bar.get("line") or "")[:80], "under": str(bar.get("under") or "")[:120]}
-        if bar != self._hype:
-            self._hype = bar
+        box = self.plugin.server.box_of(self.part, box)
+        if bar != self._hype or box != self._hype_box:
+            self._hype, self._hype_box = bar, box
             self.refresh()
 
     def refresh(self):
         now = time.monotonic()
         base = {"look": self.look, "colors": self.plugin.colors, "style": self.plugin.style_number(self.part),
                 "variations": {one: self.base(one) for one in self.variations}}
-        for box in {"", *self._lines}:
+        states, own = self.plugin.server.states, self.part + "#"
+        known = {key[len(own):] for key in states if key.startswith(own)}         # (also a box that only had the bar, so it goes there)
+        for box in {"", self._hype_box, *self._lines, *known}:
             alert, began, until = self._lines.get(box) or (None, 0.0, 0.0)
             if alert is not None and now >= until:
                 alert = self._lines[box][0] = None
             about = {} if alert is None else {**alert, "age": round(now - began, 2)}
             self.plugin.server.states[self.part + ("#" + box if box else "")] = {"on": alert is not None, **base, **about,
-                                                                                 **({"hype": self._hype} if self._hype and not box else {})}
+                                                                                 **({"hype": self._hype} if self._hype and box == self._hype_box else {})}

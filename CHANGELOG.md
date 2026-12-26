@@ -25,6 +25,7 @@ wasn't kept.
   show a present that opens. - 1.27.0
 - Present rain: one present for each gifted sub (at most 200), falling over a longer time for more; in a corner the text is in front. - 1.27.0
 - Present rain with names: ten at a time land and open, stay a moment and fall away for the next ten (up to 50 names). - 1.27.0
+- The bar of a hype train can show in another box of Stream helper's alert source (?box=2), with Stream helper 1.16.0. - 1.27.0
 
 ### 1.26.0 (2026-12-25)
 - “Ready to go live?” in Stream helper 1.13.0 can see, with OBS overlay 1.12.0, which of its sources OBS has open, the scene
