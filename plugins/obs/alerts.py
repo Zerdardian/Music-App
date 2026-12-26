@@ -118,9 +118,14 @@ class Alerts:
         return self.page + "?preview" + "".join(f"&{key}={quote(value, safe=',+')}" for key, value in values.items() if value)
 
     # ------------------------------------------------------------ showing one
+    @staticmethod
+    def show_takes():
+        """What show() takes since 1.13.0, so a plugin knows it can send it (not to an older one)."""
+        return ("gift",)
+
     def show(self, title, text="", user="", icon="♪", picture=None, color="", seconds=3.0, roll=(), rare=False, variation="card",
              group="", bits=0, show_bits=True, kind="", card=None, video=None, only_video=False, box="", video_from=0.0,
-             motion=None, fit="whole", clear=False):
+             motion=None, fit="whole", clear=False, gift=None):
         """Show one, instead of the one that's there. text: the line under it, with {user} where their name goes;
         picture: (bytes, its kind, such as "image/png") instead of the icon; roll: names that roll by first; rare: gold, with
         sparks; variation: one of self.variations; group: of the sound, for the CSS; bits: how many
@@ -132,10 +137,12 @@ class Alerts:
         {"in", "out" (each one of MOVES), "time" (seconds)}, or None: as its variation does (it goes when its video ends); fit: "whole"
         (all of the video, the box has its shape) or "fill" (16:9, the edges cut off); clear: the video is see-through (a WebM
         with its green screen taken out: nothing is drawn behind it); box: which source shows it (see box_key), each box shows its own alerts.
+        gift: of gifted subs, for the looks made for them: {"from" (who gave), "to" (who got one), "names" (who got them, at most 10),
+        "number" (how many), "open" (Present rain: the presents open with the names)}.
         Returns its number, for end()."""
         if self.send_to is not None:
             return self.send_to.show(title, text, user, icon, picture, color, seconds, roll, rare, variation, group, bits, show_bits, kind, card,
-                                     video, only_video, box, video_from, motion, fit, clear)
+                                     video, only_video, box, video_from, motion, fit, clear, gift=gift)
         self._number += 1
         now = time.monotonic()
         box = self.plugin.server.box_of(self.part, box)
@@ -158,7 +165,10 @@ class Alerts:
                        "classes": list(filter(None, (kind or sound_class(title), group_class(group), "bits" if bits else ""))),
                        "roll": [str(name) for name in roll][:40],
                        "card": {key: (str(value)[:30] if key != "plus" else bool(value)) for key, value in (card or {}).items()
-                                if key in ("orb", "plate", "plus", "tint", "count")}}
+                                if key in ("orb", "plate", "plus", "tint", "count")},
+                       "gift": None if not gift else {"from": str(gift.get("from") or "")[:30], "to": str(gift.get("to") or "")[:30],
+                                                      "names": [str(name)[:25] for name in gift.get("names") or () if name][:10],
+                                                      "number": max(0, min(1000, int(gift.get("number") or 0))), "open": bool(gift.get("open"))}}
         self._lines[box] = [alert, now, now + seconds + (ROLL if roll else 0)]
         self.refresh()
         return self._number

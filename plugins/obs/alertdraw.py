@@ -80,6 +80,16 @@ class _Paper:
         self.pen.text(((x + size / 2) * K, (y + size / 2) * K), icon, font=_font(size * .5, text="♪"), fill="#ffffff", anchor="mm")
 
 
+def _present(paper, x, y, size, color, lid=0.0, ribbon="#ffd35c"):
+    """A present (as alert.html draws it): its lid lifted by so many times its size."""
+    top = size * .28
+    paper.box(x, y + top, size, size - top, size * .05, color)
+    paper.box(x + size * .43, y + top, size * .14, size - top, 0, ribbon)
+    up = y - lid * size
+    paper.box(x - size * .06, up, size * 1.12, top, size * .05, _mix(color, "#ffffff", .82))
+    paper.box(x + size * .43, up, size * .14, top, 0, ribbon)
+
+
 def _wide(text, user, size):
     return _font(size, "b", text + user).getlength(text.replace("{user}", user)) / K
 
@@ -186,6 +196,48 @@ def draw(size, base="card", title="Sad trombone", text="for {user}", user="Pixel
             pen.text(((180 + at) * K, (20 + at) * K), words, font=_pixel(20), fill=fill, anchor="mm")
         line = line.rotate(12, Image.BICUBIC, expand=True)
         paper.image.paste(line, (min(round(250 * K), paper.image.width - line.width + round(40 * K)), round(70 * K)), line)
+    elif base == "giftbox":
+        _present(paper, 218, 88, 64, own, .2)
+        for x, y, c in ((196, 84, "#ffd35c"), (300, 78, "#57c98a"), (230, 70, "#9b6bff"), (284, 96, "#ffffff"), (182, 112, "#57c98a"), (316, 116, "#ffd35c")):
+            paper.box(x, y, 7, 7, 1, c)
+        font = _font(26, "b", title)
+        paper.pen.text((250 * K, 24 * K), _short(title, font, 440 * K), font=font, fill=INK, anchor="mm", stroke_width=round(1 * K), stroke_fill="#0006")
+        paper.pen.text((250 * K, 50 * K), _short(text.replace("{user}", user), _font(15, "", text), 440 * K), font=_font(15, "", text), fill="#ffe1ef", anchor="mm")
+    elif base == "fromto":
+        for x, name, who, color in ((40, "FROM", user or "Someone", "#ffd35c"), (300, "TO", "NightOwl", own)):
+            paper.box(x, 44, 160, 66, 8, BACK)
+            paper.box(x, 44, 160, 5, 2, color)
+            paper.pen.text(((x + 80) * K, 66 * K), name, font=_font(11), fill="#b4b6ba", anchor="mm")
+            paper.pen.text(((x + 80) * K, 90 * K), _short(who, _font(19, "b", who), 150 * K), font=_font(19, "b", who), fill=color, anchor="mm")
+        for x in range(208, 296, 12):
+            paper.box(x, 76, 6, 2, 0, "#ffffff99")
+        _present(paper, 236, 48, 28, own)
+    elif base == "confetti":
+        paper.pen.polygon([(round(a * K), round(b * K)) for a, b in ((0, 150), (12, 160), (60, 118), (46, 106))], fill="#555b6a")
+        paper.pen.polygon([(round(a * K), round(b * K)) for a, b in ((500, 150), (488, 160), (440, 118), (454, 106))], fill="#555b6a")
+        for i, (x, y) in enumerate(((70, 96), (92, 70), (118, 48), (140, 30), (100, 30), (430, 96), (408, 70), (382, 48), (360, 30), (400, 26))):
+            paper.box(x, y, 6, 10, 1, ("#ff5fa2", "#ffd35c", "#57c98a", "#9b6bff", "#ffffff")[i % 5])
+        paper.pen.text((250 * K, 52 * K), _short(title.upper(), _font(15, "b", title), 300 * K), font=_font(15, "b", title), fill="#ffd35c", anchor="mm")
+        words = text.replace("{user}", user)
+        paper.pen.text((250 * K, 90 * K), _short(words, _font(32, "l", words), 320 * K), font=_font(32, "l", words), fill=INK, anchor="mm",
+                       stroke_width=round(1.5 * K), stroke_fill="#0008")
+    elif base in ("rain", "raincorner", "rainthird"):
+        spots = ((20, 10, 26, "#ff5fa2"), (90, 46, 20, "#9b6bff"), (150, 4, 28, "#57c98a"), (330, 20, 24, "#ff5fa2"), (400, 60, 20, "#ffb347"),
+                 (440, 8, 26, "#57c98a"), (60, 110, 22, "#ffb347"), (380, 112, 24, "#9b6bff"), (250, 0, 18, "#ffb347"))
+        if base == "raincorner":
+            paper.box(300, 50, 190, 104, 10, "#0e1016", "#ffffff33", 1)
+            spots = ((310, 58, 18, "#ff5fa2"), (350, 100, 16, "#9b6bff"), (455, 60, 18, "#57c98a"), (440, 120, 16, "#ffb347"))
+        elif base == "rainthird":
+            paper.box(0, 104, 500, 56, 0, "#0e1016")
+            spots = ((200, 110, 18, "#ff5fa2"), (280, 124, 16, "#9b6bff"), (360, 108, 20, "#57c98a"), (440, 120, 16, "#ffb347"))
+        for x, y, size_, color in spots:
+            _present(paper, x, y, size_, color)
+        where = {"rain": (250, 62, 96, 54), "raincorner": (395, 90, 122, 38), "rainthird": (110, 130, 130, 40)}[base]
+        font = _font(where[3], "l", "× 25")
+        paper.pen.text((where[0] * K, where[1] * K), "× 25", font=font, fill="#ffd35c", anchor="mm", stroke_width=round(1.5 * K), stroke_fill="#a0601a")
+        if base != "rainthird":
+            words = text.replace("{user}", user)
+            paper.pen.text((where[0] * K, where[2] * K), _short(words, _font(14, "b", words), 180 * K), font=_font(14, "b", words), fill=INK, anchor="mm")
     elif base in ("trading", "spire"):
         x = 196
         if base == "trading":

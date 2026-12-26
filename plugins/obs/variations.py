@@ -1,4 +1,4 @@
-"""The variations of an alert: how it's put together and comes in. Twelve are in alert.html; the user can make their own, which start
+"""The variations of an alert: how it's put together and comes in. Eighteen are in alert.html (six of them made for gifted subs); the user can make their own, which start
 as one of those, with CSS for the class of their name. The class of a variation is its id.
 
 One of the user's is {"id", "name", "base"}. They're kept in the settings, as their CSS is on the Styling page; a style
@@ -11,7 +11,8 @@ import re
 HERE = os.path.dirname(os.path.abspath(__file__))
 READY = {"card": "Card", "unlocked": "Unlocked", "bubble": "Speech bubble", "banner": "Banner", "letters": "Big letters",
          "line": "News line", "neon": "Neon", "popup": "Pop-up window", "stamp": "Stamp", "trading": "Trading card", "spire": "Spire card",
-         "blocky": "Blocky"}
+         "blocky": "Blocky", "giftbox": "Gift box", "rain": "Present rain", "raincorner": "Present rain, in a corner",
+         "rainthird": "Present rain, lower third", "fromto": "From → To", "confetti": "Confetti cannon"}
 # Names that mean something else in alert.html.
 TAKEN = {*READY, "left", "right", "top", "bottom", "large", "small", "rolling", "rare", "shown", "still", "preview", "own", "one", "bits", "plus",
          "tint-red", "tint-green", "tint-blue", "tint-purple", "tint-orange",

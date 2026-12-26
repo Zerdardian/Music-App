@@ -19,6 +19,10 @@ wasn't kept.
 - A Sound effects dock (with Sound effects 1.7.0) and a Song requests dock (with Twitch 1.13.0) inside OBS. Plugins can play a song
   that waits in Up next now (api.play_up_next). - 1.27.0
 - The remote control (Stream Deck) has up-next, up-next-remove, up-next-move, moods and play-mood. - 1.27.0
+- New alert looks for gifted subs (OBS overlay 1.13.0): Gift box (a present opens, who got it comes out), Present rain (full
+  screen, in a corner or as a lower third; the number counts up, and full screen can open the presents with who got them), From → To
+  and Confetti cannon. In a gift alert, Card, Banner, Neon, Blocky, Trading card, Stamp, Pop-up window, Speech bubble and Unlocked
+  show a present that opens. - 1.27.0
 
 ### 1.26.0 (2026-12-25)
 - “Ready to go live?” in Stream helper 1.13.0 can see, with OBS overlay 1.12.0, which of its sources OBS has open, the scene

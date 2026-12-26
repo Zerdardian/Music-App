@@ -294,6 +294,129 @@ html body.blocky.headline #text { position: absolute; right: -3rem; bottom: -2.6
 html body.blocky.headline #text b { color: var(--yellow); }
 @keyframes splash { from { transform: rotate(-12deg); } to { transform: rotate(-12deg) scale(1.12); } }
 
+/* a present, drawn (ours): in gifted subs it's the picture of the other looks, and the looks below are made of it. Its size is its
+   font-size; --c its colour (the tint), --r its ribbon. .open: the lid pops off. */
+.present { position: relative; display: block; width: 1em; height: 1em; flex: none; --c: var(--gift, var(--own)); --r: #ffd35c; }
+.present i { position: absolute; display: block; }
+.present .box { left: 0; right: 0; bottom: 0; height: .72em; background: var(--c); border-radius: .05em; box-shadow: inset 0 -.08em 0 rgb(0 0 0 / .18); }
+.present .band { left: .43em; width: .14em; bottom: 0; height: .72em; background: var(--r); }
+.present .lid { left: -.06em; right: -.06em; top: 0; height: .28em; background: color-mix(in srgb, var(--c) 82%, #fff); border-radius: .05em;
+                transform-origin: 8% 100%; }
+.present .lid::after { content: ""; position: absolute; left: .49em; width: .14em; top: 0; bottom: 0; background: var(--r); }
+.present .lid::before { content: ""; position: absolute; left: .36em; top: -.17em; width: .4em; height: .2em; border: .06em solid var(--r);
+                        border-bottom: none; border-radius: .2em .2em 0 0; }
+.present.open .lid { animation: lid .55s var(--at, .55s) cubic-bezier(.3, 1.5, .5, 1) forwards; }
+@keyframes lid { to { transform: translate(-.05em, -.2em) rotate(-16deg); } }
+#picture.present-in { background: rgb(0 0 0 / .28); }
+#picture.present-in .present { font-size: var(--p, 4.4rem); margin-top: calc(var(--p, 4.4rem) * .12); }
+html body:is(.banner, .bubble, .popup) #picture.present-in { background: none; }
+html body.banner { --p: 6rem; }
+html body.popup { --p: 4.2rem; }
+html body.bubble { --p: 6.6rem; }
+html body.unlocked { --p: 5.6rem; }
+html body.trading { --p: 5rem; }
+html body.neon { --p: 6rem; }
+html body.small { --p: 2.4rem; }
+html body.neon #picture.present-in { display: flex; width: 8rem; height: 8rem; background: none; box-shadow: none; }
+html body.neon .present i { background: none; border: .035em solid var(--c); box-shadow: 0 0 .06em var(--c), 0 0 .16em var(--c), inset 0 0 .08em var(--c); }
+html body.neon .present .band, html body.neon .present .lid::after { display: none; }
+html body.neon .present .lid::before { border-color: var(--c); filter: drop-shadow(0 0 .06em var(--c)); }
+html body.stamp.gift #label { display: block; font-size: 1.6rem; font-weight: 800; letter-spacing: .3rem; color: var(--own); }
+html body.blocky #picture.present-in { background: #8b8b8b; }
+html body.blocky #picture.present-in canvas { width: 80%; height: 80%; image-rendering: pixelated; }
+
+/* variation: giftbox. A present bounces in, the lid pops off and who got it rises out of it, with a little confetti. */
+html body.giftbox #panel { flex-direction: column-reverse; gap: 7rem; padding: 0; border: none; background: none; box-shadow: none; text-align: center;
+                           text-shadow: 0 .2rem .6rem #000a; transform: none; }
+html body.giftbox #picture { width: auto; height: auto; overflow: visible; background: none; border-radius: 0; font-size: 12rem; }
+html body.giftbox.shown #picture { animation: drop .8s cubic-bezier(.3, 1.4, .5, 1) backwards; }
+@keyframes drop { from { opacity: 0; transform: translateY(-24rem) rotate(-14deg); } 60% { opacity: 1; } }
+html body.giftbox #words { display: flex; flex-direction: column; align-items: center; opacity: 0; transform: translateY(5rem) scale(.6); }
+html body.giftbox.shown #words { opacity: 1; transform: none; transition: opacity .4s ease 1s, transform .6s cubic-bezier(.3, 1.4, .5, 1) 1s; }
+html body.giftbox #title { font-size: 4.4rem; font-weight: 800; color: #fff; }
+html body.giftbox #text { font-size: 2rem; color: #ffe1ef; }
+html body.giftbox #text b { color: #fff; font-weight: 700; }
+.bit { position: absolute; width: 1rem; height: 1rem; pointer-events: none; animation: bit 1.1s var(--at, 1s) cubic-bezier(.2, .8, .4, 1) both; }
+@keyframes bit { from { opacity: 1; transform: translate(0, 0) rotate(0); } 80% { opacity: 1; }
+                 to { opacity: 0; transform: translate(var(--x), var(--y)) rotate(var(--turn)); } }
+
+/* variation: fromto. Two name cards, who gives and who gets: a present flies along the line from one to the other. */
+#fromto { display: none; }
+html body.fromto #panel { flex-direction: column; gap: 1.6rem; padding: 0; border: none; background: none; box-shadow: none; text-align: center; }
+html body.fromto #picture, html body.fromto #title { display: none; }
+html body.fromto #fromto { display: flex; align-items: center; }
+html body.fromto .who { width: 22rem; padding: 1.4rem 1rem; border-radius: 1rem; background: rgb(var(--back) / .93); border-top: .5rem solid var(--c);
+                        --c: #ffd35c; transition: box-shadow .5s ease; }
+html body.fromto .who.to { --c: var(--gift, var(--own)); }
+html body.fromto .who small { display: block; font-size: 1.4rem; letter-spacing: .3rem; color: var(--soft); }
+html body.fromto .who b { display: block; font-size: 2.8rem; font-weight: 800; color: var(--c); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html body.fromto .path { position: relative; width: 14rem; height: 6rem; }
+html body.fromto .path::before { content: ""; position: absolute; left: 1rem; right: 1rem; top: 50%; border-top: .3rem dashed #ffffff88; }
+html body.fromto .path .present { position: absolute; left: 0; top: .6rem; font-size: 4.4rem; }
+html body.fromto.shown .path .present { animation: fly 1.5s .6s ease-in-out both; }
+@keyframes fly { 0% { left: 0; transform: none; } 50% { transform: translateY(-2.4rem) rotate(12deg); } 100% { left: calc(100% - 4.4rem); transform: none; } }
+html body.fromto.shown .who { animation: glow 1.2s 2.1s ease-out both; }
+@keyframes glow { 30% { box-shadow: 0 0 2.4rem var(--c); } }
+html body.fromto #text { font-size: 2rem; color: #ddd; text-shadow: 0 .2rem .6rem #000a; }
+html body.fromto #words { opacity: 0; }
+html body.fromto.shown #words { opacity: 1; transition: opacity .5s ease 2.2s; }
+html body.fromto.shown #panel { animation: in .5s ease backwards; }
+@keyframes in { from { opacity: 0; transform: scale(.85); } }
+
+/* variation: confetti. Two cannons in the bottom corners fire confetti over the source; the title small, the text big in the middle. */
+#gifts { position: fixed; inset: 0; pointer-events: none; overflow: hidden; opacity: 0; transition: opacity .5s ease; }
+body.shown #gifts { opacity: 1; transition: none; }
+html body.confetti #panel { flex-direction: column; gap: .4rem; padding: 0; border: none; background: none; box-shadow: none; text-align: center;
+                            transform: scale(.4); transition: opacity .3s ease .3s, transform .6s cubic-bezier(.3, 1.5, .5, 1) .3s; }
+html body.confetti.shown #panel { transform: none; }
+html body.confetti #picture { display: none; }
+html body.confetti #title { font-size: 2rem; font-weight: 700; letter-spacing: .5rem; text-transform: uppercase; color: #ffd35c; text-shadow: 0 .2rem .6rem #000a; }
+html body.confetti #text { font-size: 5rem; font-weight: 900; line-height: 1.15; color: #fff; text-shadow: 0 .3rem 0 #0006, 0 .6rem 1.6rem #000a; }
+html body.confetti #text b { color: #fff; font-weight: 900; }
+.cannon { position: absolute; bottom: 1.4rem; width: 9rem; height: 4.2rem; border-radius: .8rem; background: linear-gradient(#6a7080, #454a57);
+          box-shadow: inset 0 -.5rem 0 #0004; }
+.cannon.l { left: -1.4rem; transform: rotate(-35deg); transform-origin: 0 100%; }
+.cannon.r { right: -1.4rem; transform: rotate(35deg); transform-origin: 100% 100%; }
+.shown .cannon { animation: kick .25s var(--at, .2s) ease-out 3; }
+@keyframes kick { 50% { translate: 0 .6rem; } }
+.piece { position: absolute; bottom: 4rem; width: .8rem; height: 1.4rem; border-radius: .15rem; }
+
+/* variation: rain, raincorner and rainthird. Presents fall, more for more subs; the number counts up. With the names
+   (full only: "open"), each of the first ten lands, opens and shows who got it. */
+html body:is(.rain, .raincorner, .rainthird) #panel { flex-direction: column; gap: .2rem; padding: 0; border: none; background: none; box-shadow: none;
+                                                     text-align: center; transform: scale(.6); transition: opacity .3s ease, transform .5s cubic-bezier(.3, 1.5, .5, 1); }
+html body:is(.rain, .raincorner, .rainthird).shown #panel { transform: none; }
+html body:is(.rain, .raincorner, .rainthird) #picture { display: none; }
+html body:is(.rain, .raincorner, .rainthird) #title { font-size: 9rem; font-weight: 900; line-height: 1.05; color: #ffd35c; overflow: visible;
+                                                     text-shadow: 0 .5rem 0 #a0601a, 0 1rem 2.4rem #000a; font-variant-numeric: tabular-nums; }
+html body:is(.rain, .raincorner, .rainthird) #text { font-size: 2.6rem; font-weight: 700; color: #fff; text-shadow: 0 .3rem 1rem #000; }
+html body:is(.rain, .raincorner, .rainthird) #text b { color: #fff; }
+#more { display: none; font-size: 2.2rem; font-weight: 700; color: #e8dcff; text-shadow: 0 .3rem 1rem #000; }
+html body.rain #more.has { display: block; animation: more .6s var(--at, 3s) ease both; }
+@keyframes more { from { opacity: 0; } }
+html body.raincorner #gifts { inset: auto 3% 4% auto; width: 36%; height: 44%; border-radius: 1.6rem; background: rgb(14 16 22 / .55);
+                              border: .2rem solid #ffffff22; }
+html body.raincorner #panel { position: fixed; right: 3%; bottom: 4%; width: 36%; height: 44%; margin: 0; justify-content: center; }
+html body.raincorner #title { font-size: 6rem; }
+html body.raincorner #text { font-size: 1.9rem; white-space: normal; }
+html body.rainthird #gifts { inset: auto 0 0 0; height: 30%; background: linear-gradient(0deg, rgb(14 16 22 / .8), rgb(14 16 22 / 0)); }
+html body.rainthird #panel { position: fixed; left: 4%; bottom: 3%; margin: 0; flex-direction: row; align-items: baseline; gap: 2rem; }
+html body.rainthird #title { font-size: 6rem; }
+.falling { position: absolute; top: 0; }
+.tag { position: absolute; left: 50%; bottom: 112%; transform: translateX(-50%) scale(.3); opacity: 0; padding: .1em .7em; border-radius: 1em;
+       background: rgb(29 31 39 / .93); border: .08em solid var(--c); font-size: .3em; font-weight: 700; color: #fff; white-space: nowrap;
+       animation: tag .45s var(--at) cubic-bezier(.3, 1.6, .5, 1) forwards; }
+@keyframes tag { to { opacity: 1; transform: translateX(-50%); } }
+/* (small: the new looks in one line, as a card) */
+html body.small:is(.giftbox, .fromto, .confetti, .rain, .raincorner, .rainthird) #panel { position: static; width: auto; height: auto; flex-direction: row;
+  align-items: center; padding: .5rem 1.4rem .5rem .5rem; background: var(--fill); border: var(--edge); text-align: left; transform: none; animation: none; }
+html body.small:is(.giftbox, .fromto, .confetti, .rain, .raincorner, .rainthird) #words { opacity: 1; transform: none; }
+html body.small:is(.giftbox, .fromto, .confetti, .rain, .raincorner, .rainthird) #title { display: block; font-size: 1.8rem; letter-spacing: 0;
+  text-transform: none; color: var(--title); text-shadow: none; }
+html body.small:is(.giftbox, .fromto, .confetti, .rain, .raincorner, .rainthird) #text { font-size: 1.5rem; color: var(--ink-soft); text-shadow: none; }
+html body.small:is(.giftbox, .fromto, .confetti, .rain, .raincorner, .rainthird) #picture { display: flex; font-size: 2.6rem; animation: none; }
+html body.small #gifts, html body.small #fromto, html body.small #more { display: none !important; }
+
 #cost, #plate { display: none; position: absolute; align-items: center; justify-content: center; }
 #cost { left: -1.4rem; top: -1.4rem; width: 4.4rem; height: 4.4rem; background: radial-gradient(circle at 40% 35%, #ff8a5a, #c0301a 65%, #6b140a);
         clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); font-size: 2.2rem; font-weight: 800;
@@ -368,11 +491,14 @@ html.preview { background: linear-gradient(120deg, #35506b, #6b4a63 55%, #97724f
 <div id="panel">
   <div id="cost"></div><div id="plate"></div>
   <div id="picture"></div>
+  <div id="fromto"><div class="who from"><small>FROM</small><b></b></div><div class="path"></div><div class="who to"><small>TO</small><b></b></div></div>
   <div id="words">
     <div id="label"></div>
     <div id="run"><div class="one"><div id="bits" hidden></div><div id="title"></div><div id="text"></div></div></div>
+    <div id="more"></div>
   </div>
 </div>
+<div id="gifts"></div>
 <div id="hype" class="hype"><div class="row"><span class="train">🚂</span><span class="name"></span><span class="level"></span><span class="record"></span>
   <span class="shared">Shared</span><span class="time"></span></div><div class="track"><div class="fill"></div></div>
   <div class="under"><span class="percent"></span><span class="top"></span></div></div>
@@ -397,12 +523,18 @@ html.preview { background: linear-gradient(120deg, #35506b, #6b4a63 55%, #97724f
 const $ = id => document.getElementById(id);
 const SIZE = [500, 160], ROLL = 1.4, BITS = "#a970ff";
 const LABELS = { unlocked: "Sound unlocked", line: "Just in", trading: "Sound" };
-const KINDS = { follow: ["new_follower", "Follow", "♥"], sub: ["new_sub", "Sub", "★"], gift: ["gifted_subs", "Gift", "★"],
+const KINDS = { follow: ["new_follower", "Follow", "♥"], sub: ["new_sub", "Sub", "★"], gift: ["gift", "Gift", "★"],
                 raid: ["raid", "Raid", "⚑"], bits: ["bits", "Bits", "◆"], goal: ["goal_reached", "Goal", "✓"] };
 // Blocky: its shape for each kind. (Gifts from 10 and Bits from 1000 are a challenge too.)
 const BLOCKY = { follow: "joined", sub: "toast", gift: "toast", goal: "toast", raid: "challenge", bits: "slot" };
 const HEADS = { goal: "Goal reached!", toast: "Advancement made!", challenge: "Challenge complete!" };
-const TALL = ["spire", "trading"];           // cards: they need more room than one line
+const TALL = ["spire", "trading", "giftbox", "fromto", "confetti", "rain", "raincorner", "rainthird"];    // they need more room than one line
+// Gifted subs: the looks there are get a present as their picture; these are made of presents (see gifts()).
+const PRESENT_IN = ["card", "unlocked", "bubble", "banner", "neon", "popup", "trading", "blocky"];
+const RAINS = ["rain", "raincorner", "rainthird"], TINT = { red: "#e0505a", green: "#57c98a", blue: "#4f8fe0", purple: "#9b6bff", orange: "#ffb347" };
+const COLORS = ["#ff5fa2", "#9b6bff", "#57c98a", "#ffb347"];
+// Where the presents with a name land, in % of the source: around the middle, where the number is.
+const SPOTS = [[5, 13], [20, 35], [8, 62], [31, 83], [70, 13], [85, 35], [77, 79], [90, 60], [25, 10], [54, 85]];
 const asked = new URLSearchParams(location.search), preview = asked.has("preview");
 const PATH = location.pathname.replace(/\/+$/, "");
 const PART = PATH.endsWith("/events") ? "/events" : PATH.endsWith("/league/alerts") || PATH.endsWith("/leaguealerts") ? "/league/alerts" : "/alert";    // (the alerts of Stream helper have their own)
@@ -584,6 +716,134 @@ function extras(state) {
   for (const tint of ["green", "blue", "purple", "orange", "red"]) document.body.classList.toggle("tint-" + tint, card.tint === tint);
   if (base === "popup") $("label").textContent = (kind ? about[0] : state.title.toLowerCase().replace(/\W+/g, "_").slice(0, 24) || "alert") + ".exe";
   if (base === "trading") $("label").textContent = kind ? about[1] : "Sound";
+  if (base === "stamp" && kind === "gift") $("label").textContent = "🎁 GIFTED 🎁";
+}
+
+// ------------------------------------------------------------ gifted subs: presents
+function present(color, open, at) {
+  const box = document.createElement("div");
+  box.className = "present" + (open ? " open" : "");
+  if (color) box.style.setProperty("--c", color);
+  if (at !== undefined) box.style.setProperty("--at", at + "s");
+  for (const part of ["box", "band", "lid"]) { const piece = document.createElement("i"); piece.className = part; box.append(piece); }
+  return box;
+}
+
+// Blocky: a present of 6 × 6 pixels.
+function pixels(color) {
+  const canvas = document.createElement("canvas"), pen = canvas.getContext("2d");
+  canvas.width = canvas.height = 6;
+  ["..yy..", "cccccc", "ccyycc", "ccyycc", "ccyycc", "ccyycc"].forEach((row, y) => [...row].forEach((dot, x) => {
+    if (dot === ".") return;
+    pen.fillStyle = dot === "y" ? "#ffff55" : color;
+    pen.fillRect(x, y, 1, 1);
+  }));
+  return canvas;
+}
+
+function isGift(state) { return (state.classes || []).includes("gift"); }
+
+function confetti(count, from, at) {
+  const layer = $("gifts");
+  for (let i = 0; i < count; i++) {
+    const bit = document.createElement("div"), left = from === "l" || (from === "both" && i % 2 === 0);
+    bit.className = "piece";
+    bit.style.background = [...COLORS, "#ffd35c", "#ffffff"][i % 6];
+    const x = left ? innerWidth * .03 : innerWidth * .97, y = parseFloat(document.documentElement.style.fontSize) * 4;
+    layer.append(bit);
+    const wide = innerWidth * (.25 + Math.random() * .45) * (left ? 1 : -1), high = innerHeight * (.55 + Math.random() * .4), turn = 300 + Math.random() * 900;
+    bit.animate([{ left: x + "px", bottom: y + "px", rotate: "0deg", opacity: 1 },
+                 { left: x + wide * .7 + "px", bottom: y + high + "px", rotate: turn * .4 + "deg", opacity: 1, offset: .45, easing: "ease-in" },
+                 { left: x + wide + "px", bottom: y + high - innerHeight * .9 + "px", rotate: turn + "deg", opacity: 0 }],
+                { duration: 2600 + Math.random() * 1200, delay: (at + (i % 3) * .5 + Math.random() * .3) * 1000, easing: "cubic-bezier(.2, .7, .4, 1)", fill: "both" });
+  }
+}
+
+// The looks of gifted subs: what they are made of, each time one comes.
+function gifts(state) {
+  const layer = $("gifts"), gift = state.gift || {}, body = document.body, card = state.card || {};
+  const color = TINT[card.tint] || "", number = gift.number || parseInt(card.count, 10) || 0;
+  layer.replaceChildren();
+  $("more").replaceChildren();
+  $("more").classList.remove("has");
+  $("panel").querySelectorAll(".bit").forEach(bit => bit.remove());
+  body.style.setProperty("--gift", color || "var(--own)");
+  const box = $("picture");
+  box.classList.remove("present-in");
+  if (film) return;
+  if (base === "giftbox") {
+    box.classList.remove("own");
+    box.replaceChildren(present(color, true, .7));
+    if (gift.to) title(gift.to);
+    for (let i = 0; i < 14; i++) {
+      const bit = document.createElement("div"), angle = -Math.PI * (.1 + .8 * i / 13);
+      bit.className = "bit";
+      bit.style.cssText = `left: calc(50% - .5rem); bottom: 9rem; background: ${[...COLORS, "#ffd35c", "#fff"][i % 6]}; --at: .8s; ` +
+        `--x: ${(Math.cos(angle) * (9 + Math.random() * 8)).toFixed(1)}rem; --y: ${(Math.sin(angle) * (8 + Math.random() * 8)).toFixed(1)}rem; ` +
+        `--turn: ${Math.round(Math.random() * 540)}deg`;
+      $("panel").append(bit);
+    }
+  } else if (base === "fromto") {
+    $("fromto").querySelector(".from b").textContent = gift.from || state.user || "Someone";
+    $("fromto").querySelector(".to b").textContent = gift.to || (number > 1 ? number + " viewers" : "someone");
+    $("fromto").querySelector(".path").replaceChildren(present(color, false));
+  } else if (base === "confetti") {
+    for (const side of ["l", "r"]) { const cannon = document.createElement("div"); cannon.className = "cannon " + side; layer.append(cannon); }
+    confetti(Math.min(120, 36 + number * 3), "both", .2);
+  } else if (RAINS.includes(base)) {
+    rain(state, gift, number, color);
+  } else if (isGift(state) && PRESENT_IN.includes(base)) {
+    box.classList.remove("own");
+    box.classList.add("present-in");
+    box.replaceChildren(base === "blocky" ? pixels(color || "#ff55ff") : present(color, true, .7));
+  }
+}
+
+// Present rain: presents fall over the whole source (or its corner or band); the number counts up. With the names, the first
+// ten land on SPOTS and open, each with a name on a tag.
+function rain(state, gift, number, color) {
+  const layer = $("gifts"), full = base === "rain", named = full && gift.open ? gift.names || [] : [];
+  const many = full ? Math.min(36, 8 + number) : Math.min(16, 5 + Math.ceil(number / 2)), size = full ? 6 : 4;
+  const colors = color ? [color, ...COLORS.filter(one => one !== color)] : COLORS;
+  for (let i = 0; i < many + named.length; i++) {
+    const name = named[i], fall = document.createElement("div"), tint = colors[i % colors.length];
+    const at = name !== undefined ? .3 + i * .35 : Math.random() * 2.4, turn = (Math.random() * 60 - 30).toFixed(0);
+    fall.className = "falling";
+    fall.style.cssText = `font-size: ${(name !== undefined ? 5.5 : size * (.7 + Math.random() * .5)).toFixed(1)}rem; --c: ${tint}`;
+    const gifted = present(tint, name !== undefined, at + 1);
+    fall.append(gifted);
+    layer.append(fall);
+    if (name !== undefined) {
+      const [x, y] = SPOTS[i % SPOTS.length], tag = document.createElement("div");
+      tag.className = "tag";
+      tag.textContent = name;
+      tag.style.setProperty("--at", at + 1.2 + "s");
+      fall.append(tag);
+      fall.style.left = x + "%";
+      fall.animate([{ top: "-12%", transform: `rotate(${turn}deg)` }, { top: y + "%", transform: "rotate(0)", offset: .75, easing: "ease-out" },
+                    { top: y - 3 + "%", transform: "rotate(0)", offset: .87, easing: "ease-in" }, { top: y + "%", transform: "rotate(0)" }],
+                   { duration: 1300, delay: at * 1000, easing: "ease-in", fill: "both" });
+    } else {
+      fall.style.left = (2 + Math.random() * 92).toFixed(1) + "%";
+      fall.animate([{ top: "-25%", transform: `rotate(${turn}deg)` }, { top: "110%", transform: `rotate(${-turn * 2}deg)` }],
+                   { duration: (full ? 2200 : 1700) + Math.random() * 900, delay: at * 1000, easing: "ease-in", fill: "both" });
+    }
+  }
+  if (!number) return;
+  const counter = $("title"), began = performance.now(), long = Math.min(3, 1 + number / 40) * 1000;
+  counter.textContent = "× 0";
+  const tick = () => {
+    if (!document.body.classList.contains(base)) return;
+    const part = Math.min(1, (performance.now() - began) / long);
+    counter.textContent = "× " + Math.round(number * (1 - Math.pow(1 - part, 2)));
+    if (part < 1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  if (named.length && number > named.length) {
+    $("more").textContent = `… and ${number - named.length} more 💜`;
+    $("more").classList.add("has");
+    $("more").style.setProperty("--at", .3 + named.length * .35 + 1.6 + "s");
+  }
 }
 
 function picture(state) {
@@ -598,7 +858,7 @@ function picture(state) {
     film.play().catch(() => {});
   } else if (state.picture) {
     const image = new Image();
-    image.onerror = () => { box.classList.remove("own"); box.textContent = state.icon; };
+    image.onerror = () => { if (box.contains(image)) { box.classList.remove("own"); box.textContent = state.icon; } };
     image.onload = () => { if (base === "blocky" && box.contains(image)) box.replaceChildren(blocks(image)); };
     image.src = PART + "/picture/" + state.picture;
     box.replaceChildren(image);
@@ -668,6 +928,7 @@ function result(state) {
   $("bits").hidden = !state.bits;
   $("bits").textContent = state.bits || "";
   blocky(state);
+  gifts(state);
   fit();
   run();
   if (state.rare) sparks();
