@@ -720,7 +720,7 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - The song that's playing as a wide bar, a card or only text, with colours from the cover. - 0.1.0
 
 ### Twitch
-**1.13.0** (2026-12-27)
+**1.13.0** (2026-12-26)
 - For the Song requests dock of OBS overlay 1.13.0 (needs Music Player 1.27.0): whether requests are open (and open or close them),
   the song that plays for a viewer, and the requests that wait, in the order of Up next, with who asked and how (!sr, points or
   Bits). ▶ plays one now, ✕ takes it out, ⛔ blocks the song, or the viewer (and takes out their songs).
