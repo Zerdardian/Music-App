@@ -16,6 +16,8 @@ wasn't kept.
   text can be changed while it runs, and I'm back ends it. With clips: the clip that plays and ⏭ for the next one. - 1.28.0
 - A Polls & predictions dock inside OBS (OBS overlay 1.14.0 with Stream helper 1.17.0): start a saved one or a new one, follow the
   votes, end it, say who won or give the points back. - 1.28.0
+- A Giveaway dock inside OBS (OBS overlay 1.14.0 with Stream helper 1.17.0): the giveaway with more room, its own rules this time,
+  find a name, the winner's answer in chat, the roll on stream again and mark a prize as given. - 1.28.0
 - The remote control has moments, soon-start, soon-more, soon-now, soon-stop, soon-change, break-start, break-more, break-text,
   break-stop and ending (see control/moments.py). - 1.28.0
 
@@ -516,6 +518,9 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - The Polls & predictions dock (/dock/polls, needs Stream helper 1.17.0): tabs Poll and Prediction, the saved ones with Start, a new
   one (2 to 5 answers, or 10 for a prediction), the votes live, Stop now / Throw it away…, Close it now / It won / Give the points
   back…, the last one with Again, and In OBS on or off.
+- The Giveaway dock (/dock/giveaway, needs Stream helper 1.17.0): open one with this time's rules (who, when joining closes), who
+  joined with Find a name and ✕, Close joining / Draw a winner / Done / Stop…, the winner with the time to answer and their chat since,
+  They answered ✓ / Draw again, The roll on stream again, and the last giveaways with Mark as given.
 
 **1.13.0** (2026-12-26)
 - A new page Docks: the Music dock, a panel inside OBS (Docks › Custom Browser Docks, at /dock/music) that controls the player:

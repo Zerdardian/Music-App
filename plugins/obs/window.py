@@ -363,7 +363,10 @@ class OverlayWindow:
                                                "it, give it more time (or less), change the break's text, and “I'm back”. Needs Music "
                                                "Player 1.28.0."),
                 ("polls", "POLLS & PREDICTIONS", "Start a saved poll or prediction, or a new one; the votes as they come in; stop it, close "
-                                                 "it, say who won or give the points back; on or off in OBS. Needs Stream helper 1.17.0.")):
+                                                 "it, say who won or give the points back; on or off in OBS. Needs Stream helper 1.17.0."),
+                ("giveaway", "GIVEAWAY", "The giveaway with more room than the tab in the Stream helper dock: the rules for this one, "
+                                         "everyone who joined (find a name), the winner and what they say in chat, the roll on stream "
+                                         "again, and marking a prize as given. Needs Stream helper 1.17.0.")):
             self._heading(page, heading)
             ttk.Label(page, wraplength=WIDTH, justify="left", text=text).pack(anchor="w")
             self.dock_links[name] = self._link_row(page, lambda name=name: self._dock_link(name),

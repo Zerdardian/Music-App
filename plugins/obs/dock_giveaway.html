@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<!-- The Giveaway dock: Stream helper's giveaway inside OBS (Docks › Custom Browser Docks), with more room than the tab Giveaway of the Stream
+     helper dock. It asks the player's remote control (127.0.0.1:8765, as the Stream Deck does) and Stream helper answers (dock=giveaway,
+     see its giveawaydock.py). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Giveaway</title>
+<style>
+  :root { --bg: #272a33; --panel: #1f2129; --line: #3a3d48; --ink: #dfe1e8; --muted: #9a9eac; --accent: #4f8ef7; --green: #2f9c5c; --gold: #e0b040; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 13px/1.35 "Segoe UI", sans-serif; overflow: hidden; }
+  body.big { font-size: 15px; }
+  [hidden] { display: none !important; }
+  #page { height: 100%; overflow-y: auto; padding: 6px 9px 10px; }
+  button { font: inherit; font-size: .92em; color: var(--ink); background: #3b3e4a; border: 0; border-radius: 4px; padding: 3px 9px; cursor: pointer; white-space: nowrap; }
+  body.big button { padding: 6px 12px; }
+  button:hover { background: #4a4e5c; }
+  button.main { background: var(--accent); color: #fff; }
+  button.given { background: var(--green); color: #fff; }
+  input, select { font: inherit; font-size: .92em; color: var(--ink); background: var(--panel); border: 1px solid #444; border-radius: 3px; padding: 4px 7px; min-width: 0; }
+  input:focus, select:focus { outline: none; border-color: var(--accent); }
+  .head { font-size: .75em; font-weight: 700; color: var(--muted); letter-spacing: .04em; margin: 10px 0 4px; }
+  .row { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; margin-top: 5px; }
+  .grow { flex: 1; min-width: 0; }
+  .muted { color: var(--muted); font-size: .85em; }
+  .rule { display: flex; gap: 6px; align-items: center; margin: 3px 0; font-size: .92em; }
+  .rule > span:first-child { width: 58px; color: var(--muted); flex: none; }
+  .badge { font-size: .72em; font-weight: 700; padding: 2px 6px; border-radius: 2px; color: #111; }
+  .badge.open { background: #57c98a; } .badge.closed { background: #9aa3b2; } .badge.drawn { background: var(--gold); }
+  .prize { font-weight: 700; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .person { display: flex; gap: 6px; align-items: center; padding: 3px 0; border-bottom: 1px solid var(--line); font-size: .92em; }
+  .person.won { color: var(--gold); }
+  .person button { background: transparent; color: #888; padding: 0 4px; }
+  .past { display: flex; gap: 6px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: .88em; }
+  .card { margin: 10px 0; padding: 10px; background: var(--panel); border-left: 3px solid var(--gold); border-radius: 3px; }
+  .card .name { font-size: 1.35em; font-weight: 700; }
+  .card .track { height: 4px; background: #444; margin-top: 6px; }
+  .card .fill { height: 4px; background: var(--gold); }
+  .said { font-size: .92em; padding: 4px 6px; background: #3a3a46; border-radius: 3px; margin-top: 3px; }
+  .said b { color: #b07cff; }
+  #told { color: var(--muted); font-size: .85em; min-height: 1.2em; margin-top: 8px; }
+  #closed { display: none; position: fixed; inset: 0; background: var(--bg); padding: 18px 14px; color: var(--muted); }
+  body.closed #closed { display: block; }
+  body.narrow .wide { display: none !important; }
+</style>
+</head>
+<body>
+<div id="page">
+  <div id="idle" hidden>
+    <div class="head">PRIZE</div>
+    <input id="prize" style="width: 100%" maxlength="100" placeholder="What they can win">
+    <div class="row"><select id="winners"></select><span class="grow"></span><button class="main" id="open">🎁 Open the giveaway</button></div>
+    <div class="head">THE RULES THIS TIME</div>
+    <div class="rule"><span>Who</span><select id="who"></select></div>
+    <div class="rule"><span>Closes</span><select id="closes"></select><input id="amount" type="number" min="1" style="width: 64px"><span class="muted" id="unit"></span></div>
+    <div class="rule" id="morerow"><span>More</span><span id="more"></span></div>
+    <div class="rule"><span>Join</span><span id="join"></span></div>
+    <div class="muted" style="margin-top: 4px">Changed here = only for this giveaway. The standard is in Stream helper › Giveaways › Rules.</div>
+  </div>
+  <div id="running" hidden></div>
+  <div id="pasts"></div>
+  <div id="told"></div>
+</div>
+<div id="closed">Stream helper isn't on, the player is closed, or its remote control is off (Settings › Controls › “Allow Stream Deck control”).
+  This dock needs Stream helper 1.17.0.<br><br>This dock connects by itself as soon as it can.</div>
+<script>
+const asked = new URLSearchParams(location.search);
+const API = "http://127.0.0.1:" + (/^\d+$/.test(asked.get("api") || "") ? asked.get("api") : "8765") + "/api/";
+if (asked.get("big") === "1") document.body.classList.add("big");
+const $ = id => document.getElementById(id);
+let version = "", known = null, telling = null, waiting = null, filled = false, find = "";
+
+function element(tag, cls, text) {
+  const made = document.createElement(tag);
+  if (cls) made.className = cls;
+  if (text !== undefined) made.textContent = text;
+  return made;
+}
+function button(text, does, cls) { const made = element("button", cls || "", text); made.onclick = does; return made; }
+function tell(text) {
+  $("told").textContent = text;
+  clearTimeout(telling);
+  telling = setTimeout(() => $("told").textContent = "", 6000);
+}
+const clock = s => Math.floor(Math.max(0, s) / 60) + ":" + String(Math.floor(Math.max(0, s) % 60)).padStart(2, "0");
+
+async function send(params) {
+  try {
+    const query = new URLSearchParams({dock: "giveaway", ...params});
+    const answer = await (await fetch(API + "plugin/streamhelper?" + query, {method: "POST", cache: "no-store"})).json();
+    if (answer.ok === false) tell(answer.error || "That didn't work");
+    setTimeout(tick, 150);
+    return answer.ok !== false;
+  } catch (e) { tell("The player didn't answer"); return false; }
+}
+
+// ------------------------------------------------------------ nothing runs: the next one
+function fill() {
+  const rules = known.rules;
+  $("winners").replaceChildren(...Array.from({length: known.most}, (_, i) => new Option(i ? (i + 1) + " winners" : "1 winner", i + 1)));
+  $("who").replaceChildren(...known.who.map(([value, text]) => new Option(text, value)));
+  $("closes").replaceChildren(...known.closes.map(([value, text]) => new Option(text.replace("…", "").replace(/\s+/g, " ").trim(), value)));
+  $("prize").value = known.prize;
+  $("winners").value = known.winners;
+  $("who").value = rules.who;
+  $("closes").value = rules.closes;
+  closes();
+  filled = true;
+}
+function closes() {
+  const how = $("closes").value, rules = known.rules;
+  $("amount").hidden = $("unit").hidden = how === "hand";
+  if (how !== "hand") {
+    $("amount").value = how === "minutes" ? rules.minutes : rules.people;
+    $("unit").textContent = how === "minutes" ? "minutes" : "people";
+  }
+}
+$("closes").onchange = closes;
+function drawIdle() {
+  if (!filled) fill();
+  const rules = known.rules, more = [];
+  if (rules.sub_times > 1) more.push("subs ×" + rules.sub_times);
+  if (rules.vip_times > 1) more.push("VIPs ×" + rules.vip_times);
+  $("morerow").hidden = !more.length;
+  $("more").textContent = more.join(", ");
+  $("join").textContent = [rules.word ? rules.word + " in chat" : "", rules.reward ? "the reward" : ""].filter(Boolean).join(" or ") || "—";
+}
+$("open").onclick = () => {
+  const how = $("closes").value, params = {do: "start", prize: $("prize").value, winners: $("winners").value, who: $("who").value, closes: how};
+  if (how !== "hand") params[how] = $("amount").value;
+  send(params);
+};
+$("prize").onkeydown = e => { if (e.key === "Enter") $("open").click(); };
+
+// ------------------------------------------------------------ one runs
+function people(now) {
+  const box = element("div"), wanted = find.trim().toLowerCase(), won = new Set(now.won);
+  const shown = now.people.filter(one => !wanted || one.name.toLowerCase().includes(wanted));
+  for (const one of shown) {
+    const row = element("div", "person" + (won.has(one.name) ? " won" : ""));
+    row.append(element("span", "grow", (won.has(one.name) ? "🏆 " : "") + one.name), element("span", "muted", one.label),
+               button("✕", () => { if (confirm("Take " + one.name + " out of the giveaway?")) send({do: "remove", login: one.login}); }));
+    row.lastChild.title = "Take " + one.name + " out";
+    box.append(row);
+  }
+  if (!now.people.length) box.append(element("div", "muted", now.state === "open" ? "Nobody joined yet." : "Nobody joined."));
+  else if (!shown.length) box.append(element("div", "muted", "Nobody with that name."));
+  return box;
+}
+let findBox = null;
+function finder() {
+  if (!findBox) {
+    findBox = element("input");
+    findBox.placeholder = "🔍 Find a name";
+    findBox.style.width = "100%";
+    findBox.oninput = () => { find = findBox.value; draw(); findBox.focus(); };
+  }
+  return findBox;
+}
+function stop() { return button("Stop…", () => { if (confirm("Stop the giveaway? Nobody (more) wins.")) send({do: "stop"}); }); }
+
+function drawRunning(now) {
+  const parts = [], drawn = now.state === "waiting" || now.state === "decide";
+  const head = element("div", "row");
+  head.append(element("span", "badge " + (now.state === "open" ? "open" : drawn ? "drawn" : "closed"), now.state === "open" ? "OPEN" : drawn ? "DRAWN" : "CLOSED"),
+              element("span", "prize", now.prize));
+  parts.push(head);
+  const rules = now.rules;
+  parts.push(element("div", "muted", (now.state === "open" ? "open for " + clock(now.open_for) + (now.left !== null ? " · closes in " + clock(now.left) : "") + " · " : "") +
+    now.count + " joined · " + now.chances + (now.chances === 1 ? " chance" : " chances") + " · " + now.winners + (now.winners === 1 ? " winner" : " winners") +
+    (now.won.length ? " · won: " + now.won.join(", ") : "")));
+  const steps = element("div", "row");
+  if (now.state === "open") steps.append(button("Close joining", () => send({do: "close"})), button("Draw a winner", () => send({do: "draw"}), "main"), element("span", "grow"), stop());
+  if (now.state === "closed") steps.append(button("Draw a winner", () => send({do: "draw"}), "main"), button("Done", () => send({do: "done"})), element("span", "grow"), stop());
+  if (drawn) {
+    const card = element("div", "card");
+    card.append(element("div", "name", "🏆 " + now.winner));
+    if (now.state === "waiting") {
+      card.append(element("div", "muted", "waiting for an answer in chat… " + clock(now.left || 0)));
+      const track = element("div", "track"), fill = element("div", "fill");
+      fill.style.width = (rules.answer ? Math.min(100, 100 * (now.left || 0) / rules.answer) : 0) + "%";
+      track.append(fill); card.append(track);
+    } else card.append(element("div", "muted", "didn't answer in time"));
+    parts.push(card);
+  } else if (now.drawn) {
+    const card = element("div", "card");
+    card.append(element("div", "name", "🏆 " + now.drawn), element("div", "muted", "won"));
+    parts.push(card);
+  }
+  if (now.drawn && (drawn || now.chat.length)) {
+    parts.push(element("div", "head", "THEIR CHAT SINCE"));
+    if (!now.chat.length) parts.push(element("div", "muted", "Nothing yet."));
+    for (const text of now.chat) { const said = element("div", "said"); said.append(element("b", "", now.drawn), ": " + text); parts.push(said); }
+  }
+  if (drawn) {
+    const answer = element("div", "row");
+    answer.append(button("They answered ✓", () => send({do: "answered"}), "main"), button("Draw again", () => send({do: "again"})));
+    parts.push(answer);
+  }
+  if (now.drawn) {
+    const roll = element("div", "row");
+    roll.append(button("▶ The roll on stream again", () => send({do: "roll"})));
+    if (drawn) roll.append(element("span", "grow"), stop());
+    parts.push(roll);
+  }
+  if (now.state === "waiting") parts.push(element("div", "muted", rules.no_answer === "again" ?
+    "At 0:00 someone else is drawn." : "At 0:00 it asks you: draw again, or wait longer."));
+  if (!drawn) parts.push(steps);
+  if (!drawn) {
+    parts.push(element("div", "head", "WHO JOINED · " + now.count), finder(), people(now));
+  }
+  return parts;
+}
+
+function drawPast() {
+  const box = $("pasts"), parts = [];
+  if (!known.now && known.past.length) {
+    parts.push(element("div", "head", "LAST GIVEAWAYS"));
+    known.past.forEach((one, index) => {
+      const row = element("div", "past"), text = element("span", "grow");
+      text.append(one.prize, element("br"), element("span", "muted", one.winners.length ? "🏆 " + one.winners.join(", ") : "nobody won"));
+      row.append(text);
+      if (one.winners.length) row.append(one.given ? button("Given ✓", () => send({do: "given", index, on: 0}), "given")
+                                                 : button("Mark as given", () => send({do: "given", index, on: 1})));
+      parts.push(row);
+    });
+  }
+  box.replaceChildren(...parts);
+}
+
+function draw() {
+  const now = known.now;
+  $("idle").hidden = !!now;
+  $("running").hidden = !now;
+  if (!now) drawIdle();
+  else {
+    filled = false;
+    const active = document.activeElement;
+    $("running").replaceChildren(...drawRunning(now));
+    if (active === findBox) findBox.focus();
+  }
+  drawPast();
+  if (known.told) tell(known.told);
+}
+
+const narrow = () => document.body.classList.toggle("narrow", innerWidth < 260);
+addEventListener("resize", narrow);
+narrow();
+
+async function tick() {
+  clearTimeout(waiting);
+  try {
+    const answer = await (await fetch(API + "read/streamhelper?" + new URLSearchParams({dock: "giveaway", v: version}), {cache: "no-store"})).json();
+    if (answer.ok === false) throw new Error(answer.error);
+    document.body.classList.remove("closed");
+    if (!answer.same) { version = answer.v; known = answer; }
+    else if (known && known.now) {               // (the clock goes on)
+      if (known.now.left !== null) known.now.left = Math.max(0, known.now.left - 1);
+      known.now.open_for += 1;
+    }
+    if (known) draw();
+  } catch (e) {
+    document.body.classList.add("closed");
+    version = "";
+  }
+  waiting = setTimeout(tick, 1000);
+}
+tick();
+</script>
+</body>
+</html>
