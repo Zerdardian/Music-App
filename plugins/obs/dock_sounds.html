@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<!-- The Sound effects dock: the pads of Sound effects inside OBS (Docks › Custom Browser Docks). It asks the player's remote control
+     (127.0.0.1:8765, as the Stream Deck does) for the sounds of Sound effects, and plays them there (see Sound effects' sounddock.py). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sound effects</title>
+<style>
+  :root { --bg: #272a33; --panel: #1f2129; --ink: #dfe1e8; --muted: #9a9eac; --accent: #4f8ef7; --green: #2f6b4c; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 13px/1.4 "Segoe UI", sans-serif; overflow: hidden; }
+  body.big { font-size: 15px; }
+  [hidden] { display: none !important; }
+  #page { display: flex; flex-direction: column; height: 100%; padding: 6px 8px; gap: 6px; }
+  button { font: inherit; font-size: .92em; color: var(--ink); background: #3b3e4a; border: 0; border-radius: 4px; padding: 3px 9px; cursor: pointer; white-space: nowrap; }
+  body.big button { padding: 6px 12px; }
+  button:hover { background: #4a4e5c; }
+  #groups { display: flex; gap: 4px; flex-wrap: wrap; }
+  #groups button { background: transparent; color: var(--muted); padding: 1px 8px; font-size: .85em; border: 1px solid #444; border-radius: 10px; }
+  #groups button.on { color: var(--ink); border-color: var(--ink); }
+  #groups button .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
+  #pads { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(2, 1fr); grid-auto-rows: min-content; align-content: start; gap: 6px; }
+  @media (min-width: 360px) { #pads { grid-template-columns: repeat(3, 1fr); } }
+  @media (min-width: 480px) { #pads { grid-template-columns: repeat(4, 1fr); } }
+  @media (min-width: 640px) { #pads { grid-template-columns: repeat(5, 1fr); } }
+  .pad { min-height: 52px; padding: 6px; font-weight: 600; white-space: normal; line-height: 1.2; display: flex; flex-direction: column;
+         align-items: center; justify-content: center; gap: 4px; text-shadow: 0 1px 2px #0008; position: relative; overflow: hidden; }
+  body.big .pad { min-height: 64px; font-size: 1.05em; }
+  .pad:hover { filter: brightness(1.15); }
+  .pad:active { transform: scale(.97); }
+  .pad img { width: 52px; height: 52px; object-fit: contain; border-radius: 4px; }
+  body.big .pad img { width: 68px; height: 68px; }
+  .pad.playing { box-shadow: 0 0 0 2px #fff inset; }
+  .pad .bar { position: absolute; left: 0; bottom: 0; height: 3px; background: #fff; }
+  #empty { color: var(--muted); grid-column: 1 / -1; padding: 6px 2px; }
+  #now { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  @media (max-width: 340px) { #now #playing { flex-basis: 100%; } #now #playing:empty { display: none; } }
+  #playing { flex: 1; min-width: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #playing b { color: var(--ink); }
+  #viewers.on { background: var(--green); }
+  #viewers.on:hover { background: #38805b; }
+  #told { color: var(--muted); font-size: .85em; min-height: 1.2em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #closed { display: none; position: fixed; inset: 0; background: var(--bg); padding: 18px 14px; color: var(--muted); }
+  body.closed #closed { display: block; }
+  body.narrow .wide { display: none !important; }
+</style>
+</head>
+<body>
+<div id="page">
+  <div id="groups"></div>
+  <div id="pads"></div>
+  <div id="told"></div>
+  <div id="now"><span id="playing"></span><button id="stop" title="Stop every sound (what's paid for with Bits still plays)">■ Stop</button>
+    <button id="viewers" title="Can viewers play sounds: their rewards, Power-ups and commands"></button></div>
+</div>
+<div id="closed">Sound effects isn't on, the player is closed, or its remote control is off (Settings › Controls › “Allow Stream Deck control”).<br><br>
+  This dock connects by itself as soon as it can.</div>
+<script>
+const asked = new URLSearchParams(location.search);
+const API = "http://127.0.0.1:" + (/^\d+$/.test(asked.get("api") || "") ? asked.get("api") : "8765") + "/api/";
+if (asked.get("big") === "1") document.body.classList.add("big");
+const $ = id => document.getElementById(id);
+let version = "", known = null, group = localStorage.getItem("group") || "", telling = null, viewers = true;
+const pictures = {}, asking = new Set();
+
+function element(tag, cls, text) {
+  const made = document.createElement(tag);
+  if (cls) made.className = cls;
+  if (text !== undefined) made.textContent = text;
+  return made;
+}
+
+function tell(text) {
+  $("told").textContent = text;
+  clearTimeout(telling);
+  telling = setTimeout(() => $("told").textContent = "", 5000);
+}
+
+async function send(params) {
+  try {
+    const query = new URLSearchParams({dock: "sounds", ...params});
+    const answer = await (await fetch(API + "plugin/soundeffects?" + query, {method: "POST", cache: "no-store"})).json();
+    if (answer.ok === false) tell(answer.error || "That didn't work");
+    setTimeout(tick, 120);
+    return answer.ok !== false;
+  } catch (e) { return false; }
+}
+
+async function getPicture(sound) {
+  if (asking.has(sound.pic)) return;
+  asking.add(sound.pic);
+  try {
+    const answer = await (await fetch(API + "read/soundeffects?" + new URLSearchParams({dock: "sounds", picture: sound.id}), {cache: "no-store"})).json();
+    if (answer.picture) { pictures[sound.pic] = answer.picture; if (known) draw(); }
+  } catch (e) { asking.delete(sound.pic); }
+}
+
+function drawGroups() {
+  if (group && !known.groups.some(g => g.name === group)) group = "";
+  const chips = [{name: "", label: "All"}, ...known.groups.map(g => ({name: g.name, label: g.name, color: g.color}))];
+  $("groups").replaceChildren(...chips.map(chip => {
+    const button = element("button", chip.name === group ? "on" : "");
+    if (chip.color) { const dot = element("span", "dot"); dot.style.background = chip.color; button.append(dot); }
+    button.append(chip.label);
+    button.onclick = () => { group = chip.name; localStorage.setItem("group", group); drawGroups(); draw(); };
+    return button;
+  }));
+}
+
+function draw() {
+  const shown = known.sounds.filter(s => !group || s.groups.includes(group));
+  $("pads").replaceChildren(...shown.map(sound => {
+    const pad = element("button", "pad");
+    pad.dataset.id = sound.id;
+    pad.style.background = sound.color;
+    const link = sound.pic && pictures[sound.pic];
+    if (sound.pic && !link) getPicture(sound);
+    if (link) { const img = element("img"); img.src = link; img.alt = ""; pad.append(img); }
+    pad.append(element("span", "", sound.name));
+    pad.title = sound.name + (sound.group ? " · " + sound.group : "");
+    pad.onclick = () => send({do: "play", id: sound.id});
+    return pad;
+  }));
+  if (!shown.length) $("pads").append(element("div", "", known.sounds.length ? "No sounds in this group." : "No sounds yet: add them in Sound effects."));
+  if (!shown.length) $("pads").lastChild.id = "empty";
+}
+
+const clock = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+function drawNow(answer) {
+  const now = answer.now;
+  $("playing").replaceChildren();
+  if (now) {
+    $("playing").append("▶ ", element("b", "", now.name), " · " + clock(now.at));
+    if (answer.waiting) $("playing").append(` · ${answer.waiting} waiting`);
+  } else if (answer.waiting) $("playing").append(`${answer.waiting} waiting`);
+  for (const pad of $("pads").querySelectorAll(".pad")) {
+    const on = now && pad.dataset.id === now.id;
+    pad.classList.toggle("playing", !!on);
+    let bar = pad.querySelector(".bar");
+    if (on && now.length) {
+      if (!bar) { bar = element("span", "bar"); pad.append(bar); }
+      bar.style.width = Math.min(100, 100 * now.at / now.length) + "%";
+    } else if (bar) bar.remove();
+  }
+  viewers = answer.viewers;
+  $("viewers").textContent = "Chat sounds: " + (viewers ? "on" : "off");
+  $("viewers").classList.toggle("on", viewers);
+  if (answer.told) tell(answer.told);
+}
+
+$("stop").onclick = () => send({do: "stop"});
+$("viewers").onclick = () => send({do: "viewers", on: viewers ? 0 : 1});
+
+const narrow = () => document.body.classList.toggle("narrow", innerWidth < 260);
+addEventListener("resize", narrow);
+narrow();
+
+let waiting = null;
+async function tick() {
+  clearTimeout(waiting);
+  try {
+    const answer = await (await fetch(API + "read/soundeffects?" + new URLSearchParams({dock: "sounds", v: version}), {cache: "no-store"})).json();
+    if (answer.ok === false) throw new Error(answer.error);
+    document.body.classList.remove("closed");
+    if (!answer.same) { version = answer.v; known = answer; drawGroups(); draw(); }
+    drawNow(answer);
+  } catch (e) {
+    document.body.classList.add("closed");
+    version = "";
+  }
+  waiting = setTimeout(tick, 600);
+}
+tick();
+</script>
+</body>
+</html>

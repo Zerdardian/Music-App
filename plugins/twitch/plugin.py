@@ -34,6 +34,7 @@ from .likes import Likes, count as like_count
 from .played import Played
 from .points import REWARDS, Points
 from .questions import LONGEST as LONGEST_QUESTION, MOST as MOST_QUESTIONS, STANDARD, Questions, useful
+from .requestdock import RequestDock
 from .requests import Requests, named
 from .texts import MOST_AT_ONCE, ON_ITS_OWN, TEXTS, Said, Texts, fill
 from .viewers import SAME, Badges
@@ -1056,6 +1057,8 @@ def activate(api):
     api.add_secret("secret.dat", "Twitch: the Client secret", connection)
     api.add_song_menu("Not for song requests", _plugin.blocked.menu)
     api.add_block("requests", "Song requests", lambda block: RequestsBlock(_plugin, block), place="side", height=200)
+    dock = RequestDock(_plugin)              # the Song requests dock in OBS (requestdock.py)
+    api.add_remote(dock.read, dock.act)
 
 
 def deactivate(api):

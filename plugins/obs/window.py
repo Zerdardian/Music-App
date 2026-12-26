@@ -354,7 +354,11 @@ class OverlayWindow:
                 ("chat", "CHAT", "Your Twitch chat: reply, delete, timeout, on stream; send a message or an announcement; the ad that's "
                                  "coming and what's read aloud. Needs Stream helper 1.16.0."),
                 ("helper", "STREAM HELPER", "Events (a shoutout for a raid, thank a sub or Bits, tick off a reward, an alert again) and "
-                                            "Quick: buttons of your choice. Needs Stream helper 1.16.0.")):
+                                            "Quick: buttons of your choice. Needs Stream helper 1.16.0."),
+                ("sounds", "SOUND EFFECTS", "Your sounds as pads, by group (with their pictures); what plays, ■ Stop, and chat sounds "
+                                            "on or off. Needs Sound effects 1.7.0."),
+                ("requests", "SONG REQUESTS", "Open or close requests; the songs that wait, with who asked: ▶ play now, ✕ take out, "
+                                              "⛔ block the song or the viewer.")):
             self._heading(page, heading)
             ttk.Label(page, wraplength=WIDTH, justify="left", text=text).pack(anchor="w")
             self.dock_links[name] = self._link_row(page, lambda name=name: self._dock_link(name),
@@ -370,9 +374,6 @@ class OverlayWindow:
                   text="It uses the player's remote control, the same as the Stream Deck: Settings › Controls › “Allow Stream Deck control” "
                        "has to be on. Only this computer can reach it. While the player is closed, the dock says so, and comes back by "
                        "itself.").pack(anchor="w", pady=(10, 0))
-        self._heading(page, "MORE DOCKS")
-        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
-                  text="Sound effects and Song requests come in a next update.").pack(anchor="w")
         self._fill_docks()
 
     def _dock_link(self, name):

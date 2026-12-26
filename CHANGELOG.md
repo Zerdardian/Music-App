@@ -16,6 +16,8 @@ wasn't kept.
   time out and put on stream, a message or announcement to send, and the ad, what's read aloud and the message on stream on top. - 1.27.0
 - A Stream helper dock inside OBS (OBS overlay 1.13.0 with Stream helper 1.16.0), with its tab Events: a shoutout for a raid,
   thank a sub or Bits in chat, tick off a reward, an alert again; and Quick, buttons of your own choice. - 1.27.0
+- A Sound effects dock (with Sound effects 1.7.0) and a Song requests dock (with Twitch 1.13.0) inside OBS. Plugins can play a song
+  that waits in Up next now (api.play_up_next). - 1.27.0
 - The remote control (Stream Deck) has up-next, up-next-remove, up-next-move, moods and play-mood. - 1.27.0
 
 ### 1.26.0 (2026-12-25)
@@ -506,6 +508,11 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
   Snooze, Marker, Shield mode, Pause everything, Chat in OBS, the credits, song requests and more, your commands, and a reward or
   timer to turn on or off (green while it's on). Big buttons, at least 2 in a row; a reward of Sound effects shows the picture of its
   sound (Sound effects 1.7.0), grey while it's off.
+- The Sound effects dock (/dock/sounds, needs Sound effects 1.7.0): your sounds as big pads in the colour of their group (with the
+  sound's picture when it has one), chips for each group, what plays and how far, ■ Stop, and “Chat sounds: on/off” (whether viewers
+  can play sounds).
+- The Song requests dock (/dock/requests, needs Twitch 1.13.0): “Requests: open/closed”, the song that plays for a viewer and those
+  that wait, with ▶ play now, ✕ take out and ⛔ block the song or the viewer.
 
 **1.12.0** (2026-12-25)
 - The OBS password is named as something to fill in again after restoring a backup on another computer (it's never in a backup).
@@ -713,6 +720,11 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - The song that's playing as a wide bar, a card or only text, with colours from the cover. - 0.1.0
 
 ### Twitch
+**1.13.0** (2026-12-27)
+- For the Song requests dock of OBS overlay 1.13.0 (needs Music Player 1.27.0): whether requests are open (and open or close them),
+  the song that plays for a viewer, and the requests that wait, in the order of Up next, with who asked and how (!sr, points or
+  Bits). ▶ plays one now, ✕ takes it out, ⛔ blocks the song, or the viewer (and takes out their songs).
+
 **1.12.0** (2026-12-25)
 - Hype trains, for Stream helper 1.14.0: when one begins, goes on and ends (with the top helpers, the time left and your channel's
   all-time high). Twitch asks for one more permission (“seeing hype trains”) when it's turned on.

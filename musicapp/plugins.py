@@ -602,6 +602,16 @@ class PluginAPI:
             app._queue_changed()
         return len(new)
 
+    def play_up_next(self, path):
+        """Play a song that waits in Up next now: it goes first, and the player goes to the next song. False if it isn't
+        waiting there (app 1.27.0 or newer)."""
+        app = self._app
+        if path not in app.up_next or path not in app.meta:
+            return False
+        app.move_queued(path, app.up_next[0])
+        app.next()
+        return True
+
     def remove_from_up_next(self, paths):
         app, paths = self._app, set(paths)
         if paths & set(app.up_next):

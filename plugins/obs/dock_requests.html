@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<!-- The Song requests dock: the song requests of the plugin Twitch inside OBS (Docks › Custom Browser Docks). It asks the player's
+     remote control (127.0.0.1:8765, as the Stream Deck does) for them, and sends the buttons there (see the plugin Twitch's requestdock.py). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Song requests</title>
+<style>
+  :root { --bg: #272a33; --panel: #1f2129; --ink: #dfe1e8; --muted: #9a9eac; --accent: #4f8ef7; --green: #2f6b4c; --red: #7a2c35; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 13px/1.4 "Segoe UI", sans-serif; overflow: hidden; }
+  body.big { font-size: 15px; }
+  [hidden] { display: none !important; }
+  #page { display: flex; flex-direction: column; height: 100%; padding: 6px 8px; gap: 6px; }
+  button { font: inherit; font-size: .92em; color: var(--ink); background: #3b3e4a; border: 0; border-radius: 4px; padding: 3px 9px; cursor: pointer; white-space: nowrap; }
+  body.big button { padding: 6px 12px; }
+  button:hover { background: #4a4e5c; }
+  #top { display: flex; align-items: center; gap: 6px; }
+  #open { padding: 6px 12px; font-weight: 600; }
+  #open.on { background: var(--green); }
+  #open.on:hover { background: #38805b; }
+  #open.off { background: var(--red); }
+  #count { flex: 1; color: var(--muted); text-align: right; }
+  #now { background: var(--panel); border-radius: 4px; padding: 5px 8px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #now b { color: var(--ink); }
+  #off { color: var(--muted); font-size: .9em; }
+  #list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; }
+  .song { display: flex; align-items: center; gap: 6px; background: var(--panel); border-radius: 3px; padding: 4px 6px; }
+  .song .n { color: var(--muted); width: 1.4em; text-align: right; flex-shrink: 0; }
+  .song .what { flex: 1; min-width: 0; }
+  .song .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .song .who { color: var(--muted); font-size: .88em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .song .who .blocked { color: #ff9a9a; }
+  .song .buttons { display: flex; gap: 3px; flex-shrink: 0; }
+  .song .buttons button { padding: 3px 7px; }
+  #empty { color: var(--muted); padding: 8px 2px; }
+  #told { color: var(--muted); font-size: .85em; min-height: 1.2em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #menu { position: fixed; display: none; background: var(--panel); border: 1px solid #555; border-radius: 4px; padding: 3px 0; z-index: 5; box-shadow: 0 6px 18px #0008; }
+  #menu div { padding: 4px 12px; cursor: pointer; white-space: nowrap; }
+  #menu div:hover { background: #3b3e4a; }
+  #closed { display: none; position: fixed; inset: 0; background: var(--bg); padding: 18px 14px; color: var(--muted); }
+  body.closed #closed { display: block; }
+  body.narrow .wide { display: none !important; }
+</style>
+</head>
+<body>
+<div id="page">
+  <div id="top"><button id="open"></button><span id="count"></span></div>
+  <div id="off" hidden>The plugin Twitch isn't connected: nobody can request a song now.</div>
+  <div id="now" hidden></div>
+  <div id="list"></div>
+  <div id="told"></div>
+</div>
+<div id="menu"></div>
+<div id="closed">The plugin Twitch isn't on, the player is closed, or its remote control is off (Settings › Controls › “Allow Stream Deck control”).<br><br>
+  This dock connects by itself as soon as it can.</div>
+<script>
+const asked = new URLSearchParams(location.search);
+const API = "http://127.0.0.1:" + (/^\d+$/.test(asked.get("api") || "") ? asked.get("api") : "8765") + "/api/";
+if (asked.get("big") === "1") document.body.classList.add("big");
+const $ = id => document.getElementById(id);
+const HOW = {command: "!sr", points: "★ points", bits: "◆ Bits"};
+let version = "", known = null, telling = null;
+
+function element(tag, cls, text) {
+  const made = document.createElement(tag);
+  if (cls) made.className = cls;
+  if (text !== undefined) made.textContent = text;
+  return made;
+}
+
+function tell(text) {
+  $("told").textContent = text;
+  clearTimeout(telling);
+  telling = setTimeout(() => $("told").textContent = "", 5000);
+}
+
+async function send(params) {
+  try {
+    const query = new URLSearchParams({dock: "requests", ...params});
+    const answer = await (await fetch(API + "plugin/twitch?" + query, {method: "POST", cache: "no-store"})).json();
+    if (answer.ok === false) tell(answer.error || "That didn't work");
+    version = "";
+    setTimeout(tick, 150);
+    return answer.ok !== false;
+  } catch (e) { return false; }
+}
+
+function menu(near, items) {
+  const box = $("menu");
+  box.replaceChildren(...items.map(([text, does]) => {
+    const line = element("div", "", text);
+    line.onclick = () => { box.style.display = "none"; does(); };
+    return line;
+  }));
+  box.style.display = "block";
+  const at = near.getBoundingClientRect();
+  box.style.left = Math.max(4, Math.min(at.right - box.offsetWidth, innerWidth - box.offsetWidth - 4)) + "px";
+  box.style.top = (at.bottom + box.offsetHeight + 4 > innerHeight ? at.top - box.offsetHeight - 2 : at.bottom + 2) + "px";
+}
+document.addEventListener("click", e => { if (!e.target.closest("#menu") && !e.target.closest(".block")) $("menu").style.display = "none"; });
+
+function row(song, i) {
+  const line = element("div", "song");
+  const what = element("div", "what"), who = element("div", "who");
+  who.append((song.artist ? song.artist + " · " : "") + song.user + " · " + (HOW[song.how] || ""));
+  if (song.blocked) who.append(" · ", element("span", "blocked", "blocked"));
+  what.append(element("div", "title", song.title), who);
+  what.title = `${song.title}${song.artist ? " by " + song.artist : ""}\nRequested by ${song.user} (${HOW[song.how] || ""})`;
+  const buttons = element("div", "buttons");
+  const play = element("button", "", "▶"), out = element("button", "", "✕"), block = element("button", "block", "⛔");
+  play.title = "Play it now"; out.title = "Take it out"; block.title = "Block…";
+  play.onclick = () => send({do: "play", id: song.id});
+  out.onclick = () => send({do: "remove", id: song.id});
+  block.onclick = () => menu(block, [["Block this song (and take it out)", () => send({do: "blocksong", id: song.id})],
+                                     [`Block ${song.user} from requesting (and take out their songs)`, () => send({do: "blockviewer", id: song.id})]]);
+  buttons.append(play, out, block);
+  line.append(element("span", "n wide", String(i + 1)), what, buttons);
+  return line;
+}
+
+function show(found) {
+  known = found;
+  $("open").textContent = found.open ? "Requests: open" : "Requests: closed";
+  $("open").className = found.open ? "on" : "off";
+  $("open").title = found.open ? "Click to close song requests (as !requests off)" : "Click to open song requests (as !requests on)";
+  $("off").hidden = found.connected;
+  $("count").textContent = found.waiting.length ? `${found.waiting.length} waiting` : "";
+  $("now").hidden = !found.now;
+  if (found.now) { $("now").replaceChildren("▶ ", element("b", "", found.now.title), ` · for ${found.now.user}`); }
+  const list = $("list"), at = list.scrollTop;
+  list.replaceChildren(...found.waiting.map(row));
+  if (!found.waiting.length) { const empty = element("div", "", "No requests waiting."); empty.id = "empty"; list.append(empty); }
+  list.scrollTop = at;
+  if (found.told) tell(found.told);
+}
+
+$("open").onclick = () => known && send({do: "open", on: known.open ? 0 : 1});
+
+const narrow = () => document.body.classList.toggle("narrow", innerWidth < 260);
+addEventListener("resize", narrow);
+narrow();
+
+let waiting = null;
+async function tick() {
+  clearTimeout(waiting);
+  try {
+    const answer = await (await fetch(API + "read/twitch?" + new URLSearchParams({dock: "requests", v: version}), {cache: "no-store"})).json();
+    if (answer.ok === false) throw new Error(answer.error);
+    document.body.classList.remove("closed");
+    if (!answer.same) { version = answer.v; show(answer); }
+  } catch (e) {
+    document.body.classList.add("closed");
+    version = "";
+  }
+  waiting = setTimeout(tick, 1000);
+}
+tick();
+</script>
+</body>
+</html>
