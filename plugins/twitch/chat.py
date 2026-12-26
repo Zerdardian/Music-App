@@ -78,7 +78,7 @@ def alert_of(kind, event):
     if kind == "channel.subscription.gift":
         anonymous = event.get("is_anonymous") or not name()
         return {"kind": "gift", "user": "" if anonymous else name(), "user_id": "" if anonymous else event.get("user_id") or "",
-                "number": int(event.get("total") or 1), "tier": tier()}
+                "number": int(event.get("total") or 1), "tier": tier(), "total": int(event.get("cumulative_total") or 0)}
     if kind == "channel.raid":
         return {"kind": "raid", "user": name("from_broadcaster_user"), "user_id": event.get("from_broadcaster_user_id") or "",
                 "number": int(event.get("viewers") or 0)}
@@ -165,6 +165,23 @@ def prime_of(event):
     kind = event.get("notice_type")
     about = event.get(kind) if kind in ("sub", "resub") else None
     return (event.get("broadcaster_user_id"), event.get("chatter_user_id"), bool(about.get("is_prime"))) if about else None
+
+
+def gift_of(event):
+    """(the channel's id, {"giver": their id ("" anonymous), "community": the id of a gift to the chat ("" one they gave to somebody),
+    "recipient", "recipient_id"} or for the whole of a gift to the chat {"giver", "community", "number"}) of a notice in chat about
+    gifted subs, or None. The alert of Twitch doesn't say who got them."""
+    kind = event.get("notice_type")
+    giver = "" if event.get("chatter_is_anonymous") else event.get("chatter_user_id") or ""
+    if kind == "sub_gift" and isinstance(event.get("sub_gift"), dict):
+        one = event["sub_gift"]
+        return event.get("broadcaster_user_id"), {"giver": giver, "community": one.get("community_gift_id") or "",
+                                                 "recipient": one.get("recipient_user_name") or one.get("recipient_user_login") or "",
+                                                 "recipient_id": one.get("recipient_user_id") or ""}
+    if kind == "community_sub_gift" and isinstance(event.get("community_sub_gift"), dict):
+        one = event["community_sub_gift"]
+        return event.get("broadcaster_user_id"), {"giver": giver, "community": one.get("id") or "", "number": int(one.get("total") or 0)}
+    return None
 
 
 class Chat:
@@ -448,6 +465,9 @@ class Chat:
                     plan = prime_of(payload["event"])
                     if plan is not None and not self._stop.is_set():
                         self.events.put((self, "prime", *plan))
+                    gift = gift_of(payload["event"])
+                    if gift is not None and not self._stop.is_set():
+                        self.events.put((self, "gift_notice", *gift))
             elif about.get("subscription_type") in (STREAM_ON, STREAM_OFF) and not self._stop.is_set():
                 self.events.put((self, "stream", about["subscription_type"] == STREAM_ON))
             elif about.get("subscription_type") == REWARD_USED and not self._stop.is_set():

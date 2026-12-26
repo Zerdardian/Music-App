@@ -42,6 +42,8 @@ from .window import PAGES, TwitchWindow
 
 # The commands: id -> (standard name, what it does). Names and on/off can be changed.
 PRIME_WAIT, PRIME_KEPT = 2500, 10    # ms that a sub waits for the notice in chat, and seconds that a notice waits for its sub
+GIFT_WAIT, GIFT_MOST_WAIT = 2500, 6000  # ms that gifted subs wait for the notices of who got them (a big bundle: longer, at most this)
+MOST_RECIPIENTS = 50                 # names kept of who got the subs of one gift
 COMMANDS = {"song": ("!song", "Tells which song is playing"),
             "last": ("!last", "Tells which song played before this one"),
             "like": ("!like", "Likes the song that's playing (once for each viewer)"),
@@ -126,6 +128,7 @@ class Twitch:
         self.recent = deque(maxlen=50)          # (time, user, what they typed, the answer)
         self._login = 0                         # which login attempt counts
         self._subs, self._primes = [], {}       # subs that wait for a notice in chat, and notices: the viewer's id -> (when, is it Prime?)
+        self._gifts, self._gift_notices = [], []        # gifted subs that wait for who got them, and notices: (when, the notice)
         self._skipped = -1e9                    # when a song was last skipped with !skip
         self._votes = {}                        # who wants to skip this song: viewer -> is it a mod?
         self._announced = None                  # the last song chat heard about
@@ -568,6 +571,8 @@ class Twitch:
                 self._alert(values[0])
             elif kind == "prime":
                 self._prime_told(*values)
+            elif kind == "gift_notice":
+                self._gift_notice(*values)
             elif kind == "status" and source is self.second_chat:
                 if values[0] in ("waiting", "login"):
                     self.points.lost()
@@ -611,6 +616,12 @@ class Twitch:
     # ------------------------------------------------------------ is a sub with Prime?
     def _alert(self, about):
         """Only a notice in chat tells if a sub is with Prime, and it comes just before or after the alert: so wait for it, but not long."""
+        if about["kind"] == "gift" and self.chat is not None and self.state == "connected":
+            self._gifts.append(about)
+            wait = GIFT_WAIT + min(GIFT_MOST_WAIT - GIFT_WAIT, about.get("number", 1) * 20)
+            self.api.after(wait, lambda: self._gift_told(about))
+            self._gift_maybe_done(about)
+            return
         if about["kind"] != "sub" or about.get("gift"):
             self.extras.alert(about)
             return
@@ -626,6 +637,48 @@ class Twitch:
         if len(waiting) < len(self._subs):
             self._subs = waiting
             self.extras.alert({**about, "prime": prime})
+
+    # ------------------------------------------------------------ gifted subs: who got them?
+    def _gift_notice(self, channel, notice):
+        if channel != self.own_account().user_id:
+            return
+        now = time.monotonic()
+        self._gift_notices = [one for one in self._gift_notices if now - one[0] < PRIME_KEPT][-1000:] + [(now, notice)]
+        for about in list(self._gifts):
+            self._gift_maybe_done(about)
+
+    def _gift_found(self, about):
+        """(how: "direct", "random" or "", who got them) as the notices tell so far."""
+        giver = about.get("user_id") or ""
+        mine = [one for _, one in self._gift_notices if one["giver"] == giver]
+        whole = next((one for one in mine if "number" in one and one["number"] == about.get("number")), None)
+        if whole is not None:           # (a gift to the chat: the notices of its subs have its id)
+            got = [one["recipient"] for one in mine if "recipient" in one and one["community"] == whole["community"] and one["recipient"]]
+            return ("random" if about.get("number", 1) == 1 else "", got)
+        if about.get("number", 1) == 1:
+            one = next((one for one in reversed(mine) if "recipient" in one and not one["community"]), None)
+            if one is not None:
+                return "direct", [one["recipient"]]
+        return "", []
+
+    def _gift_maybe_done(self, about):
+        """Done as soon as it's known who got them all."""
+        how, got = self._gift_found(about)
+        if (how == "direct" or len(got) >= about.get("number", 1)) and got:
+            self._gift_told(about)
+
+    def _gift_told(self, about):
+        if not any(one is about for one in self._gifts):     # (told already: it's the same gift, not one like it)
+            return
+        self._gifts = [one for one in self._gifts if one is not about]
+        how, got = self._gift_found(about)
+        found = {**about, "recipients": got[:MOST_RECIPIENTS]}
+        if how:
+            found["how"] = how
+        if got and about.get("number", 1) == 1:
+            found["recipient"] = got[0]
+            found.setdefault("how", "random")
+        self.extras.alert(found)
 
     def _prime_told(self, channel, viewer, prime):
         if channel != self.own_account().user_id:
