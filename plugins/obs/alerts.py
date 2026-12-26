@@ -137,7 +137,7 @@ class Alerts:
         {"in", "out" (each one of MOVES), "time" (seconds)}, or None: as its variation does (it goes when its video ends); fit: "whole"
         (all of the video, the box has its shape) or "fill" (16:9, the edges cut off); clear: the video is see-through (a WebM
         with its green screen taken out: nothing is drawn behind it); box: which source shows it (see box_key), each box shows its own alerts.
-        gift: of gifted subs, for the looks made for them: {"from" (who gave), "to" (who got one), "names" (who got them, at most 10),
+        gift: of gifted subs, for the looks made for them: {"from" (who gave), "to" (who got one), "names" (who got them, at most 50),
         "number" (how many), "open" (Present rain: the presents open with the names)}.
         Returns its number, for end()."""
         if self.send_to is not None:
@@ -167,7 +167,7 @@ class Alerts:
                        "card": {key: (str(value)[:30] if key != "plus" else bool(value)) for key, value in (card or {}).items()
                                 if key in ("orb", "plate", "plus", "tint", "count")},
                        "gift": None if not gift else {"from": str(gift.get("from") or "")[:30], "to": str(gift.get("to") or "")[:30],
-                                                      "names": [str(name)[:25] for name in gift.get("names") or () if name][:10],
+                                                      "names": [str(name)[:25] for name in gift.get("names") or () if name][:50],
                                                       "number": max(0, min(1000, int(gift.get("number") or 0))), "open": bool(gift.get("open"))}}
         self._lines[box] = [alert, now, now + seconds + (ROLL if roll else 0)]
         self.refresh()

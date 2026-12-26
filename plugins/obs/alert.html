@@ -532,7 +532,8 @@ const HEADS = { goal: "Goal reached!", toast: "Advancement made!", challenge: "C
 const TALL = ["spire", "trading", "giftbox", "fromto", "confetti", "rain", "raincorner", "rainthird"];    // they need more room than one line
 // Gifted subs: the looks there are get a present as their picture; these are made of presents (see gifts()).
 const PRESENT_IN = ["card", "unlocked", "bubble", "banner", "neon", "popup", "trading", "blocky"];
-const MOST_RAIN = 200;          // presents at most (one for each gifted sub; 1000 would be too many for the source)
+const MOST_RAIN = 200;
+const ROUND = 5;                // seconds of ten names in Present rain: they land, open, stay a moment and fall away for the next ten          // presents at most (one for each gifted sub; 1000 would be too many for the source)
 const RAINS = ["rain", "raincorner", "rainthird"], TINT = { red: "#e0505a", green: "#57c98a", blue: "#4f8fe0", purple: "#9b6bff", orange: "#ffb347" };
 const COLORS = ["#ff5fa2", "#9b6bff", "#57c98a", "#ffb347"];
 // Where the presents with a name land, in % of the source: around the middle, where the number is.
@@ -809,18 +810,20 @@ function rainSpread(number) { return Math.min(10, 1.5 + .08 * number); }
 function rain(state, gift, number, color) {
   // One present for each gifted sub, falling over a longer time for more (Stream helper keeps the alert as long: rain_seconds there).
   const layer = $("gifts"), full = base === "rain", count = number ? Math.min(MOST_RAIN, number) : 10, spread = rainSpread(number);
-  const named = (full && gift.open ? gift.names || [] : []).slice(0, count), size = full ? 6 : 4;
+  const named = (full && gift.open ? gift.names || [] : []).slice(0, Math.min(count, 50)), size = full ? 6 : 4;
+  const rounds = Math.ceil(named.length / 10);
   const colors = color ? [color, ...COLORS.filter(one => one !== color)] : COLORS;
   for (let i = 0; i < count; i++) {
     const name = named[i], fall = document.createElement("div"), tint = colors[i % colors.length];
-    const at = name !== undefined ? .3 + i * .35 : Math.random() * spread, turn = (Math.random() * 60 - 30).toFixed(0);
+    const round = Math.floor(i / 10), at = name !== undefined ? round * ROUND + .3 + (i % 10) * .15 : Math.random() * spread;
+    const turn = (Math.random() * 60 - 30).toFixed(0);
     fall.className = "falling";
     fall.style.cssText = `font-size: ${(name !== undefined ? 5.5 : size * (.7 + Math.random() * .5)).toFixed(1)}rem; --c: ${tint}`;
     const gifted = present(tint, name !== undefined, at + 1);
     fall.append(gifted);
     layer.append(fall);
     if (name !== undefined) {
-      const [x, y] = SPOTS[i % SPOTS.length], tag = document.createElement("div");
+      const [x, y] = SPOTS[i % 10], tag = document.createElement("div");
       tag.className = "tag";
       tag.textContent = name;
       tag.style.setProperty("--at", at + 1.2 + "s");
@@ -829,6 +832,8 @@ function rain(state, gift, number, color) {
       fall.animate([{ top: "-12%", transform: `rotate(${turn}deg)` }, { top: y + "%", transform: "rotate(0)", offset: .75, easing: "ease-out" },
                     { top: y - 3 + "%", transform: "rotate(0)", offset: .87, easing: "ease-in" }, { top: y + "%", transform: "rotate(0)" }],
                    { duration: 1300, delay: at * 1000, easing: "ease-in", fill: "both" });
+      if (round < rounds - 1)           // (the next ten come: these fall away)
+        fall.animate([{ top: y + "%" }, { top: "115%" }], { duration: 700, delay: ((round + 1) * ROUND - .7) * 1000, easing: "ease-in", fill: "forwards" });
     } else {
       fall.style.left = (2 + Math.random() * 92).toFixed(1) + "%";
       fall.animate([{ top: "-25%", transform: `rotate(${turn}deg)` }, { top: "110%", transform: `rotate(${-turn * 2}deg)` }],
@@ -848,7 +853,7 @@ function rain(state, gift, number, color) {
   if (named.length && number > named.length) {
     $("more").textContent = `… and ${number - named.length} more 💜`;
     $("more").classList.add("has");
-    $("more").style.setProperty("--at", .3 + named.length * .35 + 1.6 + "s");
+    $("more").style.setProperty("--at", (rounds - 1) * ROUND + 3.2 + "s");
   }
 }
 
