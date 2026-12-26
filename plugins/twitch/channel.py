@@ -235,6 +235,19 @@ class Channel(Moderation, Polls):
             return {"total": int(found.get("total") or 0), "points": int(found.get("points") or 0), "own": own}
         self._ask(work, done, SUBS)
 
+    def emotes(self, done):
+        """The channel's own emotes: [{"id", "name", "type" ("subscriptions", "follower" or "bitstier"), "tier" (1 to 3 for subs, else 0),
+        "moves" (animated)}]. Reading them needs no permission."""
+        def work(account, channel):
+            found = []
+            for one in account.api("GET", "chat/emotes", {"broadcaster_id": channel}).get("data") or ():
+                tier = str(one.get("tier") or "")
+                found.append({"id": str(one["id"]), "name": str(one.get("name") or ""), "type": str(one.get("emote_type") or ""),
+                              "tier": int(tier[:1]) if one.get("emote_type") == "subscriptions" and tier[:1].isdigit() else 0,
+                              "moves": "animated" in (one.get("format") or ())})
+            return found
+        self._ask(work, done)
+
     def ads(self, done):
         """The ad schedule: {"next" (time.time() of the next ad, 0: none planned), "seconds" (how long it is), "snoozes" (left),
         "snooze_back" (time.time() when there's another)}."""

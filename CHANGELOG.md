@@ -807,6 +807,8 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 **1.14.0** (2026-12-26)
 - For the goals of Stream helper 1.17.0: a sub that ends and isn't renewed (a new alert, "sub_end"; the permission to see subs is
   enough), and how many follow you and your subs and sub points as Twitch counts them (channel.followers() and channel.subs()).
+- For the patch notes of Stream helper 1.18.0: the channel's own emotes, for subs (with their tier), followers and Bits
+  (channel.emotes(); no permission needed).
 
 **1.13.0** (2026-12-26)
 - For the Song requests dock of OBS overlay 1.13.0 (needs Music Player 1.27.0): whether requests are open (and open or close them),
