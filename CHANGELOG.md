@@ -45,7 +45,8 @@ wasn't kept.
   button that comes later). ⋯ shows each button with what it's at: a click does what the button does, ▸ opens its own menu, and
   the volume can be dragged there. A dot on ⋯ while a button in it is on, and a button that's on also shows in the row while it's
   on. Which buttons show… (from ⋯, or right-click the row): tick them and drag ⋮⋮ to change the order, the same in every layout;
-  wider layouts show the others too, as many as fit. A new button goes in ⋯ until you tick it. Keys, right-click menus, the
+  where a layout has too little room, the last ones go in ⋯ (never the volume, which keeps about its old length). A new button
+  goes in ⋯ until you tick it. Keys, right-click menus, the
   Stream Deck and Edit layout work as before; ∞ can now be hidden in Edit layout too. - 1.28.0
 - The remote control has moments, soon-start, soon-more, soon-now, soon-stop, soon-change, break-start, break-more, break-text,
   break-stop and ending (see control/moments.py). - 1.28.0

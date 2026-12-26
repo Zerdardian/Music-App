@@ -219,8 +219,8 @@ class RowButtons:
         self.list = ttk.Frame(page)
         self.list.pack(fill="x")
         self._fill()
-        ttk.Label(page, text="A button that is on also shows in the row while it's on. Where there's more room, the "
-                             "others show too, as many as fit.",
+        ttk.Label(page, text="The same in every layout. A button that is on also shows in the row while it's on. "
+                             "Where a layout has too little room, the last ones go in ⋯ (never the volume).",
                   style="Muted.TLabel", font=fonts.SMALL, wraplength=300, justify="left").pack(anchor="w", pady=(10, 0))
         ttk.Button(page, text="Close", command=self.close).pack(anchor="e", pady=(12, 0))
         win.update_idletasks()

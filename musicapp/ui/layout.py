@@ -400,8 +400,16 @@ class Arranger:
         bar = self.parts["volume_bar"]
         return sum(w.winfo_reqwidth() + 6 for w in self.parts["volume"].winfo_children() if w is not bar)
 
+    def _least_bar(self):
+        """The volume bar is never shorter than this (under the sidebar: about as long as before ∞ came)."""
+        layout = self.layout
+        if layout["player"] == "side":
+            return max(40, layout["sidebar_width"] - 175)
+        return 70 if slim(layout) else 140
+
     def options_now(self):
-        """(the parts in the row, in their order; the parts in ⋯)."""
+        """(the parts in the row, in their order; the parts in ⋯). The ticked ones (Which buttons show…), in every
+        layout; where there isn't room, the last ones go in ⋯ (never the volume). One that's on is in the row too."""
         app, p = self.app, self.parts
         layout = self.layout
         under, one_line = layout["player"] == "side", slim(layout)
@@ -411,8 +419,8 @@ class Arranger:
         room = self._room()
 
         def width(part):
-            if part == "volume":        # (under the sidebar its bar gets what's left, at least 40)
-                return self._speaker() + 40 if under else self._speaker() + int(p["volume_bar"].cget("width")) + 12
+            if part == "volume":        # (under the sidebar its bar gets what's left, at least about its old length)
+                return self._speaker() + self._least_bar() + (0 if under else 12)
             if part == "sleep" and not under and p["sleep_label"].cget("text"):
                 return p["sleep"].winfo_reqwidth() + p["sleep_label"].winfo_reqwidth() + 8
             return p[part].winfo_reqwidth() + 2
@@ -426,10 +434,6 @@ class Arranger:
                 if part != "volume":
                     settled.remove(part)
                     need -= width(part)
-            for part in usable:                     # more room: the others too, as long as they fit
-                if part not in settled and need + width(part) <= room:
-                    settled.append(part)
-                    need += width(part)
             need += sum(width(part) for part in lit if part in usable and part not in settled)
             for part in reversed([part for part in usable if part in settled]):     # a lit one needs room too
                 if need <= room:
@@ -451,11 +455,11 @@ class Arranger:
         if under:
             others = sum(p[part].winfo_reqwidth() + 2 for part in row if part != "volume") + p["more"].winfo_reqwidth() + 2
             speaker = self._speaker()
-            bar = min(160, (room or 200) - others - speaker - 4)
+            bar = max(self._least_bar(), min(160, (room or 200) - others - speaker - 4))
         else:
-            bar = 70 if one_line else 140
-        if int(p["volume_bar"].cget("width")) != max(40, bar):
-            p["volume_bar"].configure(width=max(40, bar))
+            bar = self._least_bar()
+        if int(p["volume_bar"].cget("width")) != bar:
+            p["volume_bar"].configure(width=bar)
         for part, _name, _icon in OPTIONS:
             p[part].pack_forget()
         p["more"].pack_forget()
