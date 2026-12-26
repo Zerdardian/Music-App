@@ -18,6 +18,8 @@ wasn't kept.
   votes, end it, say who won or give the points back. - 1.28.0
 - A Giveaway dock inside OBS (OBS overlay 1.14.0 with Stream helper 1.17.0): the giveaway with more room, its own rules this time,
   find a name, the winner's answer in chat, the roll on stream again and mark a prize as given. - 1.28.0
+- Moving bars in OBS (OBS overlay 1.14.0): the player measures the music it plays (through the equalizer's route, also when the
+  equalizer is off), so bars can move with it; the volume doesn't change them. For plugins: measure_music() and music_levels(). - 1.28.0
 - The remote control has moments, soon-start, soon-more, soon-now, soon-stop, soon-change, break-start, break-more, break-text,
   break-stop and ending (see control/moments.py). - 1.28.0
 
@@ -512,6 +514,10 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 
 ### OBS overlay
 **1.14.0** (2026-12-26)
+- Moving bars with the song (needs Music Player 1.28.0): Settings › Plugins › OBS overlay › Overlay › Moving bars. Bars, Mirrored, a
+  wave line or a ring around the cover; under the song or behind it; 12 to 64 bars; lively, smooth or calm; the colour of the cover,
+  white or your own. They fall when the music pauses (or stay). Also on the big screen, along the bottom, and on their own as the
+  source /bars (for a Starting soon or break scene). Your own CSS: .bars, with --bars (and --bars-top for a second colour). Off at first.
 - The Break & countdown dock (/dock/break, needs Music Player 1.28.0): Starting soon, a break and the end of the music inside OBS, with
   the clip that plays (⏭ next clip, with Stream helper), whether the microphone is muted for it, and whether the stream starts in OBS
   when the countdown ends. Narrow: only the time, +1 / +5 and the main button.

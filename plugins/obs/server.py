@@ -31,7 +31,7 @@ PAGES = {"": "overlay.html", "countdown": "countdown.html", "big": "big.html",  
          "eventlist": "queue.html",                         # (its list, at /events/list)
          "chat": "chat.html", "chatone": "chat.html",       # (the last one is at /chat/one)
          "poll": "poll.html", "wall": "wall.html", "league": "league.html",
-         "credits": "credits.html", "slides": "slides.html", "clips": "clips.html"}         # (the emote wall, at /chat/wall)
+         "credits": "credits.html", "slides": "slides.html", "clips": "clips.html", "bars": "bars.html"}         # (the emote wall, at /chat/wall)
 NAMES = {"/events/list": "/eventlist", "/league/alerts": "/leaguealerts", "/chat/one": "/chatone", "/chat/wall": "/wall"}
 FONTS = {"PixelifySans.ttf": "font/ttf"}        # (in fonts: free ones that go with a look)
 SHARED = {"/shared.css": "text/css; charset=utf-8", "/shared.js": "text/javascript; charset=utf-8"}      # (what several pages have)
@@ -41,6 +41,7 @@ DOCKS = {"/dock/music": "dock_music.html", "/dock/chat": "dock_chat.html", "/doc
          "/dock/polls": "dock_polls.html", "/dock/giveaway": "dock_giveaway.html"}      # panels inside OBS (its Docks › Custom Browser Docks): they talk to the player's remote control
 ALERTS = ("alert", "events", "leaguealerts")     # pages of alerts: they can have boxes (?box=2), and pictures and videos
 PIECE = 1 << 16                 # bytes of a video sent at once
+LEVELS = 1 / 30                 # seconds between two measures of the music sent to a page with moving bars
 
 
 class _Server(ThreadingHTTPServer):
@@ -67,6 +68,8 @@ class Server:
         self.box_names = {}          # page of alerts -> {box: its name}, so that ?box= can have the name (see alerts.py)
         self.asked = {}              # page -> when OBS last asked for it (a preview doesn't count)
         self.slides = {}             # the pictures of the slideshow: number -> the path of the file (see slides.py)
+        self.levels = None           # a function: the music now, for the moving bars (48 numbers 0..1, or None)
+        self.listening = 0           # how many pages get them now
         self._server = None
 
     def box_of(self, page, asked):
@@ -141,6 +144,25 @@ class Server:
                         self.wfile.write(piece)
                         left -= len(piece)
 
+            def levels(self):
+                """The moving bars: the music's measures, 30 times a second, for as long as the page is open (server-sent events)."""
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                owner.listening += 1
+                try:
+                    while owner._server is not None:
+                        levels = owner.levels() if owner.levels is not None else None
+                        self.wfile.write(b"data: " + json.dumps(levels).encode() + b"\n\n")
+                        self.wfile.flush()
+                        owner.asked["levels"] = time.monotonic()
+                        time.sleep(LEVELS)
+                except OSError:
+                    pass                # the page was closed
+                finally:
+                    owner.listening -= 1
+
             def do_GET(self):
                 # (Another name in Host means that a website is trying to get in.)
                 if (self.headers.get("Host") or "").rsplit(":", 1)[0] not in LOCAL:
@@ -152,6 +174,8 @@ class Server:
                 if path.rstrip("/") in DOCKS:
                     with open(os.path.join(HERE, DOCKS[path.rstrip("/")]), "rb") as f:
                         return self.answer(200, f.read(), "text/html; charset=utf-8")
+                if path == "/levels":
+                    return self.levels()
                 if path == "/cover":
                     png = owner.cover[1]
                     return self.answer(200, png, "image/png") if png else self.answer(404)

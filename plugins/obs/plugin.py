@@ -72,6 +72,16 @@ DEFAULTS = {"port": 8767,
             "countdown_sign": "Soon",       # on the Banner, and the same for a break
             "countdown_sign_break": "Break",
             "countdown_own_style": True,
+            # Moving bars with the song (1.14.0), measured by the player (api.measure_music)
+            "bars": False,          # in Now playing and the big screen
+            "bars_look": "bars",    # one of BARS
+            "bars_where": "under",  # under the song, or behind it (a ring is always around the cover)
+            "bars_count": 24,
+            "bars_motion": "smooth",        # lively, smooth or calm
+            "bars_color": "cover",  # cover (its accent colour), white, or own
+            "bars_own": "#ff9a5b",  # that own colour
+            "bars_fall": True,      # they fall down when the music pauses (else they stay as they were)
+            "bars_alone": False,    # also the source /bars, on its own
             # Likes from chat (from the Twitch plugin)
             "likes": True,
             "liker": True,          # say who it was
@@ -140,6 +150,7 @@ OWN = {"song": "own_style", "countdown": "countdown_own_style", "queue": "queue_
 LOOKS_LIKE = {"events": "alert", "leaguealerts": "alert", "eventlist": "queue", "chat": "queue", "poll": "queue", "credits": "queue"}     # which part of a style those get
 OVER = 30                           # seconds that the text at the end shows
 LOOK = ("layout", "side", "opacity", "seconds", "paused", "progress", "picture", "example")
+BARS = ("bars", "mirrored", "wave", "ring")
 DARK = {"text": "#ffffff", "soft": "#ffffffb8", "accent": "#1db954", "back": "18 20 26"}
 LIGHT = {"text": "#15171c", "soft": "#15171cb8", "accent": "#12823b", "back": "248 248 250"}
 COVER = 800                         # pixels
@@ -237,6 +248,8 @@ class Overlay:
         self.switches = Switches(self)
         self.golive = GoLive(self)
         api.add_remote(read=self.remote_read)
+        self.server.levels = api.music_levels if hasattr(api, "music_levels") else None
+        self._measure()
         self._update()
         self._listen()
         self._tick()
@@ -290,6 +303,7 @@ class Overlay:
         self.credits_link = self._link("credits.html", self.page + "credits", "Credits")
         self.slides_link = self._link("slides.html", self.page + "slides", "Screenshots")
         self.clips_link = self._link("clips.html", self.page + "clips", "Clips")
+        self.bars_link = self._link("bars.html", self.page + "bars", "Moving bars")
 
     def style_of(self, part):
         """The style that this part has: one of its own, or the one for all of them."""
@@ -324,6 +338,8 @@ class Overlay:
     def change(self, **settings):
         self.settings.update(settings)
         self.api.save_settings(self.settings)
+        if {"bars", "bars_alone"} & set(settings):
+            self._measure()
         if "port" in settings:
             self.server.stop()
             self.server.start(self.settings["port"])
@@ -332,6 +348,23 @@ class Overlay:
             self._styled()
         self.queue.again()
         self._update()
+
+    def _measure(self):
+        """The player measures the music while moving bars are on (that can open its output again for a moment)."""
+        if hasattr(self.api, "measure_music"):
+            wanted = self.settings["bars"] or self.settings["bars_alone"]
+            if not self.api.measure_music(wanted) and wanted:
+                self.api.log("moving bars: the music can't be measured with this output")
+
+    def bars_look(self, colors, alone=False):
+        """What a page needs for its moving bars, or None when it has none."""
+        if not (self.settings["bars_alone"] if alone else self.settings["bars"]):
+            return None
+        look = self.settings["bars_look"] if self.settings["bars_look"] in BARS else "bars"
+        color = {"white": "#ffffff", "own": self.settings["bars_own"]}.get(self.settings["bars_color"], colors["accent"])
+        return {"look": look, "where": "behind" if self.settings["bars_where"] == "behind" else "under",
+                "count": max(12, min(64, int(self.settings["bars_count"]))), "motion": self.settings["bars_motion"],
+                "fall": self.settings["bars_fall"], "color": color}
 
     @property
     def stylings(self):
@@ -439,6 +472,9 @@ class Overlay:
         state = {"song": song is not None, "id": self._number, "cover": self._cover, "colors": colors,
                  "style": self._styles["song"],
                  "look": {key: self.settings[key] for key in LOOK}}
+        state["look"]["bars"] = self.bars_look(colors)
+        self.server.states["bars"] = {"colors": colors, "bars": self.bars_look(colors, alone=True), "song": song is not None,
+                                      "playing": bool(song and song["playing"])}
         request = self.api.shared("twitch", "request", False)       # False: that plugin isn't on
         state["look"]["requester"] = self.settings["requester"] and request is not False
         if not request or request["path"] != path:
@@ -469,6 +505,7 @@ class Overlay:
             "likes": likes.get("count", 0) if self.settings["big_likes"] else 0,
             "count": count if self.settings["big_count"] else None,
             "requester": request["user"] if self.settings["requester"] else "", "next": self.queue.next, "upnext": self.queue.big,
+            "bars": self.bars_look(colors),
             "look": {"look": self.settings["big_look"], "album": self.settings["big_album"], "back": self.settings["big_back"],
                      "next": self.settings["big_next_where"] if self.settings["big_next"] else "off"}}
 

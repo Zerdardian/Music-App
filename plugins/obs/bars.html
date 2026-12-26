@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Moving bars</title>
+<style>
+/* The moving bars on their own (OBS overlay › Now playing › Moving bars): they fill the source, for example along the bottom of a
+   Starting soon scene. Their colour: --bars, and --bars-top for a second one at the top (the CSS of a browser source in OBS can change it). */
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: transparent; }
+.bars { position: absolute; inset: 0; transition: opacity .6s ease; }
+.bars canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+body:not(.shown) .bars { opacity: 0; }
+html.preview { background: linear-gradient(120deg, #35506b, #6b4a63 55%, #97724f); }
+</style>
+</head>
+<body>
+<div id="bars" class="bars" hidden></div>
+<script>
+// Reload when the player has a newer version of this page (see overlay.html).
+(() => {
+  const real = window.fetch.bind(window);
+  let seen = null;
+  window.fetch = async (...args) => {
+    const answer = await real(...args);
+    if (String(args[0]).split("?")[0].endsWith("/state")) answer.clone().json().then(s => {
+      if (!s || !s.v) return;
+      if (seen === null) seen = s.v;
+      else if (s.v !== seen) location.reload();
+    }).catch(() => {});
+    return answer;
+  };
+})();
+</script>
+<script src="/shared.js"></script>
+<script>
+"use strict";
+const box = document.getElementById("bars"), bars = new Bars(box);
+if (new URLSearchParams(location.search).has("preview")) document.documentElement.classList.add("preview");
+let known = "";
+const pause = ms => new Promise(done => setTimeout(done, ms));
+(async () => {
+  for (;;) {
+    let s = null;
+    try { s = await (await fetch("/bars/state" + location.search, { cache: "no-store" })).json(); } catch {}
+    const look = s && s.bars || null;
+    if (JSON.stringify(look) !== known) {
+      known = JSON.stringify(look);
+      bars.set(look);
+      if (look) box.style.setProperty("--bars", look.color);
+    }
+    document.body.classList.toggle("shown", !!look && !!s.song);
+    bars.show(!!look && !!s.song);
+    await pause(500);
+  }
+})();
+</script>
+</body>
+</html>

@@ -279,6 +279,7 @@ class Player:
         self.device = None       # output device name; None = system default
         self.on_output_change = None    # called right before the output is closed and opened again
         self.equalizer = Equalizer()
+        self.equalizer.loudness = lambda: self._effective_volume()
         self._large_buffer = False
         self._init_mixer(None)
         self.current = None      # path of the loaded track
@@ -301,11 +302,12 @@ class Player:
 
     def _init_mixer(self, device):
         options = {"devicename": device} if device else {}
-        if self.equalizer.on:
+        wanted = self.equalizer.on or self.equalizer.metering
+        if wanted:
             options["buffer"] = BUFFER
         pygame.mixer.init(**options)
-        self._large_buffer = self.equalizer.on
-        if self.equalizer.on:
+        self._large_buffer = wanted
+        if wanted:
             self.equalizer.attach()
         pygame.mixer.set_reserved(2)   # channel 0: the fading-out end of a song; 1: a preview
 
@@ -380,8 +382,23 @@ class Player:
         return True
 
     def _equalizer_off(self):
-        if not self.equalizer.on:
+        if not self.equalizer.on and not self.equalizer.metering:
             self.equalizer.detach()
+
+    def set_meter(self, on):
+        """Measure the music for the moving bars (see Equalizer.levels), or stop. It goes through the equalizer's route,
+        so turning it on the first time can open the output again with a larger buffer (the sound is gone for a moment).
+        Returns False if it can't be used here."""
+        self.equalizer.metering = bool(on)
+        if on and not self.equalizer.attached:
+            if not (self._large_buffer and self.equalizer.attach()):
+                self.set_device(self.device)
+            if not self.equalizer.attached:
+                self.equalizer.metering = False
+                return False
+        elif not on and self.equalizer.attached and not self.equalizer.on and self._schedule is not None:
+            self._schedule(500, self._equalizer_off)
+        return True
 
     # --- playback -------------------------------------------------------
     def load_and_play(self, path, start=0.0, length=None, gain=None, fade_in=0.0):

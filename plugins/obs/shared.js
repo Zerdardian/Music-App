@@ -93,3 +93,105 @@ class Cassette {
     right.setAttribute("r", size(part));
   }
 }
+
+// Moving bars: how loud each part of the music is, measured by the player (the server's /levels, see plugin.py).
+// box: an element with the class "bars"; it gets a canvas. Its colour is the CSS variable --bars (else --accent).
+// set(look): { look: bars | mirrored | wave | ring, count, motion: lively | smooth | calm, fall } or null (off).
+// A source with them shows them with show(true), and they stop being measured for it with show(false).
+class Bars {
+  constructor(box) {
+    this.box = box;
+    this.canvas = document.createElement("canvas");
+    box.append(this.canvas);
+    this.look = null; this.shown = false; this.source = null;
+    this.target = new Array(48).fill(0); this.now = new Array(48).fill(0); this.got = 0;
+    this.draw = this.draw.bind(this);
+    requestAnimationFrame(this.draw);
+  }
+
+  set(look) {
+    this.look = look && look.look ? look : null;
+    this.box.hidden = !this.look;
+    for (const name of ["bars", "mirrored", "wave", "ring"]) this.box.classList.toggle("bars-" + name, !!this.look && this.look.look === name);
+    this.listen();
+  }
+
+  show(shown) { this.shown = shown; this.listen(); }
+
+  listen() {
+    const wanted = !!this.look && this.shown;
+    if (wanted && !this.source) {
+      this.source = new EventSource("/levels");
+      this.source.onmessage = e => {
+        try { const levels = JSON.parse(e.data); if (Array.isArray(levels)) { this.target = levels; this.got = performance.now(); } } catch {}
+      };
+    } else if (!wanted && this.source) { this.source.close(); this.source = null; }
+  }
+
+  levels(count) {
+    // The 48 measured parts over `count` bars: each bar the loudest of its parts.
+    const stale = performance.now() - this.got > 400, fall = !this.look || this.look.fall !== false;
+    const target = stale && fall ? null : this.target;
+    const up = { lively: .7, smooth: .4, calm: .2 }[this.look && this.look.motion] || .4;
+    const out = [];
+    for (let i = 0; i < count; i++) {
+      const a = Math.floor(i * 48 / count), b = Math.max(a + 1, Math.floor((i + 1) * 48 / count));
+      let most = 0;
+      if (target) for (let j = a; j < b; j++) most = Math.max(most, target[j] || 0);
+      const was = this.now[i] || 0;
+      this.now[i] = was + (most - was) * (most > was ? up : up * .45);
+      out.push(this.now[i]);
+    }
+    return out;
+  }
+
+  draw() {
+    requestAnimationFrame(this.draw);
+    const c = this.canvas, box = this.box;
+    if (!this.look || !box.offsetWidth) return;
+    const ratio = devicePixelRatio || 1, w = box.clientWidth, h = box.clientHeight;
+    if (c.width !== Math.round(w * ratio) || c.height !== Math.round(h * ratio)) { c.width = Math.round(w * ratio); c.height = Math.round(h * ratio); }
+    const g = c.getContext("2d");
+    g.setTransform(ratio, 0, 0, ratio, 0, 0);
+    g.clearRect(0, 0, w, h);
+    const style = getComputedStyle(box), color = (style.getPropertyValue("--bars") || style.getPropertyValue("--accent") || "#1db954").trim();
+    const look = this.look.look, count = Math.max(4, Math.min(64, this.look.count || 24));
+    const levels = this.levels(look === "ring" ? Math.max(count, 32) : count);
+    g.fillStyle = color; g.strokeStyle = color;
+    if (look === "ring") {
+      const n = levels.length, mid = [w / 2, h / 2], inner = Math.min(w, h) * .345, outer = Math.min(w, h) * .5, width = Math.max(2, inner * 2 * Math.PI / n * .45);
+      g.lineCap = "round"; g.lineWidth = width;
+      levels.forEach((v, i) => {
+        const a = i / n * Math.PI * 2 - Math.PI / 2, from = inner + width, to = from + Math.max(.04, v) * (outer - from - width / 2);
+        g.beginPath(); g.moveTo(mid[0] + Math.cos(a) * from, mid[1] + Math.sin(a) * from); g.lineTo(mid[0] + Math.cos(a) * to, mid[1] + Math.sin(a) * to); g.stroke();
+      });
+      return;
+    }
+    if (look === "wave") {
+      g.lineWidth = Math.max(2, h * .07); g.lineCap = g.lineJoin = "round";
+      const pad = g.lineWidth, points = levels.map((v, i) => [pad + i / (levels.length - 1) * (w - 2 * pad), h - pad - v * (h - 2 * pad)]);
+      g.beginPath(); g.moveTo(...points[0]);
+      for (let i = 1; i < points.length; i++) {
+        const [x0, y0] = points[i - 1], [x1, y1] = points[i];
+        g.quadraticCurveTo(x0, y0, (x0 + x1) / 2, (y0 + y1) / 2);
+      }
+      g.lineTo(...points[points.length - 1]); g.stroke();
+      return;
+    }
+    const step = w / count, bar = step * .72, round = Math.min(bar / 2, 4);
+    const top = (style.getPropertyValue("--bars-top") || "").trim();
+    if (top) {          // (a second colour: from it at the top to the first one at the bottom)
+      const fill = g.createLinearGradient(0, 0, 0, h);
+      fill.addColorStop(0, top); fill.addColorStop(1, color);
+      g.fillStyle = fill;
+    }
+    levels.forEach((v, i) => {
+      if (look === "mirrored" && v < .02) return;         // (mirrored: nothing at rest)
+      const x = i * step + (step - bar) / 2, size = Math.max(2, v * h);
+      const y = look === "mirrored" ? (h - size) / 2 : h - size;
+      g.beginPath();
+      if (g.roundRect) g.roundRect(x, y, bar, size, round); else g.rect(x, y, bar, size);
+      g.fill();
+    });
+  }
+}

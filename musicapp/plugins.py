@@ -139,6 +139,7 @@ class PluginAPI:
         self._events = {e: [] for e in EVENTS}
         self._windows = []
         self._level = 1           # see set_level()
+        self._meter = False       # see measure_music()
         self._ends = False        # it asked for a last song, or something like that
         self._shared = {}         # what other plugins can read: name -> value
         self._secrets = {}        # its confidential files: file -> (what it is, open it), see add_secret()
@@ -434,6 +435,19 @@ class PluginAPI:
         adds up: 40% of 50% is 20%."""
         self._level = part
         self._app.player.glide("level", self._manager.level(self), seconds)
+
+    def measure_music(self, on=True):
+        """Have the player measure the music it plays (for moving bars and the like), or stop. Then music_levels() says how
+        loud each part of it is. Turning it on can open the output again for a moment (the sound is gone briefly).
+        Returns False if it can't be done with this output."""
+        self._meter = bool(on)
+        wanted = any(info.api is not None and info.api._meter for info in self._manager.plugins.values()) or self._meter
+        return self._app.player.set_meter(wanted)
+
+    def music_levels(self):
+        """What's heard now: 48 numbers from 0 to 1, from the lowest notes to the highest, measured from the music the
+        player plays (its volume doesn't change them). None when it isn't measured or nothing is heard."""
+        return self._app.player.equalizer.levels()
 
     @property
     def output(self):
@@ -1088,6 +1102,8 @@ class PluginManager:
         if self.app is not None and hasattr(self.app, "ending"):
             if api._level != 1:
                 api.set_level(1)
+            if api._meter:
+                api.measure_music(False)
             if api._ends:
                 self.app.ending.count = None
                 self.app.ending.cancel()

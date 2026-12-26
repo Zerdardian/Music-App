@@ -67,6 +67,17 @@ QUEUE_TEXTS = {"queue_title": "Title", "queue_empty": "When it's empty"}
 # Settings that only count for some looks.
 QUEUE_FOR = {"queue_order": ("list",), "queue_side": ("list", "covers", "next", "line"),
              "queue_back": ("list", "covers", "next", "line", "ticker", "departures")}
+# Moving bars (1.14.0) with the song and on the big screen
+BARS_CHOICES = {
+    "bars_look": ("Look", {"bars": "Bars", "mirrored": "Mirrored", "wave": "A wave line", "ring": "A ring around the cover"}),
+    "bars_where": ("Where", {"under": "Under the song", "behind": "Behind the card"}),
+    "bars_count": ("How many bars", {n: str(n) for n in (12, 16, 24, 32, 48, 64)}),
+    "bars_motion": ("How they move", {"lively": "Lively", "smooth": "Smooth", "calm": "Calm"}),
+    "bars_color": ("Colour", {"cover": "From the cover", "white": "White", "own": "My own colour"}),
+}
+BARS_TICKS = {"bars": "Moving bars with the song and big screen",
+              "bars_fall": "They fall down when the music pauses"}
+BARS_SIZE = (1920, 200)
 BIG_SIZE = (1920, 1080)         # same as in big.html
 BIG_BACKS = {"cover": "The cover, blurred", "color": "The colour of the cover", "dark": "Dark",
              "none": "None: see-through"}
@@ -426,6 +437,38 @@ class OverlayWindow:
         for key, (label, values) in CHOICES.items():
             self._choice_row(left, key, label, values, 26)
         self._ticks(right, TICKS)
+        self._build_bars(page)
+
+    def _build_bars(self, page):
+        """Moving bars: measured by the player from the music it plays, so they move with what you hear."""
+        self._heading(page, "MOVING BARS")
+        ttk.Label(page, style="Muted.TLabel", wraplength=WIDTH, justify="left",
+                  text="Bars that move with the music, measured in the player from what it plays (never your microphone or game). "
+                       "Your volume doesn't change them. Turning them on can make the music stop for a moment once.").pack(anchor="w")
+        left, right = self._halves(page)
+        self._ticks(left, {"bars": BARS_TICKS["bars"]})
+        for key, (label, values) in BARS_CHOICES.items():
+            self._choice_row(left, key, label, values, 22)
+        row = ttk.Frame(left)
+        row.pack(fill="x", pady=(0, 6))
+        self.bars_swatch = tk.Label(row, width=3, bg=self.plugin.settings["bars_own"], relief="flat")
+        self.bars_swatch.pack(side="right")
+        ttk.Button(row, text="My own colour…", takefocus=0, command=self._bars_colour).pack(side="right", padx=8)
+        self._ticks(right, {"bars_fall": BARS_TICKS["bars_fall"]})
+        self._ticks(right, {"bars_alone": "Bars on their own, also as a source: /bars"})
+        self.bars_steps = ttk.Label(right, style="Muted.TLabel", wraplength=WIDTH // 2 - 10, justify="left",
+                                    text=f"For a Starting soon or break scene. A browser source with this link, Width {BARS_SIZE[0]} "
+                                         f"and Height {BARS_SIZE[1]}; it has the look chosen here and fills the source.")
+        self.bars_steps.pack(anchor="w", pady=(4, 0))
+        self.bars_link = self._link_row(right, lambda: self.plugin.bars_link, lambda: self._preview(self.plugin.page + "bars"))
+
+    def _bars_colour(self):
+        from tkinter import colorchooser
+        chosen = colorchooser.askcolor(self.plugin.settings["bars_own"], parent=self.win, title="The colour of the moving bars")[1]
+        if chosen:
+            self.plugin.change(bars_own=chosen, bars_color="own")
+            self.bars_swatch.configure(bg=chosen)
+            self.boxes["bars_color"].set(BARS_CHOICES["bars_color"][1]["own"])
 
     def _choose(self, setting, look):
         """A click on a picture of a look."""
@@ -550,7 +593,13 @@ class OverlayWindow:
                                   f"Width to {width} and Height to {height}. " + ("That's for a stream of 1920 pixels wide." if look == "strip" else
                                                                                   "For a bigger one, use double those numbers.") + " It doesn't matter "
                                   "whether you open OBS or the player first.")
+        on = self.plugin.settings["bars"] or self.plugin.settings["bars_alone"]
+        for key in BARS_CHOICES:
+            self.boxes[key].configure(state="readonly" if on else "disabled")
+        if on and self.plugin.settings["bars_look"] == "ring":
+            self.boxes["bars_where"].configure(state="disabled")
         for box, link in ((self.link, self.plugin.link), (self.count_link, self.plugin.count_link),
+                          (self.bars_link, self.plugin.bars_link),
                           (self.big_link, self.plugin.big_link), (self.queue_link, self.plugin.queue_link)):
             box.configure(state="normal")
             box.delete(0, "end")

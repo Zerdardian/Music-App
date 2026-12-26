@@ -45,6 +45,13 @@ body.changing #cover, body.changing #words { opacity: 0; }
 #done { height: 100%; width: 0; border-radius: inherit; background: var(--accent); }
 #requester:not([hidden]) ~ #bar, #liker:not([hidden]) ~ #bar { margin-top: .8rem; }
 [hidden] { display: none !important; }
+/* moving bars (1.14.0): under the song, behind it, or a ring around the cover. Their colour: --bars (and --bars-top for a second one at the top). */
+#panel { position: relative; isolation: isolate; }
+.bars { position: relative; height: 3.6rem; margin-top: .9rem; pointer-events: none; }
+.bars canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.bars.behind { position: absolute; left: 0; right: 0; top: 8%; bottom: 8%; height: auto; margin: 0; z-index: -1; opacity: .45; }
+.bars.bars-ring { position: absolute; margin: 0; height: auto; z-index: -1; }
+body.strip .bars:not(.behind):not(.bars-ring) { display: none; }
 
 /* the wide bar */
 body.bar #words { width: 46rem; }
@@ -148,6 +155,7 @@ html.preview { background: linear-gradient(120deg, #35506b, #6b4a63 55%, #97724f
     <div id="liker" class="line" hidden><span><b></b> likes this song</span></div>
     <div id="bar"><div id="done"></div></div>
   </div>
+  <div id="bars" class="bars" hidden></div>
 </div>
 <script>
 // Reload when the player has a newer version of this page: OBS keeps a source that's open on the page it loaded first.
@@ -233,6 +241,31 @@ function dress(s) {
 
 // The looks with a cassette, a board or a record of their own.
 const tape = new Cassette($("tape")), board = new Board($("board"));
+const bars = new Bars($("bars"));
+let barsLook = "";
+function moving(s) {
+  let look = s && s.look && s.look.bars || null;
+  if (look && look.look === "ring" && $("cover").hidden) look = { ...look, look: "bars", where: "under" };      // (no cover to go around)
+  const about = JSON.stringify(look);
+  if (about !== barsLook) {
+    barsLook = about;
+    bars.set(look);
+    const box = $("bars"), ring = !!look && look.look === "ring", behind = !!look && !ring && look.where === "behind";
+    box.classList.toggle("behind", behind);
+    // Under the song it goes with the words; behind it and around the cover, in the panel itself.
+    if (!ring && !behind) $("words").append(box); else $("panel").append(box);
+    if (look) box.style.setProperty("--bars", look.color); else box.style.removeProperty("--bars");
+  }
+  if (look && look.look === "ring") {           // (the ring goes where the cover is)
+    const cover = $("cover"), box = $("bars");
+    box.hidden = cover.hidden;
+    if (!cover.hidden) {
+      const size = cover.offsetWidth * 1.5;
+      box.style.cssText = `left: ${cover.offsetLeft + cover.offsetWidth / 2 - size / 2}px; top: ${cover.offsetTop + cover.offsetHeight / 2 - size / 2}px; width: ${size}px; height: ${size}px; --bars: ${look.color}`;
+    }
+  } else if ($("bars").style.width) { $("bars").style.cssText = look ? "--bars: " + look.color : ""; }
+  bars.show(document.body.classList.contains("shown") && !!s);
+}
 const PLAIN = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path fill="#3a3f4d" d="M0 0h20v20H0z"/>' +
   '<path fill="#fff" opacity=".6" d="M14 4v8.5a2 2 0 1 1-1-1.7V6.6l-5 1v6.4a2 2 0 1 1-1-1.7V5.4z"/></svg>');
 function picture(s) {
@@ -347,6 +380,7 @@ async function refresh() {
     if (shownId !== now.id + "-" + now.cover) await change(now); else dress(now);
   }
   document.body.classList.toggle("shown", wanted(now));
+  moving(now);
 }
 
 function progress() {

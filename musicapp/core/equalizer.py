@@ -10,10 +10,12 @@ pygame doesn't offer that, so it's asked for here with ctypes, and numpy does th
   gets SDL's lock first, without holding up Python.
 """
 
+import collections
 import contextlib
 import ctypes
 import os
 import sys
+import time
 
 import numpy as np
 import pygame
@@ -32,6 +34,11 @@ TAPS = 4096             # length of the filter: long enough to keep 60 and 150 H
 POST = -2               # SDL_mixer: everything together, instead of one channel
 CEILING = 0.98          # of the loudest there can be
 RECOVER = 1.5           # dB per second: how fast the level comes back after it was turned down
+METER = 48             # bands the meter measures (for the moving bars in OBS)
+CHUNK = 1024            # samples: the meter has a new measure this often (23 ms)
+WINDOW = 2048           # samples it looks at for one (so low notes can be told apart)
+LOWEST, HIGHEST = 50, 16000     # Hz
+QUIET, RANGE = -70, 62  # dB: a band this soft is 0, and this much louder is 1
 _EFFECT = ctypes.CFUNCTYPE(None, ctypes.c_int, ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p)
 
 
@@ -98,6 +105,12 @@ class Equalizer:
         self._was = None                # the one the last piece had
         self._before = None             # the last TAPS - 1 samples of before
         self._level = 1.0               # turned down this much now, so it doesn't crackle
+        # The meter: how loud each part of the music is, for the moving bars (see levels). It's on as long as something wants it.
+        self.metering = False
+        self.loudness = lambda: 1.0     # how loud the music is turned now (the player's volume and the rest): measures don't depend on it
+        self._measures = collections.deque(maxlen=64)   # (when it's heard, [METER levels 0..1])
+        self._heard = None              # the last WINDOW samples (mono) for the meter
+        self._bins = None               # for each band: (first, last) bin of the spectrum
 
     # ------------------------------------------------------------ in and out of the sound
     def _libraries(self):
@@ -135,6 +148,8 @@ class Equalizer:
             self._rate, self._channels = opened[0], opened[2]
             self._shape()
         self._was, self._before, self._level = None, None, 1.0
+        self._heard, self._bins = None, None
+        self._measures.clear()
         effect = _EFFECT(self._piece)
         if not self._mixer.Mix_RegisterEffect(POST, effect, None, None):
             return False
@@ -175,6 +190,8 @@ class Equalizer:
         """On the thread of the sound: one piece that's about to be played, changed in place."""
         try:
             raw = np.ctypeslib.as_array(ctypes.cast(stream, ctypes.POINTER(ctypes.c_int16)), (size // 2,))
+            if self.metering:
+                self._measure(raw.reshape(-1, self._channels))
             self._process(raw.reshape(-1, self._channels))
         except Exception:
             pass                        # (then this piece is heard as it was)
@@ -195,6 +212,44 @@ class Equalizer:
             part = np.linspace(0, 1, length, dtype=np.float32)[:, None]
             out = (new if was is None else was.use(samples, length)) * (1 - part) + out * part
         piece[:] = np.clip(self._levelled(out), -32768, 32767).astype(np.int16)
+
+    # ------------------------------------------------------------ the meter
+    def _measure(self, piece):
+        """How loud the parts of this piece are, CHUNK samples at a time, kept with when they'll be heard."""
+        try:
+            turned = float(self.loudness())
+        except Exception:
+            turned = 1.0
+        mono = piece.astype(np.float32).mean(axis=1) / 32768.0
+        mono = mono / turned if turned > 0.02 else mono * 0
+        if self._heard is None or len(self._heard) != WINDOW:
+            self._heard = np.zeros(WINDOW, np.float32)
+        if self._bins is None:
+            width = self._rate / WINDOW
+            edges = np.geomspace(LOWEST, min(HIGHEST, self._rate / 2 - width), METER + 1)
+            first = np.maximum(1, np.floor(edges[:-1] / width)).astype(int)
+            self._bins = (first, np.maximum(first + 1, np.floor(edges[1:] / width).astype(int)), np.hanning(WINDOW).astype(np.float32))
+        first, last, window = self._bins
+        start = time.monotonic() + len(piece) / self._rate     # (the piece before it is still being heard)
+        for at in range(0, len(mono), CHUNK):
+            self._heard = np.concatenate((self._heard, mono[at:at + CHUNK]))[-WINDOW:]
+            spectrum = np.abs(np.fft.rfft(self._heard * window)) / (WINDOW / 4)
+            loudest = np.array([spectrum[a:b].max() for a, b in zip(first, last)])
+            db = 20 * np.log10(np.maximum(loudest, 1e-9))
+            self._measures.append((start + at / self._rate, np.clip((db - QUIET) / RANGE, 0, 1).round(2).tolist()))
+
+    def levels(self):
+        """What's heard now: METER numbers from 0 (the lowest notes) to 1 (high), or None when nothing is measured."""
+        if not (self.metering and self.attached):
+            return None
+        now = time.monotonic()
+        found = None
+        for when, levels in list(self._measures):
+            if when <= now:
+                found = (when, levels)
+        if found is None or now - found[0] > 0.3:
+            return None
+        return found[1]
 
     def _levelled(self, out):
         """Turned down when it would get too loud (that crackles), and slowly back up after."""
