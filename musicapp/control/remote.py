@@ -12,6 +12,7 @@ Endpoints, all under /api/. Reading (GET):
   playlists, outputs             names for the Stream Deck settings panels
   up-next                        the songs in Up next: [{id, title, artist, who (requested by)}] (the Music dock in OBS)
   moods                          the names of the moods
+  moments                        Starting soon, a break, the end of the music (the Break & countdown dock; see moments.py)
   read/<plugin>                  what a plugin offers, such as the sounds of Sound effects
 Actions (POST only, so a link or picture on a website can't trigger them):
   play-pause, play, pause, next, previous, stop
@@ -25,6 +26,7 @@ Actions (POST only, so a link or picture on a website can't trigger them):
   up-next-remove?id=<id>,  up-next-move?id=<id>&before=<id>   (no before = to the end)
   output?device=<name>|default
   break?on=1|0&minutes=N,  starting-soon?on=1|0&minutes=N   (no on = toggle; no minutes = as chosen last)
+  soon-start, soon-more, soon-now, soon-stop, break-start, break-more, break-text, break-stop, ending   (see moments.py)
   plugin/<plugin>?...            something a plugin does, see PluginAPI.add_remote()
 Requests from web pages (an Origin header other than a local file or
 localhost) are refused. Actions answer with {"ok": true, "state": {...}}, so a caller sees the result at once.
@@ -39,7 +41,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 DEFAULT_PORT = 8765
-READ_ONLY = {"state", "cover", "playlists", "outputs", "up-next", "moods"}
+READ_ONLY = {"state", "cover", "playlists", "outputs", "up-next", "moods", "moments"}
 
 
 def _origin_allowed(origin):

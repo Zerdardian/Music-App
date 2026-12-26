@@ -236,9 +236,21 @@ class Overlay:
         self.scenes = Scenes(self)
         self.switches = Switches(self)
         self.golive = GoLive(self)
+        api.add_remote(read=self.remote_read)
         self._update()
         self._listen()
         self._tick()
+
+    def remote_read(self, params):
+        """For the Break & countdown dock (dock=break, see dock_break.html): what this plugin adds to a countdown or a break.
+        clip: the clip that plays in the source Clips ({title, by}, or None); mic: the microphone muted for now ("" if none);
+        golive: Starting soon starts the stream in OBS when it ends."""
+        if params.get("dock") != "break":
+            return {"ok": False, "error": "unknown dock"}
+        state = self.clips._state
+        clip = state.get("clip") if state.get("on") and not state.get("shout") else None
+        return {"clip": clip and {"title": clip["title"], "by": clip["by"]}, "mic": self.settings["mic_muted"] or "",
+                "golive": self.golive._plan == "end" and not self.scenes.streaming}
 
     @property
     def page(self):

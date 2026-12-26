@@ -9,6 +9,14 @@ wasn't kept.
 
 ## Music Player
 
+### 1.28.0 (2026-12-26)
+- A Break & countdown dock inside OBS, with OBS overlay 1.14.0: “Starting soon…” (10 to 30 minutes or at a time, with its music),
+  a break (its minutes, its text and its music) and the end of the music (one last song, fade out now), as in the menu of the moon.
+  While it runs: the time left, −1 / +1 / +5 minutes, the songs with when each one starts, Start now, Change… and Stop this; a break's
+  text can be changed while it runs, and I'm back ends it. With clips: the clip that plays and ⏭ for the next one. - 1.28.0
+- The remote control has moments, soon-start, soon-more, soon-now, soon-stop, soon-change, break-start, break-more, break-text,
+  break-stop and ending (see control/moments.py). - 1.28.0
+
 ### 1.27.0 (2026-12-26)
 - A Music dock inside OBS, with OBS overlay 1.13.0 (its page Docks): what plays, the buttons, the volume, Up next (drag to move,
   ✕ to take out) and a playlist or mood to play, in OBS's own window (Docks › Custom Browser Docks). - 1.27.0
@@ -499,6 +507,11 @@ wasn't kept.
 A plugin to download, with a changelog of its own: https://github.com/Zerdardian/Music-App-SoundEffects
 
 ### OBS overlay
+**1.14.0** (2026-12-26)
+- The Break & countdown dock (/dock/break, needs Music Player 1.28.0): Starting soon, a break and the end of the music inside OBS, with
+  the clip that plays (⏭ next clip, with Stream helper), whether the microphone is muted for it, and whether the stream starts in OBS
+  when the countdown ends. Narrow: only the time, +1 / +5 and the main button.
+
 **1.13.0** (2026-12-26)
 - A new page Docks: the Music dock, a panel inside OBS (Docks › Custom Browser Docks, at /dock/music) that controls the player:
   what plays with its cover, previous, play or pause, next, favourite, shuffle, the volume, Up next (drag to move, ✕ to take out),

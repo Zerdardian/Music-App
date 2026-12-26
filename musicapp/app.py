@@ -59,7 +59,7 @@ from .ui.modal import wait_over
 from .control.instance import InstanceGuard
 from .control.tray import PAUSED, PLAYING, Tray
 from .control.filedrop import FileDrop
-from .control import autostart, streamdeck
+from .control import autostart, moments, streamdeck
 from .ui.checkup import CheckupWindow
 from .ui.copystick import CopyWindow
 from .ui.duplicates import DuplicatesWindow
@@ -6859,6 +6859,12 @@ class MusicApp:
                 self.unqueue([path])
             else:
                 self.move_queued(path, ids.get(p.get("before", "")))
+        elif command == "moments":
+            return moments.read(self)
+        elif command in moments.COMMANDS:
+            error = moments.act(self, command, p)
+            if error is not None:
+                return error
         elif command == "favourite":
             if self.player.current is None:
                 return {"ok": False, "error": "nothing is playing"}

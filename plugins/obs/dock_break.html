@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<!-- The Break & countdown dock: “Starting soon…”, a break and the end of the music inside OBS (Docks › Custom Browser Docks), as the
+     menu of the moon has them. It asks the player's remote control (127.0.0.1:8765, as the Stream Deck does): moments (see the
+     player's control/moments.py) and what the OBS overlay adds (read/obs, dock=break: the clip, the microphone, the stream in OBS). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Break &amp; countdown</title>
+<style>
+  :root { --bg: #272a33; --panel: #1f2129; --line: #3a3d48; --ink: #dfe1e8; --muted: #9a9eac; --accent: #4f8ef7; --gold: #e0b040; --purple: #9b6bff; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 13px/1.35 "Segoe UI", sans-serif; overflow: hidden; }
+  body.big { font-size: 15px; }
+  [hidden] { display: none !important; }
+  #page { height: 100%; overflow-y: auto; padding: 6px 9px 10px; }
+  button { font: inherit; font-size: .92em; color: var(--ink); background: #3b3e4a; border: 0; border-radius: 4px; padding: 3px 9px; cursor: pointer; white-space: nowrap; }
+  body.big button { padding: 6px 12px; }
+  button:hover { background: #4a4e5c; }
+  button.main { background: var(--accent); color: #fff; }
+  button.main:hover { background: #6a9ff8; }
+  button:disabled { opacity: .45; cursor: default; }
+  input, select { font: inherit; font-size: .92em; color: var(--ink); background: var(--panel); border: 1px solid #444; border-radius: 3px; padding: 3px 6px; min-width: 0; }
+  input:focus, select:focus { outline: none; border-color: var(--accent); }
+  .head { font-size: .75em; font-weight: 700; color: var(--muted); letter-spacing: .04em; margin: 10px 0 4px; }
+  .head:first-child { margin-top: 2px; }
+  .row { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; margin-top: 5px; }
+  .grow { flex: 1; min-width: 0; }
+  .chip { background: #3b3e4a; border-radius: 10px; padding: 2px 9px; font-size: .85em; }
+  .chip.on { background: var(--accent); }
+  .muted { color: var(--muted); font-size: .85em; }
+  .badge { font-size: .72em; font-weight: 700; padding: 2px 6px; border-radius: 2px; }
+  .soon .badge { background: var(--gold); color: #111; }
+  .brb .badge { background: var(--purple); color: #fff; }
+  .top { display: flex; gap: 6px; align-items: center; }
+  .big-time { text-align: center; font-size: 2.9em; font-weight: 700; letter-spacing: 1px; margin: 4px 0 0; font-variant-numeric: tabular-nums; }
+  .under { text-align: center; color: var(--muted); font-size: .85em; margin-bottom: 7px; }
+  .center { justify-content: center; }
+  .song { display: flex; gap: 7px; padding: 3px 0; border-bottom: 1px solid var(--line); font-size: .88em; }
+  .song .at { width: 38px; color: #888; flex: none; }
+  .song.now .at { color: var(--gold); }
+  .song .what { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .song .by { color: var(--muted); }
+  #ending { margin-top: 10px; padding: 6px 8px; background: var(--panel); border-left: 3px solid var(--gold); border-radius: 3px; }
+  #told { color: var(--muted); font-size: .85em; min-height: 1.2em; margin-top: 8px; }
+  #closed { display: none; position: fixed; inset: 0; background: var(--bg); padding: 18px 14px; color: var(--muted); }
+  body.closed #closed { display: block; }
+  body.narrow .wide { display: none !important; }
+  body.narrow .big-time { font-size: 2.3em; }
+</style>
+</head>
+<body>
+<div id="page">
+  <!-- nothing runs -->
+  <div id="idle" hidden>
+    <div class="head">STARTING SOON</div>
+    <div class="row" id="soonchips"></div>
+    <div class="row" id="atrow" hidden><input id="at" placeholder="20:00" size="6"><span class="muted">your stream starts then</span></div>
+    <div class="row wide"><span class="muted">Music:</span><select id="source" class="grow"></select></div>
+    <div class="row"><span class="grow"></span><button class="main" id="soonstart">Start</button></div>
+    <div class="head">A BREAK</div>
+    <input id="text" style="width: 100%" maxlength="60" placeholder="Be right back">
+    <div class="row" id="breakchips"></div>
+    <div class="row wide"><span class="muted">Music:</span><select id="list" class="grow"></select></div>
+    <div class="row"><span class="grow"></span><button class="main" id="breakstart">Start the break</button></div>
+    <div class="head wide">THE END OF THE MUSIC</div>
+    <div class="row wide"><button id="last">One last song</button><button id="fade">Fade out now</button></div>
+    <div class="muted wide" style="margin-top: 10px">The same as the menu of the moon in the player.</div>
+  </div>
+
+  <!-- Starting soon runs -->
+  <div id="soon" class="soon" hidden>
+    <div class="top"><span class="badge">STARTING SOON</span><span class="grow"></span><span class="muted wide" id="soonclipon"></span></div>
+    <div class="big-time" id="soontime">0:00</div>
+    <div class="under" id="soonunder"></div>
+    <div class="row center"><button class="wide" data-soon="-1">−1 min</button><button data-soon="1">+1 min</button><button data-soon="5">+5 min</button>
+      <button class="main" id="soonnow">Start now</button></div>
+    <div class="head wide">WHAT PLAYS UNTIL THEN</div>
+    <div id="songs" class="wide"></div>
+    <div class="row wide" id="sooncliprow"><button id="soonnext" hidden>Next clip ⏭</button><span class="muted grow" id="soonmic"></span></div>
+    <div class="row wide"><button id="change">Change…</button><span class="grow"></span><button id="soonstop">Stop this</button></div>
+  </div>
+
+  <!-- a break runs -->
+  <div id="brb" class="brb" hidden>
+    <div class="top"><span class="badge">BREAK</span><span class="grow"></span><span class="muted wide" id="brbclipon"></span></div>
+    <div class="big-time" id="brbtime">0:00</div>
+    <div class="under" id="brbunder"></div>
+    <div class="wide"><input id="brbtext" style="width: 100%" maxlength="60">
+      <div class="muted" style="margin: 3px 0 6px">Type to change the text on stream (Enter).</div></div>
+    <div class="row center"><button class="wide" data-brb="-1">−1 min</button><button data-brb="1">+1 min</button><button data-brb="5">+5 min</button></div>
+    <div class="head wide" id="brbmusichead">MUSIC</div>
+    <div class="muted wide" id="brbmusic"></div>
+    <div class="wide" id="brbclip" hidden><div class="head">CLIP NOW</div>
+      <div class="row"><span class="grow" id="brbcliptext"></span><button id="brbnext" title="Next clip">⏭</button></div></div>
+    <div class="muted wide" id="brbmic" style="margin-top: 6px"></div>
+    <div class="row center" style="margin-top: 12px"><button class="main" id="back">I'm back</button></div>
+  </div>
+
+  <div id="ending" hidden><div id="endingtext"></div><div class="row"><span class="grow"></span><button id="keep">Keep playing</button></div></div>
+  <div id="told"></div>
+</div>
+<div id="closed">The player is closed, or its remote control is off (Settings › Controls › “Allow Stream Deck control”), or it's older than
+  1.28.0.<br><br>This dock connects by itself as soon as it can.</div>
+<script>
+const asked = new URLSearchParams(location.search);
+const API = "http://127.0.0.1:" + (/^\d+$/.test(asked.get("api") || "") ? asked.get("api") : "8765") + "/api/";
+if (asked.get("big") === "1") document.body.classList.add("big");
+const $ = id => document.getElementById(id);
+const SOON = [10, 15, 20, 30], BREAK = [3, 5, 10, 15];
+let known = null, extra = {}, telling = null, waiting = null, soonPick = null, breakPick = null, at = false, listsKey = "";
+
+function element(tag, cls, text) {
+  const made = document.createElement(tag);
+  if (cls) made.className = cls;
+  if (text !== undefined) made.textContent = text;
+  return made;
+}
+function tell(text) {
+  $("told").textContent = text;
+  clearTimeout(telling);
+  telling = setTimeout(() => $("told").textContent = "", 5000);
+}
+const clock = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = String(s % 60).padStart(2, "0");
+                     return h ? h + ":" + String(m).padStart(2, "0") + ":" + r : m + ":" + r; };
+const hhmm = when => { const d = new Date(when * 1000); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
+
+async function send(command, params = {}) {
+  try {
+    const answer = await (await fetch(API + command + "?" + new URLSearchParams(params), {method: "POST", cache: "no-store"})).json();
+    if (answer.ok === false) tell(answer.error || "That didn't work");
+    setTimeout(tick, 120);
+    return answer.ok !== false;
+  } catch (e) { tell("The player didn't answer"); return false; }
+}
+
+function chips(box, minutes, picked, pick) {
+  box.replaceChildren(...minutes.map(n => {
+    const chip = element("button", "chip" + (n === picked ? " on" : ""), n + " min");
+    chip.onclick = () => pick(n);
+    return chip;
+  }));
+  return box;
+}
+function drawSoonChips() {
+  chips($("soonchips"), SOON, at ? null : soonPick, n => { soonPick = n; at = false; drawSoonChips(); });
+  const other = element("button", "chip" + (at ? " on" : ""), at ? "At…" : (known && known.chosen.soon.at ? "At " + known.chosen.soon.at + "…" : "At…"));
+  other.onclick = () => { at = true; drawSoonChips(); $("at").focus(); };
+  $("soonchips").append(other);
+  $("atrow").hidden = !at;
+}
+function drawBreakChips() { chips($("breakchips"), BREAK, breakPick, n => { breakPick = n; drawBreakChips(); }); }
+
+function fillLists(chosen) {
+  const key = JSON.stringify(known.lists);
+  if (key === listsKey) return;
+  listsKey = key;
+  const options = list => list.map(one => new Option(one.name, one.id));
+  $("source").replaceChildren(...options(known.lists));
+  $("list").replaceChildren(new Option("go on with what plays", ""), ...options(known.lists.filter(one => one.name !== "All music")));
+  $("source").value = chosen.soon.source;
+  $("list").value = chosen.break.list;
+}
+
+function drawIdle() {
+  const chosen = known.chosen;
+  if (soonPick === null) {                // (the first time: what was chosen last)
+    soonPick = chosen.soon.minutes || 15;
+    if (chosen.soon.at) { at = true; $("at").value = chosen.soon.at; }
+    breakPick = BREAK.includes(chosen.break.minutes) ? chosen.break.minutes : 5;
+    $("text").value = chosen.break.text;
+    drawSoonChips();
+    drawBreakChips();
+  }
+  fillLists(chosen);
+  $("last").disabled = $("fade").disabled = !known.playing || !!known.ending;
+  $("soonstart").disabled = known.scanning;
+}
+
+function songs(soon) {
+  const rows = soon.songs.map(song => {
+    const row = element("div", "song" + (song.now ? " now" : ""));
+    const what = element("span", "what", (song.now ? "▶ " : "") + song.title);
+    if (song.artist) what.append(element("span", "by", " · " + song.artist));
+    row.append(element("span", "at", song.at ? hhmm(song.at) : ""), what);
+    return row;
+  });
+  const end = element("div", "song");
+  end.append(element("span", "at", soon.at), element("span", "what", "♦ your stream"));
+  $("songs").replaceChildren(...rows, end);
+}
+
+function draw() {
+  const soon = known.soon && !known.soon.done ? known.soon : null, brb = known.break;
+  $("idle").hidden = !!(soon || brb);
+  $("soon").hidden = !soon;
+  $("brb").hidden = !brb;
+  const clip = extra.clip;
+  if (!soon && !brb) drawIdle();
+  if (soon) {
+    $("soontime").textContent = clock(soon.end - Date.now() / 1000);
+    $("soonunder").textContent = "Your stream starts at " + soon.at + (extra.golive ? " · and in OBS too" : "");
+    songs(soon);
+    $("soonnext").hidden = !clip;
+    $("soonclipon").textContent = clip ? "clips ● on" : "";
+    $("soonmic").textContent = extra.mic ? "🎙 muted until the start" : "";
+    $("sooncliprow").hidden = !clip && !extra.mic;
+  }
+  if (brb) {
+    const left = brb.end - Date.now() / 1000;
+    $("brbtime").textContent = clock(left);
+    $("brbunder").textContent = left > 0 ? "back at " + brb.back : "Time's up: you're back when you say so";
+    if (document.activeElement !== $("brbtext") && !$("brbtext").dataset.typed) $("brbtext").value = brb.text;
+    $("brbmusic").textContent = brb.music ? "▶ " + brb.music + " · goes back to what played after" : "Goes on with what plays.";
+    $("brbclip").hidden = !clip;
+    $("brbcliptext").textContent = clip ? "“" + clip.title + "”" + (clip.by ? " · " + clip.by : "") : "";
+    $("brbclipon").textContent = clip ? "clips ● on" : "";
+    $("brbmic").textContent = extra.mic ? "🎙 Your microphone is muted during the break." : "";
+  }
+  const ending = known.ending;
+  $("ending").hidden = !ending;
+  if (ending) $("endingtext").textContent = (ending.how === "fade" ? "Fading out: " : "Last song: ") + ending.song.title +
+    (ending.left !== null && ending.how !== "fade" ? " · " + clock(ending.left) + " left" : ending.how !== "fade" ? " · after the one that plays" : "");
+}
+
+// ------------------------------------------------------------ the buttons
+$("soonstart").onclick = () => {
+  const params = {source: $("source").value};
+  if (at) { if (!$("at").value.trim()) { tell("Type when your stream starts"); return; } params.at = $("at").value.trim(); }
+  else params.minutes = soonPick;
+  send("soon-start", params);
+};
+$("at").onkeydown = e => { if (e.key === "Enter") $("soonstart").click(); };
+$("breakstart").onclick = () => send("break-start", {minutes: breakPick, text: $("text").value, list: $("list").value});
+$("text").onkeydown = e => { if (e.key === "Enter") $("breakstart").click(); };
+$("last").onclick = () => send("ending", {do: "last"});
+$("fade").onclick = () => send("ending", {do: "fade"});
+$("keep").onclick = () => send("ending", {do: "keep"});
+for (const button of document.querySelectorAll("[data-soon]")) button.onclick = () => send("soon-more", {minutes: button.dataset.soon});
+for (const button of document.querySelectorAll("[data-brb]")) button.onclick = () => send("break-more", {minutes: button.dataset.brb});
+$("soonnow").onclick = () => { if (confirm("Start now? The countdown is over: the song that plays is the last one.")) send("soon-now"); };
+$("soonstop").onclick = () => { if (confirm("Stop the countdown? The music goes on.")) send("soon-stop"); };
+$("change").onclick = () => send("soon-change");
+$("back").onclick = () => send("break-stop");
+const nextClip = async () => {
+  try {
+    const answer = await (await fetch(API + "plugin/streamhelper?" + new URLSearchParams({dock: "helper", do: "quick", id: "nextclip"}),
+                                      {method: "POST", cache: "no-store"})).json();
+    if (answer.ok === false) tell(answer.error || "That didn't work");
+  } catch (e) { tell("The player didn't answer"); }
+  setTimeout(tick, 300);
+};
+$("soonnext").onclick = $("brbnext").onclick = nextClip;
+$("brbtext").oninput = () => $("brbtext").dataset.typed = "1";
+$("brbtext").onkeydown = async e => {
+  if (e.key !== "Enter") return;
+  if (await send("break-text", {text: $("brbtext").value})) { $("brbtext").dataset.typed = ""; $("brbtext").blur(); tell("The text is changed."); }
+};
+
+const narrow = () => document.body.classList.toggle("narrow", innerWidth < 260);
+addEventListener("resize", narrow);
+narrow();
+
+async function tick() {
+  clearTimeout(waiting);
+  try {
+    const answer = await (await fetch(API + "moments", {cache: "no-store"})).json();
+    if (answer.ok === false) throw new Error(answer.error);
+    known = answer;
+    try {
+      const more = await (await fetch(API + "read/obs?" + new URLSearchParams({dock: "break"}), {cache: "no-store"})).json();
+      extra = more.ok === false ? {} : more;
+    } catch (e) { extra = {}; }
+    document.body.classList.remove("closed");
+    draw();
+  } catch (e) {
+    document.body.classList.add("closed");
+  }
+  waiting = setTimeout(tick, 1000);
+}
+tick();
+</script>
+</body>
+</html>

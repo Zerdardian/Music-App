@@ -358,7 +358,10 @@ class OverlayWindow:
                 ("sounds", "SOUND EFFECTS", "Your sounds as pads, by group (with their pictures); what plays, ■ Stop, and chat sounds "
                                             "on or off. Needs Sound effects 1.7.0."),
                 ("requests", "SONG REQUESTS", "Open or close requests; the songs that wait, with who asked: ▶ play now, ✕ take out, "
-                                              "⛔ block the song or the viewer.")):
+                                              "⛔ block the song or the viewer."),
+                ("break", "BREAK & COUNTDOWN", "“Starting soon…”, a break and the end of the music, as in the menu of the moon: start "
+                                               "it, give it more time (or less), change the break's text, and “I'm back”. Needs Music "
+                                               "Player 1.28.0.")):
             self._heading(page, heading)
             ttk.Label(page, wraplength=WIDTH, justify="left", text=text).pack(anchor="w")
             self.dock_links[name] = self._link_row(page, lambda name=name: self._dock_link(name),
