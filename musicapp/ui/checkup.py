@@ -15,7 +15,7 @@ from . import fonts
 from .playlistfiles import _count, _Dialog
 
 ICONS = {"broken": "!", "twins": "≈", "artist": "♪", "album": "♪", "track": "#", "year": "○", "cover": "▣",
-         "doubles": "⧉", "better": "↑"}
+         "doubles": "⧉", "better": "↑", "silence_end": "✂", "silence_start": "✂"}
 WIDTH = 560
 COVER = 56
 
@@ -95,12 +95,14 @@ class CheckupWindow:
             self._job = self.win.after(500, self.check)
             return
         for kind in CHECKS:
-            if kind not in ("twins", "doubles", "better"):
+            if kind not in ("twins", "doubles", "better", "silence_end", "silence_start"):
                 self.counts[kind] = len(self._cover_albums()) if kind == "cover" else len(app.songs_to_check(kind))
         self.twins, left = spelled_twice(app.meta, app.album_rows, app.checkup.not_same)
         self.counts["twins"] = len(self.twins)
         self.counts["doubles"] = len(find_groups(app.meta, app.library, app.not_duplicates))
         self.counts["better"] = len(poor_songs(app.meta, app.library, app.better))
+        for kind in ("end", "start"):           # (measured with the loops: see Settings › Playback › Endless loop)
+            self.counts["silence_" + kind] = len(app.silent_songs(kind))
         tool = self._covers_tool()
         notes = {"cover": "Opens Missing covers" if tool else "The Missing covers plugin can look for them"}
         if not app.better.on:
@@ -113,7 +115,7 @@ class CheckupWindow:
             n = self.counts[kind]
             note.configure(text=_fit(notes.get(kind, CHECKS[kind][1]), fonts.SMALL, WIDTH - 230, note))
             count.configure(text=f"{n:,}" if n else "None", style="TLabel" if n else "Muted.TLabel")
-            button.configure(text="Look at them" if kind == "twins" else
+            button.configure(text="Look at them" if kind == "twins" else "Trim them…" if kind.startswith("silence") else
                              "Open" if kind in ("doubles", "better") or (kind == "cover" and tool) else "Show")
             button.state(["!disabled" if n or kind == "better" else "disabled"])
         self.summary.configure(text=f"{_count(len(app.library))} checked · today {time.strftime('%H:%M')}")
@@ -141,6 +143,9 @@ class CheckupWindow:
         elif kind == "better":
             self.close()
             app.open_better()
+        elif kind.startswith("silence"):
+            self.close()
+            app.trim_silent(kind[len("silence_"):])
         elif kind == "cover" and self._covers_tool():
             self.close()
             app.tools.show("covers")

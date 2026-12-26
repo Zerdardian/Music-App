@@ -22,6 +22,8 @@ CHECKS = {
     "cover": ("Albums without a cover", ""),
     "doubles": ("Songs you have twice", "Opens the list of duplicates"),
     "better": ("Songs that could sound better", "Opens Better versions: a better one in your library or elsewhere"),
+    "silence_end": ("Long silence at the end", "Often a hidden track after it"),
+    "silence_start": ("Long silence at the start", "Before the music starts"),
 }
 SONGS = ("broken", "artist", "album", "track", "year", "cover")
 _NOT_WORD = re.compile(r"[\W_]+")

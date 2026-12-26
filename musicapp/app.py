@@ -21,6 +21,7 @@ from .core.added import AddedDates
 from .core.favourites import Favourites
 from .core.better import BetterStore
 from .core.loops import MOST as LOOP_MOST, LoopStore
+from .core.trims import CUT_FADE, TrimStore, silent_songs
 from .core.filenames import is_steam
 from .core.formats import Doubles, find_pairs
 from .core import renaming
@@ -65,6 +66,7 @@ from .control.filedrop import FileDrop
 from .control import autostart, moments, streamdeck
 from .ui.better import BetterWindow
 from .ui.loops import LoopEditor
+from .ui.trim import TrimEditor, TrimMany
 from .ui.report import AfterCrash, ReportWindow
 from .ui.checkup import CheckupWindow
 from .ui.copystick import CopyWindow
@@ -595,6 +597,9 @@ class MusicApp:
         if self._crashed and not self.report_choices.never_ask:
             self.root.after(4000, self._ask_after_crash)
         self.loops = LoopStore(os.path.join(library_dir, "loops.json"))       # the endless loop (core/loops.py)
+        self.trims = TrimStore(os.path.join(library_dir, "trims.json"))       # trimmed songs (core/trims.py)
+        self.trim_editor = None
+        self._trim_job = None
         self.loop_on = False        # ∞ was pressed
         self.loop_editor = None
         self._loop_asked = set()    # songs asked to be listened to for a loop, right now
@@ -3254,6 +3259,7 @@ class MusicApp:
             menu.add_command(label="Find a better version…", command=lambda: self.open_better(songs[0]))
         if n == 1:
             menu.add_command(label="The loop…", command=lambda: self.open_loop_editor(songs[0]))
+        menu.add_command(label="Trim…", command=lambda: self.open_trim(songs))
         menu.add_separator()
         if self.view == QUEUE:
             menu.add_command(label="Remove from Up next", command=self.remove_selected)
@@ -3570,6 +3576,9 @@ class MusicApp:
     def _length_text(self, path, m):
         """The length in the list: with ∞ for a song with a loop (Settings › Playback)."""
         text = fmt_time(m["length"]) if m["length"] else ""
+        plays = self.trims.plays(path, m["length"]) if text else None
+        if plays is not None:
+            text = "✂  " + fmt_time(plays)
         if text and self.loops.show and self.loops.loop(path):
             text = "∞  " + text
         return text
@@ -3796,6 +3805,7 @@ class MusicApp:
         self.doubles.move(moved)
         self.better.move(moved)
         self.loops.move(moved)
+        self.trims.move(moved)
         for key in touched:
             for grid in (self.album_grid, self.artist_grid, self.series_grid):
                 grid.forget_cover(key)
@@ -4239,8 +4249,9 @@ class MusicApp:
         if source in GRIDS or source == QUEUE or (self._early is None and not self._valid_view(source)):
             source = LIBRARY
         try:
-            self.player.cue(path, float(saved.get("position") or 0),
-                            length=self.meta[path]["length"], gain=self._gain_for(path))
+            start, length, trimmed, cut_fade = self._cut_for(path)
+            self.player.cue(path, max(start, float(saved.get("position") or 0)),
+                            length=length, gain=self._gain_for(path), trimmed=trimmed, cut_fade=cut_fade)
         except Exception:
             return  # file can't be opened any more
         self.queue_src = source
@@ -4428,6 +4439,84 @@ class MusicApp:
             return
         self.crash_window = AfterCrash(self, self._crashed)
 
+    # ---------------------------------------------------------- trimming (core/trims.py, ui/trim.py)
+    def _cut_for(self, path):
+        """(where it starts, where it stops, stops before the end of the file, fade at the cuts) of a song."""
+        length = self.meta.get(path, {}).get("length") or 0
+        cut = self.trims.cut(path, length)
+        if cut is None:
+            return 0.0, length, False, 0.0
+        start, end, _skip, fade = cut
+        return start, end, end < length - 0.05, CUT_FADE if fade else 0.0
+
+    def open_trim(self, paths, then=None, suggest=None):
+        paths = [p for p in paths if p in self.meta]
+        if not paths:
+            return
+        if self.trim_editor is not None:
+            self.trim_editor.close()
+        self.trim_editor = TrimEditor(self, paths[0], then, suggest) if len(paths) == 1 else TrimMany(self, paths)
+
+    def silent_songs(self, kind):
+        """Songs with a long silence at the end ("end") or the start ("start"), not trimmed yet."""
+        return [p for p in silent_songs(self.loops, self.library, kind) if p in self.meta and not self.trims.get(p)]
+
+    def trim_silent(self, kind):
+        """The library check-up's Trim them…: each one in turn, the marks already on the silence."""
+        songs = self.silent_songs(kind)
+        if songs:
+            self.open_trim([songs[0]], then=songs[1:], suggest=kind)
+
+    def trim_changed(self, path):
+        """A song was trimmed (or is whole again): the list, and the song that plays."""
+        player = self.player
+        if path == player.current:
+            start, length, trimmed, cut_fade = self._cut_for(path)
+            player.length, player.trimmed, player.cut_fade = length, trimmed, cut_fade
+            if player.position < start - 0.3:
+                player.seek(start)
+        self._rebuild_rows()
+
+    def _trim_step(self):
+        """(Every tick.) A trimmed song: skip its part in the middle, fade out before a cut, stop where it's trimmed
+        (on the dot: a timer for the last bit)."""
+        player = self.player
+        path = player.current
+        if path is None or not player.is_playing:
+            return
+        cut = self.trims.cut(path, self.meta.get(path, {}).get("length"))
+        if cut is None:
+            return
+        start, end, skip, fade = cut
+        pos = player.position
+        looper = player.looper
+        looping = looper is not None and player.looping and looper.looping
+        if start and pos < start - 0.5 and not looping:
+            player.seek(start)              # (sought before where it starts)
+            return
+        at = None
+        if skip is not None and not looping and skip[0] - 0.25 - CUT_FADE <= pos < skip[1] - 0.1:
+            if pos >= skip[0] - 0.02:
+                player.seek(skip[1])
+                player.glide("cut", 1.0)
+                return
+            at = skip[0]
+        elif player.trimmed and pos >= end - 0.25 - CUT_FADE:
+            at = end
+        if at is None:
+            return
+        if fade and player.cut_fade:
+            player.glide("cut", 0.0, max(0.05, at - pos))
+        if at - pos < 0.25 and self._trim_job is None:
+            self._trim_job = self.root.after(max(1, int((at - pos) * 1000)), self._trim_check)
+
+    def _trim_check(self):
+        self._trim_job = None
+        if self.player.finished():
+            self._song_end()
+        else:
+            self._trim_step()
+
     # ---------------------------------------------------------- the row under the play buttons
     def _load_row_buttons(self, saved):
         """As saved; a button that's new since then goes in ⋯ until it's ticked."""
@@ -4562,6 +4651,12 @@ class MusicApp:
         if not self.loop_wanted() or path is None or not player.is_playing or self._loop_tried == path:
             return
         loop = self.loops.loop(path)
+        cut = self.trims.cut(path, self.meta.get(path, {}).get("length"))
+        if loop is not None and cut is not None and not (cut[0] <= loop[0] and loop[1] <= cut[1]):
+            self._loop_tried = path             # (the loop isn't inside the part that's played)
+            if self.loop_on:
+                self._flash("The loop of this song is outside the part it's trimmed to")
+            return
         if loop is None:
             if self.loops.known(path):
                 self._loop_tried = path
@@ -4946,9 +5041,10 @@ class MusicApp:
         self._skip_with = skip_with
         if self.player.current is not None and self.player.current not in self._broken:
             self._played_last = self.player.current
+        start, length, trimmed, cut_fade = self._cut_for(path)
         try:
-            self.player.load_and_play(path, length=self.meta[path]["length"],
-                                      gain=self._gain_for(path), fade_in=fade)
+            self.player.load_and_play(path, start=start, length=length, gain=self._gain_for(path), fade_in=fade,
+                                      trimmed=trimmed, cut_fade=cut_fade)
         except Exception as exc:
             self._broken.add(path)
             if skip_with is None:
@@ -5482,6 +5578,8 @@ class MusicApp:
                     self._loop_pcm = (path, tuple(fmt), pcm)
                 if self.loop_editor is not None and self.loop_editor.path == path:
                     self.loop_editor.got_sound(fmt, pcm)
+                if isinstance(self.trim_editor, TrimEditor) and self.trim_editor.path == path:
+                    self.trim_editor.got_sound(fmt, pcm)
             elif result[0] == "quality":
                 _, path, mtime, size, details = result
                 self._better_pending.pop(path, None)
@@ -5646,7 +5744,7 @@ class MusicApp:
         if self._tail_asked != path:
             if position >= length - fade - TAIL_LEAD:
                 self._tail_asked = path
-                self.analyzer.tail(path, player.audio_format, fade)
+                self.analyzer.tail(path, player.audio_format, fade, player.length if player.trimmed else None)
             return
         tail = self._tail
         if tail is None or tail[0] != path or position < tail[1]:
@@ -6038,8 +6136,12 @@ class MusicApp:
 
     def previous(self):
         # Like most players: restart the song if we're more than 3s in.
-        if self.player.current and (self.player.position > 3 or self._soon_plays()):
-            self.player.restart()
+        if self.player.current and (self.player.position > 3 + self._cut_for(self.player.current)[0] or self._soon_plays()):
+            start = self._cut_for(self.player.current)[0]
+            if start:
+                self.player.seek(start)
+            else:
+                self.player.restart()
             return
         if self._wait_for_list(self.previous):
             return
@@ -6098,6 +6200,17 @@ class MusicApp:
         order = ["off", "all", "one"]
         self.repeat.set(order[(order.index(self.repeat.get()) + 1) % 3])
 
+    def _song_end(self):
+        """The song is over (or where it's trimmed): what comes next."""
+        if self.ending.finished() or self._sleep_at_song_end():
+            pass
+        elif self._soon_plays():
+            self.next(auto=True)
+        elif self.repeat.get() == "one":
+            self.play_path(self.player.current, self.queue_src, queued=self._playing_queued)
+        else:
+            self.next(auto=True)
+
     # ------------------------------------------------------------ updates
     def _tick(self):
         """Runs ~5x per second: updates the seek bar and handles the end of a song."""
@@ -6115,15 +6228,9 @@ class MusicApp:
         self._preview_step()
         if self._broken and self.player.is_playing and self.player.position > 1:
             self._broken.clear()        # the music goes on
+        self._trim_step()
         if self.player.finished():
-            if self.ending.finished() or self._sleep_at_song_end():
-                pass
-            elif self._soon_plays():
-                self.next(auto=True)
-            elif self.repeat.get() == "one":
-                self.play_path(self.player.current, self.queue_src, queued=self._playing_queued)
-            else:
-                self.next(auto=True)
+            self._song_end()
 
         if self.player.current and self.player.length:
             pos = min(self.player.position, self.player.length)
@@ -7499,6 +7606,7 @@ class MusicApp:
         self.moods.save(force=True)
         self.better.save(force=True)
         self.loops.save(force=True)
+        self.trims.save(force=True)
         self.added.save(force=True)
         self.cache.save(self.library + self._unloaded_saved, background=False)
         self.covers.save_thumb_cache(None if self.scanning else self.album_rows, background=False)

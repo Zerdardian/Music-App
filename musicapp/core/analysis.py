@@ -123,10 +123,10 @@ class Analyzer:
         (features: see mood_features; None if it couldn't be measured)."""
         return self._request(("mood", BACKGROUND, path))
 
-    def tail(self, path, audio_format, seconds):
-        """Ask for the last `seconds` of a song decoded in the player's format; the
-        answer is ("tail", path, start_seconds, pcm bytes) (pcm None if it failed)."""
-        return self._request(("tail", TAIL, path, tuple(audio_format), seconds))
+    def tail(self, path, audio_format, seconds, end=None):
+        """Ask for the last `seconds` of a song decoded in the player's format (up to `end` seconds: a trimmed
+        song); the answer is ("tail", path, start_seconds, pcm bytes) (pcm None if it failed)."""
+        return self._request(("tail", TAIL, path, tuple(audio_format), seconds, end))
 
     def quality(self, path):
         """Ask how good a song sounds (see better.py); the answer is ("quality", path, mtime, size, details)
@@ -361,7 +361,7 @@ def _worker():
             return None
         return sound.get_raw()
 
-    def cut_tail(path, audio_format, seconds):
+    def cut_tail(path, audio_format, seconds, end=None):
         sound = decode(path, audio_format)
         if sound.get_length() > MAX_TAIL_SECONDS:
             return None, None
@@ -369,6 +369,8 @@ def _worker():
         frame = abs(size) // 8 * channels
         raw = sound.get_raw()
         frames = len(raw) // frame
+        if end:
+            frames = min(frames, int(end * frequency))
         start = max(0, frames - int(seconds * frequency))
         return start / frequency, raw[start * frame:frames * frame]
 
@@ -396,7 +398,7 @@ def _worker():
                 stat, details = quality(path)
                 result = ("quality", path, stat.st_mtime, stat.st_size, details)
             else:
-                start, pcm = cut_tail(path, message[3], message[4])
+                start, pcm = cut_tail(path, message[3], message[4], message[5] if len(message) > 5 else None)
                 result = ("tail", path, start, pcm)
         except Exception:
             result = (kind, path, None, None, None) if kind in ("level", "mood", "quality", "loop") else \

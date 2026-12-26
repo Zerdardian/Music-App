@@ -48,6 +48,13 @@ wasn't kept.
   where a layout has too little room, the last ones go in ⋯ (never the volume, which keeps about its old length). A new button
   goes in ⋯ until you tick it. Keys, right-click menus, the
   Stream Deck and Edit layout work as before; ∞ can now be hidden in Edit layout too. - 1.28.0
+- Trim a song (right-click › Trim…): play only part of it. Starts at / Stops at (drag the marks or type a time; After the
+  talking and Where the silence starts put them there for you), a part in the middle to skip, ▶ From the start / Around the end /
+  Around the skip to listen first, a short fade at each cut (or not), Back to the whole song. More songs at once: the same start
+  and end for all. The file never changes (kept in data/library/trims.json). It works everywhere the song plays: the list shows ✂
+  and how long it plays, the time bar ends where it stops, a crossfade starts before that, and the endless loop plays inside the
+  trimmed part. The library check-up finds songs with a long silence at the end (often a hidden track after it) or at the start
+  (measured with the loops), and Trim them… opens each one in turn with the marks already on the silence. - 1.28.0
 - The remote control has moments, soon-start, soon-more, soon-now, soon-stop, soon-change, break-start, break-more, break-text,
   break-stop and ending (see control/moments.py). - 1.28.0
 

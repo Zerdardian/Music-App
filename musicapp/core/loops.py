@@ -167,7 +167,8 @@ def measure(np, path, decode):
     pcm = np.frombuffer(sound.get_raw(), dtype=np.int16)
     del sound
     mono = pcm[:len(pcm) // channels * channels].reshape(-1, channels).astype(np.float32).mean(axis=1) / 32768.0
-    return {"tags": tags, "found": find(np, mono, rate)}
+    from . import trims         # (the silence at the start and the end, for trimming: see trims.py)
+    return {"tags": tags, "found": find(np, mono, rate), "silence": trims.silence(np, trims.levels(np, mono, rate))}
 
 
 # ------------------------------------------------------------------ kept
@@ -204,6 +205,8 @@ class LoopStore:
             return False
         if entry.get("how") in ("own", "none"):
             return True
+        if "silence" not in entry:              # (looked at before the silence was measured too)
+            return False
         try:
             stat = os.stat(path)
         except OSError:
@@ -219,9 +222,11 @@ class LoopStore:
         old = self.songs.get(path) or {}
         if old.get("how") in ("own", "none"):           # what the user chose stays
             old["others"] = (result or {}).get("found", [])
+            old["silence"] = (result or {}).get("silence")
             self._changed()
             return
-        entry = {"at": [mtime or 0, size or 0], "others": (result or {}).get("found", [])}
+        entry = {"at": [mtime or 0, size or 0], "others": (result or {}).get("found", []),
+                 "silence": (result or {}).get("silence")}
         tags = (result or {}).get("tags")
         if tags:
             entry.update(how="tags", start=tags[0], end=tags[1], sure="tags")

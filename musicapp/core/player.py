@@ -294,7 +294,10 @@ class Player:
         self._fade = 1.0         # sleep timer fading the music out (a factor)
         # More factors, which change slowly: "level" (a scene of the stream wants it softer) and "end" (the music
         # fades out, see MusicApp.ending). name -> [now, where to, how much in a second, what to do then]
-        self._glides = {"level": [1.0, 1.0, 0.0, None], "end": [1.0, 1.0, 0.0, None]}
+        self._glides = {"level": [1.0, 1.0, 0.0, None], "end": [1.0, 1.0, 0.0, None], "cut": [1.0, 1.0, 0.0, None]}
+        # A trimmed song (see trims.py): `length` is where it stops; cut_fade: seconds it fades in at a cut
+        self.trimmed = False
+        self.cut_fade = 0.0
         self._glide_time = 0.0
         self._glide_timer = False
         self._tail_at = 1.0      # those factors when the tail started
@@ -466,9 +469,11 @@ class Player:
         return True
 
     # --- playback -------------------------------------------------------
-    def load_and_play(self, path, start=0.0, length=None, gain=None, fade_in=0.0):
+    def load_and_play(self, path, start=0.0, length=None, gain=None, fade_in=0.0, trimmed=False, cut_fade=0.0):
         """Play a song. gain: volume levelling factor (None = keep the current one).
-        fade_in: seconds to fade in over; also keeps a crossfading song's end playing."""
+        fade_in: seconds to fade in over; also keeps a crossfading song's end playing.
+        trimmed: it stops at `length` (before the end of the file); cut_fade: it fades in at a cut."""
+        self._trim(trimmed, cut_fade)
         if not fade_in and self._can_fade() and (self.is_playing or self._pending):
             # Skipping: the song that's playing fades out first.
             if not os.path.isfile(path):
@@ -490,6 +495,7 @@ class Player:
             if silent:
                 fade_in = self.soft
         self.drop_loop()
+        self._uncut()
         pygame.mixer.music.load(path)
         self.current = path
         self.length = length if length else track_length(path)
@@ -499,16 +505,19 @@ class Player:
             self._apply_volume()
         self._start_at(start, int(fade_in * 1000))
 
-    def cue(self, path, start=0.0, length=None, gain=None):
+    def cue(self, path, start=0.0, length=None, gain=None, trimmed=None, cut_fade=0.0):
         """Load a song and get it ready at `start` seconds, without playing.
 
         It counts as paused: toggle_pause() starts it from that spot. Used to
         resume the song from last time when the app starts.
         """
+        if trimmed is not None:
+            self._trim(trimmed, cut_fade)
         if self._pending == "load":
             self._pending = "stop"         # that song isn't needed any more
         self._settle()
         self.drop_loop()
+        self._uncut()
         pygame.mixer.music.load(path)
         self.current = path
         self.length = length if length else track_length(path)
@@ -519,7 +528,17 @@ class Player:
         self.paused = True
         self._cued = True
 
+    def _trim(self, trimmed, cut_fade):
+        self.trimmed, self.cut_fade = bool(trimmed), cut_fade
+
+    def _uncut(self):
+        """(A new song starts: no fade of a cut any more. Not before: the song that goes may have faded out at its cut.)"""
+        if self._glides["cut"][0] != 1.0 or self._glides["cut"][1] != 1.0:
+            self.glide("cut", 1.0)
+
     def _start_at(self, seconds, fade_ms=0):
+        if self.cut_fade and seconds > 0:       # (a cut: in softly)
+            fade_ms = max(fade_ms, int(self.cut_fade * 1000))
         try:
             pygame.mixer.music.play(start=seconds, fade_ms=fade_ms)
             self._offset = seconds
@@ -632,7 +651,7 @@ class Player:
 
     # --- factors that change slowly ---------------------------------------
     def _slow(self):
-        return self._glides["level"][0] * self._glides["end"][0]
+        return self._glides["level"][0] * self._glides["end"][0] * self._glides["cut"][0]
 
     def glide(self, name, target, seconds=0.0, then=None):
         """Go to this factor ("level" or "end", 0 to 1) in so many seconds; then() once it's there. A new one takes
@@ -725,6 +744,7 @@ class Player:
                     self.cue(path, start, self.length, gain)
                     return
                 self.drop_loop()
+                self._uncut()
                 pygame.mixer.music.load(path)
                 if gain is not None:
                     self._gain = gain
@@ -890,7 +910,10 @@ class Player:
         return pygame.mixer.music.get_busy() and not self.paused
 
     def finished(self):
-        """True when a track was playing and has reached its end."""
+        """True when a track was playing and has reached its end (a trimmed one: where it's trimmed)."""
+        if self.trimmed and self.current is not None and not self.paused and self._pending is None \
+                and self.length and self.position >= self.length - 0.02:
+            return True
         if self.looping:
             return self.current is not None and not self.paused and self._pending is None and self.equalizer.looper.done
         return self.current is not None and not self.paused and self._pending is None \
