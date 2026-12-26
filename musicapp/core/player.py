@@ -7,6 +7,7 @@ import time
 
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 
+import numpy as np
 import pygame
 from mutagen import File as MutagenFile
 
@@ -280,6 +281,7 @@ class Player:
         self.on_output_change = None    # called right before the output is closed and opened again
         self.equalizer = Equalizer()
         self.equalizer.loudness = lambda: self._effective_volume()
+        self.loop_route = False  # the endless loop wants the equalizer's route (see looper.py)
         self._large_buffer = False
         self._init_mixer(None)
         self.current = None      # path of the loaded track
@@ -302,7 +304,7 @@ class Player:
 
     def _init_mixer(self, device):
         options = {"devicename": device} if device else {}
-        wanted = self.equalizer.on or self.equalizer.metering
+        wanted = self.equalizer.on or self.equalizer.metering or self.loop_route
         if wanted:
             options["buffer"] = BUFFER
         pygame.mixer.init(**options)
@@ -330,6 +332,7 @@ class Player:
 
         self.stop_tail()
         self.stop_preview()
+        self.drop_loop(route=False)
         pygame.mixer.music.stop()
         self.equalizer.detach()
         if self.on_output_change is not None:
@@ -362,10 +365,72 @@ class Player:
     def _pause_music(self):
         with self.equalizer.lock():
             pygame.mixer.music.pause()
+            if self.looping:
+                self.equalizer.looper.held = True
 
     def _unpause_music(self):
         with self.equalizer.lock():
-            pygame.mixer.music.unpause()
+            if self.looping:                    # (the stream stays paused: the loop plays)
+                self.equalizer.looper.held = False
+            else:
+                pygame.mixer.music.unpause()
+
+    # --- the endless loop (looper.py) -------------------------------------
+    @property
+    def looping(self):
+        """Does the song play from memory now (the endless loop)?"""
+        looper = self.equalizer.looper
+        return looper is not None and looper.state == "on"
+
+    @property
+    def looper(self):
+        return self.equalizer.looper
+
+    def start_loop(self, pcm, start, end):
+        """Loop the song that plays between start and end (seconds). pcm: the whole song in the mixer's format. Can open
+        the output again the first time (with the larger buffer). Returns False if it can't be done."""
+        from .looper import Looper
+        if self.current is None or self._pending or self._cued:
+            return False
+        frequency, size, channels = self.audio_format
+        samples = np.frombuffer(pcm, dtype=np.int16)
+        samples = samples[:len(samples) // channels * channels].reshape(-1, channels)
+        if not 0 <= start < end <= len(samples) / frequency:
+            return False
+        self.loop_route = True
+        if not self.equalizer.attached:
+            if not (self._large_buffer and self.equalizer.attach()):
+                self.set_device(self.device)
+            if not self.equalizer.attached:
+                self.loop_route = False
+                return False
+        looper = Looper(samples, frequency, round(start * frequency), round(end * frequency), self._effective_volume)
+        with self.equalizer.lock():
+            looper.begin(self.position)
+            looper.held = self.paused
+            self.equalizer.looper = looper
+        return True
+
+    def loop_step(self):
+        """(Often, from the app.) The spot was found: the stream pauses and the loop plays on from there."""
+        looper = self.equalizer.looper
+        if looper is not None and looper.state == "synced":
+            with self.equalizer.lock():
+                pygame.mixer.music.pause()
+                looper.held = self.paused
+                looper.take_over()
+
+    def drop_loop(self, route=True):
+        """No more loop (another song, stop, …). The stream isn't touched. route=False: keep the route (the output opens
+        again)."""
+        if self.equalizer.looper is not None:
+            with self.equalizer.lock():
+                self.equalizer.looper = None
+        if not route:
+            return
+        if self.loop_route and not self.equalizer.on and not self.equalizer.metering and self._schedule is not None:
+            self._schedule(500, self._equalizer_off)
+        self.loop_route = False
 
     def set_equalizer(self, on, bands):
         """The equalizer on or off, and its bands (see equalizer.py). Turning it on the first time opens the output
@@ -382,7 +447,7 @@ class Player:
         return True
 
     def _equalizer_off(self):
-        if not self.equalizer.on and not self.equalizer.metering:
+        if not self.equalizer.on and not self.equalizer.metering and not self.loop_route:
             self.equalizer.detach()
 
     def set_meter(self, on):
@@ -424,6 +489,7 @@ class Player:
             self.stop_tail()
             if silent:
                 fade_in = self.soft
+        self.drop_loop()
         pygame.mixer.music.load(path)
         self.current = path
         self.length = length if length else track_length(path)
@@ -442,6 +508,7 @@ class Player:
         if self._pending == "load":
             self._pending = "stop"         # that song isn't needed any more
         self._settle()
+        self.drop_loop()
         pygame.mixer.music.load(path)
         self.current = path
         self.length = length if length else track_length(path)
@@ -509,6 +576,7 @@ class Player:
             self._settle()
 
     def _stop_now(self):
+        self.drop_loop()
         self.stop_tail()
         pygame.mixer.music.stop()
         self.paused = False
@@ -526,6 +594,12 @@ class Player:
         if self._cued:                     # not started yet: just move the start point
             self._offset = seconds
             return
+        if self.looping:                   # (the song plays from memory)
+            with self.equalizer.lock():
+                self.equalizer.looper.seek(seconds)
+            return
+        if self.equalizer.looper is not None:
+            self.drop_loop()
         was_paused = self.paused
         self._start_at(seconds)
         if was_paused:
@@ -650,6 +724,7 @@ class Player:
                 if paused:
                     self.cue(path, start, self.length, gain)
                     return
+                self.drop_loop()
                 pygame.mixer.music.load(path)
                 if gain is not None:
                     self._gain = gain
@@ -668,6 +743,8 @@ class Player:
         The music stream is then free for the next song (load_and_play with
         fade_in). Returns False (nothing changed) if it can't be done."""
         self._settle()
+        if self.looping:                   # (it ends by itself: a crossfade waits until the song really ends)
+            return False
         frequency, size, channels = self.audio_format
         frame = abs(size) // 8 * channels
         skip = max(0, int((self.position - tail_start) * frequency)) * frame
@@ -705,6 +782,25 @@ class Player:
         channel.set_volume(self._volume)
         channel.play(sound, maxtime=int(seconds * 1000))
         self._preview = channel
+
+    def play_clip(self, pcm):
+        """A piece of sound in the mixer's format (the loop editor's jump), on the preview's channel, at the slider's volume."""
+        self.stop_clip()
+        try:
+            channel = pygame.mixer.Channel(1)
+            channel.set_volume(self._volume)
+            channel.play(pygame.mixer.Sound(buffer=pcm))
+            self._clip = channel
+        except pygame.error:
+            self._clip = None
+
+    def stop_clip(self):
+        clip, self._clip = getattr(self, "_clip", None), None
+        if clip is not None:
+            try:
+                clip.stop()
+            except pygame.error:
+                pass
 
     def play_sound(self, path, volume):
         """A very short sound over the music, on the same output. volume: 0 to 1. Returns False if it can't be played."""
@@ -778,6 +874,8 @@ class Player:
             return 0.0
         if self._pending == "load":
             return self._next[1]
+        if self.looping:
+            return self.equalizer.looper.position
         ms = pygame.mixer.music.get_pos()
         if ms < 0:
             return self._offset
@@ -787,10 +885,14 @@ class Player:
     def is_playing(self):
         if self._pending is not None:      # skipping counts as playing the new song
             return self._pending == "load" and not self.paused
+        if self.looping:
+            return not self.paused and not self.equalizer.looper.done
         return pygame.mixer.music.get_busy() and not self.paused
 
     def finished(self):
         """True when a track was playing and has reached its end."""
+        if self.looping:
+            return self.current is not None and not self.paused and self._pending is None and self.equalizer.looper.done
         return self.current is not None and not self.paused and self._pending is None \
             and not pygame.mixer.music.get_busy()
 
@@ -839,6 +941,7 @@ class Player:
                 pass
 
     def quit(self):
+        self.drop_loop()
         self.stop_tail()
         self.stop_preview()
         self.equalizer.detach()

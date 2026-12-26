@@ -133,6 +133,15 @@ class Analyzer:
         (details None if it couldn't be read)."""
         return self._request(("quality", BACKGROUND, path))
 
+    def loop(self, path, urgent=False):
+        """Ask where a song's endless loop is (see loops.py); the answer is ("loop", path, mtime, size, result)."""
+        return self._request(("loop", URGENT if urgent else BACKGROUND, path))
+
+    def whole(self, path, audio_format):
+        """Ask for the whole song in the player's format (for the endless loop); the answer is ("whole", path,
+        audio_format, pcm bytes) (pcm None if it failed)."""
+        return self._request(("whole", TAIL, path, tuple(audio_format)))
+
     def forget_background(self):
         """Drop background measurements that haven't started yet."""
         if self._proc is not None:
@@ -341,6 +350,17 @@ def _worker():
         stat = os.stat(path)
         return stat, better.measure(np, path, lambda: decode(path, better.FORMAT))
 
+    def find_loop(path):
+        from . import loops
+        stat = os.stat(path)
+        return stat, loops.measure(np, path, lambda: decode(path, loops.FORMAT))
+
+    def whole(path, audio_format):
+        sound = decode(path, audio_format)
+        if sound.get_length() > MAX_TAIL_SECONDS:
+            return None
+        return sound.get_raw()
+
     def cut_tail(path, audio_format, seconds):
         sound = decode(path, audio_format)
         if sound.get_length() > MAX_TAIL_SECONDS:
@@ -367,6 +387,11 @@ def _worker():
             elif kind == "mood":
                 stat, features = moods(path)
                 result = ("mood", path, stat.st_mtime, stat.st_size, features)
+            elif kind == "loop":
+                stat, found = find_loop(path)
+                result = ("loop", path, stat.st_mtime, stat.st_size, found)
+            elif kind == "whole":
+                result = ("whole", path, message[3], whole(path, message[3]))
             elif kind == "quality":
                 stat, details = quality(path)
                 result = ("quality", path, stat.st_mtime, stat.st_size, details)
@@ -374,7 +399,8 @@ def _worker():
                 start, pcm = cut_tail(path, message[3], message[4])
                 result = ("tail", path, start, pcm)
         except Exception:
-            result = (kind, path, None, None, None) if kind in ("level", "mood", "quality") else ("tail", path, None, None)
+            result = (kind, path, None, None, None) if kind in ("level", "mood", "quality", "loop") else \
+                ("whole", path, message[3], None) if kind == "whole" else ("tail", path, None, None)
         try:
             _send(protocol_out, result)
         except (OSError, ValueError):

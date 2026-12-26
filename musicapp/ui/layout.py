@@ -350,7 +350,8 @@ class Arranger:
         space = {"side": "left", "padx": (0, 2)}
         place = {"side": "left", "padx": (12, 0)} if beside or one_line else {"side": "right"}
         volume, eq = ("volume", p["volume"], place), ("eq", p["eq"], {**place, "padx": (8, 0) if beside or one_line else (0, 8)})
-        self._row(("shuffle", p["shuffle"], space), ("repeat", p["repeat"], space), ("sleep", p["sleep"], space),
+        self._row(("shuffle", p["shuffle"], space), ("repeat", p["repeat"], space), ("loop", p["loop"], space),
+                  ("sleep", p["sleep"], space),
                   *((volume, eq) if not beside and not one_line else (eq, volume)))
         if not for_eq:
             p["eq"].pack_forget()
@@ -358,7 +359,7 @@ class Arranger:
         p["options"].pack_forget()
         p["controls"].pack_forget()
         place = layout["controls"]
-        any_option = not all(self.hidden(part) for part in ("shuffle", "repeat", "sleep", "eq", "volume"))
+        any_option = not all(self.hidden(part) for part in ("shuffle", "repeat", "loop", "sleep", "eq", "volume"))
         if one_line:                # the buttons, the time in what's left, then shuffle and the rest
             p["controls"].pack(side="left")
             if any_option:

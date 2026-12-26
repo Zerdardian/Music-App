@@ -33,6 +33,14 @@ wasn't kept.
   unless you tick them (they show as “a song”; your Windows name as %USERPROFILE%). Look inside… shows every file first. Nothing is sent: Report on GitHub opens a new report
   with your text filled in (a plugin's own page, if it has one), and you add the zip. In Settings › About, the Tools menu and
   each plugin's page. After the player closed unexpectedly, it asks once at the next start (Not now / Never ask). - 1.28.0
+- Endless loop: ∞ next to shuffle and repeat. On, the song that plays loops its loop part without a gap (from the file's loop tags,
+  else found by listening; when the player isn't sure: “No loop found”, never a guess). Pressed again: loop forever, 2 times or
+  10 minutes and then go on, The loop of this song…, fade out after the last loop, or Off. The loop of a song (also right-click ›
+  The loop…): its waveform with the two marks to drag, ±10 ms, Listen to the jump, other loops found, No loop in this song. Songs
+  with a loop show ∞ in the list; while it loops, ∞ says which loop it is. Settings › Playback › Endless loop: find the loops in the
+  background, loop by itself while “Music for a game” plays, ∞ in the list, loop at most. A song request waits for the loop to end
+  (then it fades out); a crossfade waits until the song really ends. Kept in data/library/loops.json; songs never change. For
+  plugins: loop_info() and the event "loop_changed". - 1.28.0
 - The remote control has moments, soon-start, soon-more, soon-now, soon-stop, soon-change, break-start, break-more, break-text,
   break-stop and ending (see control/moments.py). - 1.28.0
 
@@ -531,6 +539,7 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
   wave line or a ring around the cover; under the song or behind it; 12 to 64 bars; lively, smooth or calm; the colour of the cover,
   white or your own. They fall when the music pauses (or stay). Also on the big screen, along the bottom, and on their own as the
   source /bars (for a Starting soon or break scene). Your own CSS: .bars, with --bars (and --bars-top for a second colour). Off at first.
+- Now playing shows ∞ and which loop it is while the song loops (needs Music Player 1.28.0, its Endless loop).
 - The big screen has moving bars along the bottom by default, with a tick of its own on its page (Moving bars along the bottom);
   Now playing keeps its own tick, off at first. Both use the look set on the Overlay page. The player only measures the music
   while a source with bars is watched in OBS (or a preview of one is open), and stops ten seconds after.

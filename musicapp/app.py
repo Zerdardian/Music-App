@@ -20,6 +20,7 @@ from .ui.albums import AlbumGrid
 from .core.added import AddedDates
 from .core.favourites import Favourites
 from .core.better import BetterStore
+from .core.loops import MOST as LOOP_MOST, LoopStore
 from .core.filenames import is_steam
 from .core.formats import Doubles, find_pairs
 from .core import renaming
@@ -63,6 +64,7 @@ from .control.tray import PAUSED, PLAYING, Tray
 from .control.filedrop import FileDrop
 from .control import autostart, moments, streamdeck
 from .ui.better import BetterWindow
+from .ui.loops import LoopEditor
 from .ui.report import AfterCrash, ReportWindow
 from .ui.checkup import CheckupWindow
 from .ui.copystick import CopyWindow
@@ -590,6 +592,15 @@ class MusicApp:
         self._crashed = report.started(DATA_DIR, __version__)   # did the last one close unexpectedly? (when, or None)
         if self._crashed and not self.report_choices.never_ask:
             self.root.after(4000, self._ask_after_crash)
+        self.loops = LoopStore(os.path.join(library_dir, "loops.json"))       # the endless loop (core/loops.py)
+        self.loop_on = False        # ∞ was pressed
+        self.loop_editor = None
+        self._loop_asked = set()    # songs asked to be listened to for a loop, right now
+        self._loop_pcm = None       # (path, audio format, pcm) of the song that plays: what the loop plays from
+        self._loop_whole = None     # the song whose pcm was asked for
+        self._loop_tried = None     # the song the loop was started for (or found to have none)
+        self._loop_todo = None      # songs still to listen to in the background (iterator; False: done)
+        self._loop_pending = {}     # path -> since
         self.better = BetterStore(os.path.join(library_dir, "better.json"))   # Better versions (core/better.py)
         self.better_window = None
         self._better_todo = None    # songs still to look at (an iterator; False: all done)
@@ -1292,6 +1303,8 @@ class MusicApp:
         shuffle = IconButton(bottom, SHUFFLE, lambda: self.shuffle.set(not self.shuffle.get()))
         shuffle.bind("<Button-3>", lambda e: self.shuffle_menu(e.x_root, e.y_root))
         repeat = IconButton(bottom, REPEAT, self.cycle_repeat)
+        self.loop_btn = IconButton(bottom, "∞", self._loop_button)
+        self.loop_btn.bind("<Button-3>", lambda e: self.loop_menu(e.x_root, e.y_root))
         self.sleep_btn = IconButton(bottom, SLEEP, self._sleep_menu)
         self.sleep_btn.tell("Sleep: off", False)
         self.sleep_label = ttk.Label(bottom, style="Accent.TLabel", font=fonts.SMALL, cursor="hand2")
@@ -1305,6 +1318,7 @@ class MusicApp:
         self.shuffle.trace_add("write", lambda *args: self._plan.clear())
         self.repeat.trace_add("write", tell)
         tell()
+        self.show_loop()
 
         self.soon_panel = SoonPanel(self)
         self.breaks, self.ending = Breaks(self), Ending(self)      # (see ui/stream.py)
@@ -1320,7 +1334,7 @@ class MusicApp:
             side="right", padx=(0, 6))
         self.arranger.parts.update(
             controls_row=controls, controls=center, previous=previous, play=self.play_btn, next=next_btn, stop=stop,
-            options=bottom, shuffle=shuffle, repeat=repeat, sleep=self.sleep_btn, sleep_label=self.sleep_label, eq=self.eq_btn, volume=volume,
+            options=bottom, shuffle=shuffle, repeat=repeat, loop=self.loop_btn, sleep=self.sleep_btn, sleep_label=self.sleep_label, eq=self.eq_btn, volume=volume,
             volume_bar=self.volume_bar, cover=self.cover_label, text=text, seek=seek)
 
     def _bind_keys(self):
@@ -3223,6 +3237,8 @@ class MusicApp:
         menu.add_command(label="Copy to a USB stick or phone…", command=lambda: self.open_copy(songs=songs))
         if n == 1 and not is_steam(songs[0]):
             menu.add_command(label="Find a better version…", command=lambda: self.open_better(songs[0]))
+        if n == 1:
+            menu.add_command(label="The loop…", command=lambda: self.open_loop_editor(songs[0]))
         menu.add_separator()
         if self.view == QUEUE:
             menu.add_command(label="Remove from Up next", command=self.remove_selected)
@@ -3534,7 +3550,14 @@ class MusicApp:
             who, logo = self.plugins.requested(path)
             stat = who if logo is None else ""
         return (m["tracknumber"] or "", m["title"], m["artist"], m["album"], m["year"],
-                fmt_time(m["length"]) if m["length"] else "", stat)
+                self._length_text(path, m), stat)
+
+    def _length_text(self, path, m):
+        """The length in the list: with ∞ for a song with a loop (Settings › Playback)."""
+        text = fmt_time(m["length"]) if m["length"] else ""
+        if text and self.loops.show and self.loops.loop(path):
+            text = "∞  " + text
+        return text
 
     def sort_by(self, column):
         """Sort the current view by a column; clicking the same header again reverses it."""
@@ -3757,6 +3780,7 @@ class MusicApp:
         self.cache.move(moved)
         self.doubles.move(moved)
         self.better.move(moved)
+        self.loops.move(moved)
         for key in touched:
             for grid in (self.album_grid, self.artist_grid, self.series_grid):
                 grid.forget_cover(key)
@@ -4388,6 +4412,156 @@ class MusicApp:
             self.root.after(3000, self._ask_after_crash)
             return
         self.crash_window = AfterCrash(self, self._crashed)
+
+    # ---------------------------------------------------------- the endless loop
+    def loop_wanted(self):
+        """Should songs loop now? (∞, or Music for a game plays and that's chosen.)"""
+        return self.loop_on or (self.loops.game and self.game_music.game is not None)
+
+    def set_loop(self, on, most=None):
+        """∞ on or off; most: "forever", "2" or "10m" (how long it loops)."""
+        if most is not None and most in LOOP_MOST:
+            self.loops.set_choice(most=most)
+        self.loop_on = bool(on)
+        looper = self.player.looper
+        if looper is not None:
+            with self.player.equalizer.lock():
+                if not self.loop_wanted():
+                    looper.finish()                     # (the song goes on to its own end)
+                else:
+                    self._loop_rules(looper)
+        if self.loop_on and self._loop_tried == self.player.current and looper is None:
+            self._loop_tried = None                     # (try again: it may have been off before)
+        self.show_loop()
+        self.plugins.emit("loop_changed", self.loop_info())
+
+    def set_loop_fade(self, on):
+        self.loops.set_choice(fade=bool(on))
+        if self.player.looper is not None:
+            with self.player.equalizer.lock():
+                self.player.looper.fade_after = bool(on)
+
+    def _loop_rules(self, looper):
+        """How long it loops, as chosen (in the equalizer's lock)."""
+        most = self.loops.most
+        looper.looping = True
+        looper.times = 2 if most == "2" else None
+        looper.until = time.monotonic() + 600 if most == "10m" else None
+        looper.fade_after = self.loops.fade
+
+    def loop_info(self):
+        """{"on", "pass", "most", "wanted"} for Now playing (also in OBS)."""
+        looper = self.player.looper
+        playing = looper is not None and self.player.looping and looper.looping
+        return {"on": bool(playing), "pass": looper.passes if playing else 0, "most": self.loops.most,
+                "wanted": self.loop_wanted()}
+
+    def _loop_step(self):
+        """(Every tick.) Start the loop of the song that plays, once its loop and its sound are there."""
+        player = self.player
+        player.loop_step()
+        path = player.current
+        looper = player.looper
+        if looper is not None:
+            if self.up_next and looper.looping and looper.state == "on":   # a request waits for this loop to end
+                with player.equalizer.lock():
+                    looper.times, looper.until, looper.fade_after = looper.passes, None, True
+            if self._ticks % 5 == 0:
+                self.show_loop()
+            return
+        if not self.loop_wanted() or path is None or not player.is_playing or self._loop_tried == path:
+            return
+        loop = self.loops.loop(path)
+        if loop is None:
+            if self.loops.known(path):
+                self._loop_tried = path
+                if self.loop_on:
+                    self._flash("No loop found in this song")
+            elif path not in self._loop_asked and self.analyzer.loop(path, urgent=True):
+                self._loop_asked.add(path)
+            return
+        if player.position > loop[1] + 1 and not self.loop_on:
+            return                                      # (Music for a game: this one is past its loop already)
+        if self._loop_pcm is not None and self._loop_pcm[0] == path and self._loop_pcm[1] == tuple(player.audio_format):
+            self._loop_tried = path
+            if player.start_loop(self._loop_pcm[2], *loop):
+                with player.equalizer.lock():
+                    self._loop_rules(player.looper)
+            self.show_loop()
+        elif self._loop_whole != path:
+            self._loop_pcm = None
+            if self.analyzer.whole(path, player.audio_format):
+                self._loop_whole = path
+
+    def _feed_loops(self):
+        """Listen for loops in the background, a song at a time, after everything else."""
+        if not self.loops.background or self._loop_todo is False or self.scanning or self._level_pending \
+                or self._mood_pending or self._better_pending or self._loop_asked:
+            return
+        now = time.monotonic()
+        for path, since in list(self._loop_pending.items()):
+            if now - since > 300:
+                del self._loop_pending[path]
+        if self._loop_pending:
+            return
+        if self._loop_todo is None:
+            self._loop_todo = iter(list(self.library))
+        while True:
+            path = next(self._loop_todo, None)
+            if path is None:
+                self._loop_todo = False
+                return
+            m = self.meta.get(path)
+            if m and not self.loops.known(path) and self.loops.wanted(path, m) and m["length"] <= MAX_LEVEL_SECONDS:
+                if self.analyzer.loop(path):
+                    self._loop_pending[path] = now
+                else:
+                    self._loop_todo = False
+                return
+
+    def show_loop(self):
+        """The ∞ button: lit while songs loop, and what it does by the mouse."""
+        if not hasattr(self, "loop_btn"):
+            return
+        info = self.loop_info()
+        if info["on"]:
+            most = {"forever": "∞", "2": "2", "10m": "10 minutes"}[info["most"]]
+            text = f"Endless loop: loop {info['pass']} of {most}"
+        else:
+            text = "Endless loop: " + ("on" if info["wanted"] else "off")
+        self.loop_btn.tell(text, info["wanted"])
+
+    def _loop_button(self):
+        """∞: on; pressed again: how long, the loop of this song, a fade, or off."""
+        if not self.loop_on:
+            self.set_loop(True)
+            return
+        self.loop_menu()
+
+    def loop_menu(self, x=None, y=None):
+        menu = self._loop_menu = tk.Menu(self.root, tearoff=False)
+        most = tk.StringVar(menu, self.loops.most if self.loop_on else "off")
+        for key, label in LOOP_MOST.items():
+            menu.add_radiobutton(label=label, variable=most, value=key, command=lambda k=key: self.set_loop(True, k))
+        menu.add_radiobutton(label="Off", variable=most, value="off", command=lambda: self.set_loop(False))
+        menu.add_separator()
+        menu.add_command(label="The loop of this song…", state="normal" if self.player.current else "disabled",
+                         command=lambda: self.open_loop_editor(self.player.current))
+        fade = tk.BooleanVar(menu, self.loops.fade)
+        menu.add_checkbutton(label="Then fade out after the last loop", variable=fade,
+                             command=lambda: self.set_loop_fade(fade.get()))
+        self._loop_menu_vars = (most, fade)
+        if x is None:
+            btn = self.loop_btn
+            x, y = btn.winfo_rootx(), btn.winfo_rooty() - 10
+        menu.tk_popup(x, y)
+
+    def open_loop_editor(self, path):
+        if path is None or path not in self.meta:
+            return
+        if self.loop_editor is not None:
+            self.loop_editor.close()
+        self.loop_editor = LoopEditor(self, path)
 
     def look_for_better_again(self):
         self.better.again()
@@ -5205,6 +5379,19 @@ class MusicApp:
                 _, path, start, pcm = result
                 if path == self.player.current and pcm:
                     self._tail = (path, start, pcm)
+            elif result[0] == "loop":
+                _, path, mtime, size, found = result
+                self._loop_asked.discard(path)
+                self._loop_pending.pop(path, None)
+                self.loops.put_found(path, mtime, size, found or {})
+                if self.loop_editor is not None and self.loop_editor.path == path:
+                    self.loop_editor.refresh()
+            elif result[0] == "whole":
+                _, path, fmt, pcm = result
+                if pcm is not None and path == self.player.current and tuple(fmt) == tuple(self.player.audio_format):
+                    self._loop_pcm = (path, tuple(fmt), pcm)
+                if self.loop_editor is not None and self.loop_editor.path == path:
+                    self.loop_editor.got_sound(fmt, pcm)
             elif result[0] == "quality":
                 _, path, mtime, size, details = result
                 self._better_pending.pop(path, None)
@@ -5217,6 +5404,8 @@ class MusicApp:
         self._feed_levelling()
         self._feed_moods()
         self._feed_better()
+        self._feed_loops()
+        self.loops.save()
         self.loudness.save()
         self.moods.save()
 
@@ -5357,7 +5546,8 @@ class MusicApp:
         fade = self.crossfade.get()
         player = self.player
         path = player.current
-        if not fade or path is None or not player.is_playing or path not in self.meta or self.ending.on:
+        if not fade or path is None or not player.is_playing or path not in self.meta or self.ending.on \
+                or player.looper is not None:           # (a loop: the crossfade waits until the song really ends)
             return
         length = player.length
         if not length or length < 3 * fade or length > MAX_TAIL_SECONDS:
@@ -5829,6 +6019,7 @@ class MusicApp:
         self._soon_step()
         self.breaks.step()
         self.ending.step()
+        self._loop_step()
         self._preview_step()
         if self._broken and self.player.is_playing and self.player.position > 1:
             self._broken.clear()        # the music goes on
@@ -7213,6 +7404,7 @@ class MusicApp:
         self.loudness.save(force=True)
         self.moods.save(force=True)
         self.better.save(force=True)
+        self.loops.save(force=True)
         self.added.save(force=True)
         self.cache.save(self.library + self._unloaded_saved, background=False)
         self.covers.save_thumb_cache(None if self.scanning else self.album_rows, background=False)

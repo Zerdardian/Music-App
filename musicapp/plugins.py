@@ -42,7 +42,8 @@ from .core.tags import prepare_cover
 from .core.themes import DEFAULT_THEME, accent_from_cover
 from .ui import fields, fonts, soon, stream
 
-EVENTS = ("song_started", "song_skipped", "library_changed", "songs_moved", "output_changing", "app_closing")
+EVENTS = ("song_started", "song_skipped", "library_changed", "songs_moved", "output_changing", "loop_changed",
+          "app_closing")
 _ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
 
 
@@ -449,6 +450,11 @@ class PluginAPI:
         player plays (its volume doesn't change them). None when it isn't measured or nothing is heard."""
         return self._app.player.equalizer.levels()
 
+    def loop_info(self):
+        """The endless loop of the song that plays: {"on": loops now, "pass": the how-manieth time through (from 1),
+        "most": "forever", "2" or "10m", "wanted": the ∞ button is on}."""
+        return self._app.loop_info()
+
     @property
     def output(self):
         """The name of the output the music plays on, or None for the standard one of Windows."""
@@ -725,7 +731,8 @@ class PluginAPI:
     def on(self, event, callback):
         """Get told when something happens: "song_started" (callback(song dict)),
         "library_changed" (callback()), "songs_moved" (callback({old path: new path}): files got another
-        name, keep what you saved about them), "app_closing" (callback())."""
+        name, keep what you saved about them), "loop_changed" (callback(loop_info()): the endless loop went on or off),
+        "app_closing" (callback())."""
         if event not in self._events:
             raise ValueError(f"unknown event {event!r}; choose from {', '.join(EVENTS)}")
         self._events[event].append(callback)

@@ -111,6 +111,7 @@ class Equalizer:
         self._measures = collections.deque(maxlen=64)   # (when it's heard, [METER levels 0..1])
         self._heard = None              # the last WINDOW samples (mono) for the meter
         self._bins = None               # for each band: (first, last) bin of the spectrum
+        self.looper = None              # the endless loop playing the song from memory (looper.py), or None
 
     # ------------------------------------------------------------ in and out of the sound
     def _libraries(self):
@@ -190,6 +191,9 @@ class Equalizer:
         """On the thread of the sound: one piece that's about to be played, changed in place."""
         try:
             raw = np.ctypeslib.as_array(ctypes.cast(stream, ctypes.POINTER(ctypes.c_int16)), (size // 2,))
+            looper = self.looper
+            if looper is not None:
+                looper.fill(raw.reshape(-1, self._channels))
             if self.metering:
                 self._measure(raw.reshape(-1, self._channels))
             self._process(raw.reshape(-1, self._channels))

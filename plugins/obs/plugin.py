@@ -509,6 +509,9 @@ class Overlay:
             if likes["at"]:
                 state.update(liked_ago=round(max(0.0, time.time() - likes["at"]), 1),
                              liker=likes["user"] if self.settings["liker"] else "")
+        loop = self.api.loop_info() if hasattr(self.api, "loop_info") else None    # (an older player: none)
+        if loop and loop["on"]:
+            state["loop"] = loop["pass"]
         if song is not None:
             state.update(title=song["title"], artist=song["artist"], length=song["length"],
                          position=round(song["position"], 2), playing=song["playing"],

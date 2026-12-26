@@ -597,6 +597,44 @@ class SettingsWindow:
         ttk.Label(row, text="Equalizer: more or less bass, voices and treble").pack(side="left")
         ttk.Button(row, text="Open…", command=app.open_equalizer).pack(side="right")
 
+        self._section(page, "ENDLESS LOOP")
+        loops = app.loops
+        self.loop_vars = {}
+        for key, text in (("background", "Find the loops of my songs in the background"),
+                          ("game", "Loop by itself while “Music for a game” plays"),
+                          ("show", "Show ∞ in the song list for songs with a loop")):
+            var = self.loop_vars[key] = tk.BooleanVar(value=getattr(loops, key))
+            ttk.Checkbutton(page, text=text, variable=var, command=lambda k=key: self._on_loop_choice(k)).pack(anchor="w", pady=(4, 0))
+            if key == "background":
+                self.loop_count_label = self._hint(page)
+            elif key == "game":
+                self._hint(page, "As if you pressed ∞ each time; skipping goes on to the next song.")
+        row = ttk.Frame(page)
+        row.pack(fill="x", pady=(8, 0))
+        ttk.Label(row, text="Loop at most").pack(side="left")
+        from ..core.loops import MOST
+        self.loop_most = tk.StringVar(value=MOST[loops.most])
+        box = ttk.Combobox(row, textvariable=self.loop_most, state="readonly", width=28, values=list(MOST.values()))
+        box.pack(side="right")
+        box.bind("<<ComboboxSelected>>", lambda e: app.loops.set_choice(
+            most=next(k for k, v in MOST.items() if v == self.loop_most.get())))
+        self._hint(page, "∞ next to the play buttons turns it on (pressed again: how long, or off). Game music often has a "
+                         "part made to repeat: the player finds it (or reads the file's loop tags) and plays it again and "
+                         "again, without a gap. Reads only: songs and Steam files never change.")
+        self._loop_counts()
+
+    def _on_loop_choice(self, key):
+        self.app.loops.set_choice(**{key: self.loop_vars[key].get()})
+        if key == "background" and self.loop_vars[key].get():
+            self.app._loop_todo = None
+        if key == "show":
+            self.app._rebuild_rows()
+
+    def _loop_counts(self):
+        looked, found = self.app.loops.counts(self.app.library)
+        self.loop_count_label.configure(text=f"Reads only; songs and Steam files never change. {looked:,} songs looked at, "
+                                             f"{found:,} loop{'s' * (found != 1)}.")
+
     def _build_games(self, page, panel, fg, track_bg):
         from .gamespage import GamesPage
         self.games_page = GamesPage(self, page)
@@ -1885,6 +1923,12 @@ class SettingsWindow:
             self.folder_box.insert("end", "  " + folder)
         if selected and selected[0] < len(app.folders):
             self.folder_box.selection_set(selected[0])
+        for key, var in self.loop_vars.items():          # (the endless loop: ∞'s menu changes these too)
+            if var.get() != getattr(app.loops, key):
+                var.set(getattr(app.loops, key))
+        from ..core.loops import MOST
+        self.loop_most.set(MOST[app.loops.most])
+        self._loop_counts()
         count = len(app.library)
         self.count_label.configure(text=f"{count:,} song{'s' if count != 1 else ''} in your library")
         hidden = len(app.doubles)
