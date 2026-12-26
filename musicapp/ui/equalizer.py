@@ -75,7 +75,7 @@ class EqualizerPanel:
 
     def _place(self):
         """Above its button; below it where the player is at the top; always inside the window."""
-        root, button = self.app.root, self.app.eq_btn
+        root, button = self.app.root, self.app.anchor_button(self.app.eq_btn)
         root.update_idletasks()
         width, height = self.frame.winfo_reqwidth(), self.frame.winfo_reqheight()
         most_x, most_y = root.winfo_width() - width - MARGIN, root.winfo_height() - height - MARGIN

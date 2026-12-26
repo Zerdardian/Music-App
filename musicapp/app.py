@@ -81,8 +81,9 @@ from .ui.soon import SoonDialog, SoonPanel
 from .ui.stream import Breaks, Ending
 from .ui.smarteditor import SmartBar, SmartEditor
 from .core.storage import Storage
-from .ui.layout import (EQUALIZER, NEXT, PAUSE, PLAY, PREVIOUS, REPEAT, REPEAT_ONE, SHUFFLE, SLEEP, SPEAKER, STOP,
-                        Arranger, IconButton, ShortLabel, StatusCopy, StatusLabel)
+from .ui.layout import (EQUALIZER, IN_ROW, MORE, NEXT, OPTIONS, PAUSE, PLAY, PREVIOUS, REPEAT, REPEAT_ONE, SHUFFLE, SLEEP,
+                        SPEAKER, STOP, Arranger, IconButton, ShortLabel, StatusCopy, StatusLabel)
+from .ui.options import MoreMenu, RowButtons
 from .ui import fonts
 from .ui.layouteditor import LayoutEditor
 from .ui.pluginquestion import short
@@ -419,7 +420,8 @@ class VolumeBar(SeekBar):
     def __init__(self, master, variable, on_change, **kw):
         super().__init__(master, on_seek=on_change, **kw)
         self.set(variable.get() / 100)
-        variable.trace_add("write", lambda *_: self.set(variable.get() / 100, force=True))
+        trace = variable.trace_add("write", lambda *_: self.set(variable.get() / 100, force=True))
+        self.bind("<Destroy>", lambda e: e.widget is self and variable.trace_remove("write", trace), add="+")
 
     def _fraction_at(self, x):          # (it's short, so the knob has to be exactly at the mouse)
         return max(0.0, min(1.0, (x - 6) / max(1, self.winfo_width() - 12)))
@@ -635,6 +637,10 @@ class MusicApp:
         self.mini = None            # the mini player, the same
         self.mini_place = {}        # where it is ("x", "y"), and if it stays there ("pinned") and on top ("top")
         self.window_buttons = {CLOSE: ASK, MINIMISE: ASK}       # Settings: what ✕ and minimise do
+        # The row under the play buttons: the order of its buttons, and which show there (the rest is in ⋯)
+        self.row_buttons = {"order": [part for part, _n, _i in OPTIONS], "shown": list(IN_ROW)}
+        self.more_menu = self.row_window = None
+        self._options_job = None
         self.autostart_hidden = tk.BooleanVar(value=False)  # Settings: in the tray when Windows started it
         self.autostart_wait = tk.BooleanVar(value=False)    # Settings: and no music until the user presses play
         self._autostart_told = False    # the message about starting with Windows was shown
@@ -1325,6 +1331,11 @@ class MusicApp:
         self.eq_panel = EqualizerPanel(self)
         self.eq_btn = IconButton(bottom, EQUALIZER, self.eq_panel.toggle)
         self.show_equalizer()
+        self.more_btn = IconButton(bottom, MORE, self.open_more)
+        self.more_btn.tell("More buttons", False)
+        self.more_dot = tk.Frame(self.more_btn, width=6, height=6, bg=ACCENT)
+        for button in (shuffle, repeat, self.loop_btn, self.sleep_btn, self.eq_btn):
+            button.lit_changed = self._options_changed
         self.volume_var = tk.DoubleVar(value=self.player.volume * 100)
         volume = ttk.Frame(bottom)
         self.volume_bar = VolumeBar(volume, self.volume_var,
@@ -1335,7 +1346,11 @@ class MusicApp:
         self.arranger.parts.update(
             controls_row=controls, controls=center, previous=previous, play=self.play_btn, next=next_btn, stop=stop,
             options=bottom, shuffle=shuffle, repeat=repeat, loop=self.loop_btn, sleep=self.sleep_btn, sleep_label=self.sleep_label, eq=self.eq_btn, volume=volume,
-            volume_bar=self.volume_bar, cover=self.cover_label, text=text, seek=seek)
+            volume_bar=self.volume_bar, more=self.more_btn, cover=self.cover_label, text=text, seek=seek)
+        # Right-click the row (where a button has no menu of its own): Which buttons show…
+        for widget in (bottom, repeat, self.eq_btn, self.more_btn, volume, *volume.winfo_children()):
+            widget.bind("<Button-3>", lambda e: self.row_menu(e.x_root, e.y_root))
+        self.root.bind("<Configure>", self._window_resized, add="+")
 
     def _bind_keys(self):
         r = self.root
@@ -4413,6 +4428,81 @@ class MusicApp:
             return
         self.crash_window = AfterCrash(self, self._crashed)
 
+    # ---------------------------------------------------------- the row under the play buttons
+    def _load_row_buttons(self, saved):
+        """As saved; a button that's new since then goes in ⋯ until it's ticked."""
+        known = [part for part, _n, _i in OPTIONS]
+        if not isinstance(saved, dict) or not isinstance(saved.get("order"), list):
+            return                                      # (the first time: as it comes)
+        order = [part for part in saved["order"] if part in known]
+        order = list(dict.fromkeys(order)) + [part for part in known if part not in order]
+        shown = saved.get("shown") if isinstance(saved.get("shown"), list) else []
+        self.row_buttons = {"order": order, "shown": [part for part in order if part in shown]}
+
+    def row_order(self):
+        known = [part for part, _n, _i in OPTIONS]
+        order = [part for part in self.row_buttons["order"] if part in known]
+        return order + [part for part in known if part not in order]
+
+    def set_row_buttons(self, order, shown):
+        """From Which buttons show… (one choice for every layout)."""
+        self.row_buttons = {"order": list(order), "shown": [part for part in order if part in shown]}
+        self.arranger.place_options()
+        self._save_state()
+
+    def option_lit(self, part):
+        """Is this button on now (so it shows in the row, also when it's normally in ⋯)?"""
+        button = self.arranger.parts.get(part)
+        return isinstance(button, IconButton) and button.lit
+
+    def _options_changed(self):
+        """(A button in the row lit up or went out.)"""
+        if self._options_job is None and "more" in self.arranger.parts:
+            self._options_job = self.root.after_idle(self._place_options)
+
+    def _place_options(self):
+        self._options_job = None
+        self.arranger.place_options()
+
+    def _window_resized(self, event):
+        """Wider: more buttons fit in the row (narrower: fewer)."""
+        if event.widget is not self.root or "more" not in self.arranger.parts:
+            return
+        if self.arranger.options_now()[0] != getattr(self.arranger, "in_row", None):
+            self._options_changed()
+
+    def show_more(self, dot):
+        """⋯: a dot while a button in it is on."""
+        more = self.arranger.in_more
+        names = {part: name for part, name, _i in OPTIONS}
+        self.more_btn.text = "More: " + ", ".join(names[part] for part in more) if more else "Which buttons show…"
+        self.more_dot.configure(bg=ACCENT)
+        if dot:
+            self.more_dot.place(relx=1, x=-5, y=4, anchor="ne")
+        else:
+            self.more_dot.place_forget()
+
+    def anchor_button(self, button):
+        """Where a menu or panel of this button opens: at the button, or at ⋯ when it's in there."""
+        return button if button.winfo_ismapped() else self.more_btn
+
+    def open_more(self):
+        if self.more_menu is not None:
+            self.more_menu.close()
+            return
+        self.more_menu = MoreMenu(self)
+
+    def row_menu(self, x, y):
+        menu = tk.Menu(self.root, tearoff=False)
+        menu.add_command(label="Which buttons show…", command=self.open_row_buttons)
+        menu.tk_popup(x, y)
+
+    def open_row_buttons(self):
+        if self.row_window is not None:
+            self.row_window.lift()
+        else:
+            self.row_window = RowButtons(self)
+
     # ---------------------------------------------------------- the endless loop
     def loop_wanted(self):
         """Should songs loop now? (∞, or Music for a game plays and that's chosen.)"""
@@ -4552,7 +4642,7 @@ class MusicApp:
                              command=lambda: self.set_loop_fade(fade.get()))
         self._loop_menu_vars = (most, fade)
         if x is None:
-            btn = self.loop_btn
+            btn = self.anchor_button(self.loop_btn)
             x, y = btn.winfo_rootx(), btn.winfo_rooty() - 10
         menu.tk_popup(x, y)
 
@@ -5681,7 +5771,7 @@ class MusicApp:
             if bool(before) != bool(self.sleep_label.cget("text")):
                 self.arranger.place_sleep_label()
 
-    def _sleep_menu(self):
+    def _sleep_menu(self, x=None, y=None):
         for panel in (self.ending.panel, self.breaks.panel, self.soon_panel):
             if panel.can_show():
                 panel.toggle()
@@ -5704,8 +5794,10 @@ class MusicApp:
         menu.add_separator()
         menu.add_command(label="     Starting soon…", command=self.open_soon, state="disabled" if self.scanning else "normal")
         menu.add_command(label="     Break…", command=self.breaks.open)
-        btn = self.sleep_btn
-        menu.tk_popup(btn.winfo_rootx(), btn.winfo_rooty() + btn.winfo_height())
+        if x is None:
+            btn = self.anchor_button(self.sleep_btn)
+            x, y = btn.winfo_rootx(), btn.winfo_rooty() + btn.winfo_height()
+        menu.tk_popup(x, y)
 
     def _sleep_step(self):
         """Time mode: fade the music out over the last seconds, then pause it."""
@@ -6709,6 +6801,7 @@ class MusicApp:
             "theme_accent": self._accent_before if self._theme_before else self.theme_accent.get(),
             "accent": self.accent_var.get(),
             "layout": self.layout_id,
+            "row_buttons": self.row_buttons,
             **self.base_look,
             "layout_looks": self.layout_looks,
             **self.grid_sorts,
@@ -6778,6 +6871,7 @@ class MusicApp:
             choice = data.get(button)
             self.window_buttons[button] = choice if choice in choices else old[button]
         self.notify_var.set(bool(data.get("notifications", True)))
+        self._load_row_buttons(data.get("row_buttons"))
         self.layout_problems = layouts.load(self.layouts_dir)
         layout = data.get("layout")
         self.layout_id = layout if isinstance(layout, str) and layout in layouts.LAYOUTS else layouts.DEFAULT

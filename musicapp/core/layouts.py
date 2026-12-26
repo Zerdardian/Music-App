@@ -42,7 +42,8 @@ BLOCK = re.compile(r"[a-z0-9][a-z0-9_-]{0,40}/[a-z0-9][a-z0-9_-]{0,40}")
 # title, the line with the time and the play button either: then it's no player anymore.
 HIDEABLE = {"sidebar": "Sidebar", "smart": "Smart lists", "search": "Search", "random": "Play random",
             "mini": "Mini player button", "settings": "Settings button", "cover": "Cover", "skip": "Previous and next",
-            "stop": "Stop", "shuffle": "Shuffle", "repeat": "Repeat", "sleep": "Sleep", "eq": "Equalizer",
+            "stop": "Stop", "shuffle": "Shuffle", "repeat": "Repeat", "loop": "Endless loop",
+            "sleep": "Sleep", "eq": "Equalizer",
             "volume": "Volume"}
 
 DEFAULT = "standard"

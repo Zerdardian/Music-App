@@ -525,7 +525,7 @@ class Over:
     def _place(self):
         app, root = self.app, self.app.root
         root.update_idletasks()
-        moon, width, height = app.sleep_btn, self.frame.winfo_reqwidth(), self.frame.winfo_reqheight()
+        moon, width, height = app.anchor_button(app.sleep_btn), self.frame.winfo_reqwidth(), self.frame.winfo_reqheight()
         most_x, most_y = root.winfo_width() - width - MARGIN, root.winfo_height() - height - MARGIN
         x, y = most_x, most_y
         if moon.winfo_ismapped():

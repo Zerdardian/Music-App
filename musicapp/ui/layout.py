@@ -11,7 +11,14 @@ from .fonts import SMALL, SMALL_TITLE, short
 # Pictures from Windows' own icon font, "Segoe MDL2 Assets"
 SHUFFLE, REPEAT, REPEAT_ONE, SLEEP = "\ue8b1", "\ue8ee", "\ue8ed", "\ue708"
 PREVIOUS, PLAY, PAUSE, NEXT, STOP = "\ue892", "\ue768", "\ue769", "\ue893", "\ue71a"
-SPEAKER, EQUALIZER = "\ue767", "\ue9e9"
+SPEAKER, EQUALIZER, MORE = "\ue767", "\ue9e9", "\ue712"
+
+# The buttons in the row under the play buttons, in their usual order: (part, name, picture). Which of them show in
+# the row is the user's choice (app.row_buttons, the same in every layout); the others are in ⋯. A button added
+# later goes in ⋯ until the user ticks it (see app._load_row_buttons).
+OPTIONS = (("shuffle", "Shuffle", SHUFFLE), ("repeat", "Repeat", REPEAT), ("loop", "Endless loop", "∞"),
+           ("sleep", "Sleep", SLEEP), ("eq", "Equalizer", EQUALIZER), ("volume", "Volume", SPEAKER))
+IN_ROW = ("shuffle", "repeat", "loop", "volume")     # at first
 
 
 class ShortLabel(ttk.Label):
@@ -43,13 +50,21 @@ class IconButton(ttk.Button):
     def __init__(self, parent, icon, command):
         super().__init__(parent, text=icon, style="Icon.TButton", cursor="hand2", width=0, command=command)
         self.text, self._tip, self._job = "", None, None
+        self.lit_changed = None         # called when it lights up or goes out
         self.bind("<Enter>", lambda e: self._wait())
         for event in ("<Leave>", "<ButtonPress>", "<Unmap>", "<Destroy>"):
             self.bind(event, lambda e: self._hide(), add="+")
 
     def tell(self, text, on, icon=None):
         self.text = text
+        was = self.lit
         self.configure(style="IconOn.TButton" if on else "Icon.TButton", **({"text": icon} if icon else {}))
+        if was != bool(on) and self.lit_changed is not None:
+            self.lit_changed()
+
+    @property
+    def lit(self):
+        return str(self.cget("style")) == "IconOn.TButton"
 
     def _wait(self):
         self._hide()
@@ -117,6 +132,7 @@ class Arranger:
         self.layout = dict(STANDARD)
         self.blocks = BlockHost(app)        # from plugins
         self.peeking = set()        # hidden parts that are shown for now
+        self.in_row, self.in_more = [], []      # the buttons under the play buttons: in the row, in ⋯
         self._jobs = {}
 
     def hidden(self, part):
@@ -341,43 +357,125 @@ class Arranger:
             {"side": "left", "padx": 2, "expand": True, "fill": "x"} if under else {"side": "left", "padx": 1}
         self._row(("skip", p["previous"], button), (None, p["play"], button), ("skip", p["next"], button),
                   ("stop", p["stop"], button))
-        # (The equalizer only where the volume keeps enough room; it's in Settings › Playback too)
-        for_eq = 0 if self.hidden("eq") else p["eq"].winfo_reqwidth() + 8
-        if under and layout["sidebar_width"] - 135 - for_eq < 40:
-            for_eq = 0
-        p["volume_bar"].configure(width=min(160, layout["sidebar_width"] - 135 - for_eq) if under else 70 if one_line
-                                  else 140)
-        space = {"side": "left", "padx": (0, 2)}
-        place = {"side": "left", "padx": (12, 0)} if beside or one_line else {"side": "right"}
-        volume, eq = ("volume", p["volume"], place), ("eq", p["eq"], {**place, "padx": (8, 0) if beside or one_line else (0, 8)})
-        self._row(("shuffle", p["shuffle"], space), ("repeat", p["repeat"], space), ("loop", p["loop"], space),
-                  ("sleep", p["sleep"], space),
-                  *((volume, eq) if not beside and not one_line else (eq, volume)))
-        if not for_eq:
-            p["eq"].pack_forget()
-        self.place_sleep_label()
+        self.place_options()
         p["options"].pack_forget()
         p["controls"].pack_forget()
         place = layout["controls"]
-        any_option = not all(self.hidden(part) for part in ("shuffle", "repeat", "loop", "sleep", "eq", "volume"))
         if one_line:                # the buttons, the time in what's left, then shuffle and the rest
             p["controls"].pack(side="left")
-            if any_option:
-                p["options"].pack(side="right", padx=(10, 0))
+            p["options"].pack(side="right", padx=(10, 0))
             p["seek"].configure(padding=(12, 0, 2, 0))
             p["seek"].pack(in_=p["controls_row"], side="left", fill="x", expand=True)
             p["seek"].lift(p["controls_row"])
         elif beside:
             p["controls"].pack(side="right" if place == "right" else "left")
-            if any_option:
-                p["options"].pack(side="left" if place == "right" else "right")
+            p["options"].pack(side="left" if place == "right" else "right")
         else:
             if under:
                 p["controls"].pack(fill="x")
             else:
                 p["controls"].pack(anchor={"left": "w", "center": "center", "right": "e"}[place])
-            if any_option:
-                p["options"].pack(fill="x", pady=(6 if under else 10, 0))
+            p["options"].pack(fill="x", pady=(6 if under else 10, 0))
+
+    # ------------------------------------------------------------ the row under the play buttons
+    def _room(self):
+        """How wide the row under the play buttons can be, in pixels (None: not known yet)."""
+        layout, p, app = self.layout, self.parts, self.app
+        if layout["player"] == "side":
+            return layout["sidebar_width"] - 2 * 12
+        if layout["player"] == "panel":
+            return layout["panel_width"] - 2 * PANEL_EDGE
+        width = app.root.winfo_width()
+        if width <= 1:
+            return None
+        cover = 0 if self.hidden("cover") else cover_size(layout) + 20
+        if slim(layout):            # (next to the cover, the title, the play buttons and the time)
+            return width - 24 - cover - 204 - p["controls"].winfo_reqwidth() - 100
+        if layout["beside"]:
+            return width - 32 - cover - p["controls"].winfo_reqwidth() - 24
+        return width - 32
+
+    def _speaker(self):
+        """How wide the volume is without its bar (the speaker and the room next to it)."""
+        bar = self.parts["volume_bar"]
+        return sum(w.winfo_reqwidth() + 6 for w in self.parts["volume"].winfo_children() if w is not bar)
+
+    def options_now(self):
+        """(the parts in the row, in their order; the parts in ⋯)."""
+        app, p = self.app, self.parts
+        layout = self.layout
+        under, one_line = layout["player"] == "side", slim(layout)
+        order, chosen = app.row_order(), set(app.row_buttons["shown"])
+        lit = {part for part in order if app.option_lit(part)}
+        usable = [part for part in order if not self.hidden(part)]
+        room = self._room()
+
+        def width(part):
+            if part == "volume":        # (under the sidebar its bar gets what's left, at least 40)
+                return self._speaker() + 40 if under else self._speaker() + int(p["volume_bar"].cget("width")) + 12
+            if part == "sleep" and not under and p["sleep_label"].cget("text"):
+                return p["sleep"].winfo_reqwidth() + p["sleep_label"].winfo_reqwidth() + 8
+            return p[part].winfo_reqwidth() + 2
+
+        settled = [part for part in usable if part in chosen]
+        if room is not None:
+            need = p["more"].winfo_reqwidth() + 2 + sum(width(part) for part in settled)
+            for part in reversed(list(settled)):         # too little room: the last ones go in ⋯ (not the volume)
+                if need <= room:
+                    break
+                if part != "volume":
+                    settled.remove(part)
+                    need -= width(part)
+            for part in usable:                     # more room: the others too, as long as they fit
+                if part not in settled and need + width(part) <= room:
+                    settled.append(part)
+                    need += width(part)
+            need += sum(width(part) for part in lit if part in usable and part not in settled)
+            for part in reversed([part for part in usable if part in settled]):     # a lit one needs room too
+                if need <= room:
+                    break
+                if part != "volume" and part not in lit:
+                    settled.remove(part)
+                    need -= width(part)
+        row = [part for part in usable if part in settled or part in lit]
+        return row, [part for part in order if part not in settled]
+
+    def place_options(self):
+        """The buttons in the row under the play buttons, as chosen, with ⋯ for the rest (also when one lights up)."""
+        layout, p, app = self.layout, self.parts, self.app
+        under, one_line = layout["player"] == "side", slim(layout)
+        beside = layout["beside"] and not under and layout["player"] != "panel" and not one_line
+        row, more = self.options_now()
+        self.in_row, self.in_more = row, more
+        room = self._room()
+        if under:
+            others = sum(p[part].winfo_reqwidth() + 2 for part in row if part != "volume") + p["more"].winfo_reqwidth() + 2
+            speaker = self._speaker()
+            bar = min(160, (room or 200) - others - speaker - 4)
+        else:
+            bar = 70 if one_line else 140
+        if int(p["volume_bar"].cget("width")) != max(40, bar):
+            p["volume_bar"].configure(width=max(40, bar))
+        for part, _name, _icon in OPTIONS:
+            p[part].pack_forget()
+        p["more"].pack_forget()
+        space = {"side": "left", "padx": (0, 2)}
+        if beside or one_line:          # all from the left, the volume a bit apart
+            at = row.index("volume") if "volume" in row else len(row)
+            for part in row[:at]:
+                p[part].pack(**space)
+            p["more"].pack(**space)
+            for part in row[at:]:
+                p[part].pack(side="left", padx=(12, 0) if part == "volume" else (0, 2))
+        else:                           # the buttons from the left, the volume (and what's after it) on the right
+            at = row.index("volume") if "volume" in row else len(row)
+            for part in row[:at]:
+                p[part].pack(**space)
+            p["more"].pack(**space)
+            for part in reversed(row[at:]):
+                p[part].pack(side="right", padx=(8, 0) if part != "volume" else 0)
+        self.place_sleep_label()
+        app.show_more(any(app.option_lit(part) for part in more))
 
     def _seek_in_line(self, on):
         """In one line, the time bar is between the two times instead of above them."""
