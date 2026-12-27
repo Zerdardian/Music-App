@@ -125,23 +125,41 @@ class ReportWindow:
         name = self.about.get()
         return next((p[0] for p in self._plugins() if p[1] == name), None)
 
-    def _files(self):
-        """What goes in the zip (takes a moment: run it on another thread)."""
-        app = self.app
-        songs = None if self.songs.get() else R.SongNames(dict(app.meta))
+    def _asked(self):
+        """What the zip is made from, read here (the window and the library belong to this thread): a function that
+        makes the files from it, for another thread."""
         from .. import __version__
-        return R.contents(app.data_dir, self.text.get("1.0", "end"), self.when.get(), self.about.get(),
-                          int(self.days.get()), __version__, self._plugins(), songs)
+        data_dir, text, when, about = self.app.data_dir, self.text.get("1.0", "end"), self.when.get(), self.about.get()
+        days, plugins = int(self.days.get()), self._plugins()
+        tags = None if self.songs.get() else list(self.app.meta.values())       # (a copy: the library can change meanwhile)
+
+        def files():
+            songs = None if tags is None else R.SongNames(tags)
+            return R.contents(data_dir, text, when, about, days, __version__, plugins, songs)
+        return files
+
+    def _files(self):
+        """What goes in the zip (takes a moment: run it on another thread, see _in_background)."""
+        return self._asked()()
 
     def _in_background(self, then, busy_text):
-        """self._files() on another thread, then then(files) here."""
+        """The files on another thread, then then(files) here."""
         self.save_btn.state(["disabled"])
         self.save_btn.configure(text=busy_text)
         out = {}
-        worker = threading.Thread(target=lambda: out.update(files=self._files()), daemon=True)
+        make = self._asked()
+
+        def work():
+            try:
+                out.update(files=make())
+            except Exception as exc:          # (said in the window instead of nothing happening)
+                out.update(problem=exc)
+        worker = threading.Thread(target=work, daemon=True)
         worker.start()
 
         def wait():
+            if not self.win.winfo_exists():         # (closed meanwhile)
+                return
             if worker.is_alive():
                 self.win.after(100, wait)
                 return
@@ -149,6 +167,8 @@ class ReportWindow:
             self.save_btn.configure(text="Save the zip")
             if "files" in out:
                 then(out["files"])
+            elif "problem" in out:
+                self.app._flash(f"The zip couldn't be made: {out['problem']}")
         wait()
 
     # ------------------------------------------------------------ buttons
@@ -251,10 +271,11 @@ class LookInside:
             groups.setdefault(folder, []).append(name)
         for folder, names in groups.items():
             if folder:
-                tk.Label(left, text=f"📁 {folder}/", bg=c["BG"], fg=c["FG"], font=fonts.LIST_BOLD, anchor="w").pack(fill="x", pady=(6, 0))
+                # (no 📁 📄 here: Windows looks for a font for each emoji, which stops the window for a moment per line)
+                tk.Label(left, text=f"{folder}/", bg=c["BG"], fg=c["FG"], font=fonts.LIST_BOLD, anchor="w").pack(fill="x", pady=(6, 0))
             for name in names:
                 about = R.describe(name)
-                label = tk.Label(left, text=("    " if folder else "") + f"📄 {name.rpartition('/')[2]}" + (f" — {about}" if about else ""),
+                label = tk.Label(left, text=("    " if folder else "") + f"{name.rpartition('/')[2]}" + (f" — {about}" if about else ""),
                                  bg=c["BG"], fg=c["FG"], font=fonts.LIST, anchor="w", cursor="hand2", padx=4)
                 label.pack(fill="x")
                 label.bind("<Button-1>", lambda e, n=name: self.show(n))

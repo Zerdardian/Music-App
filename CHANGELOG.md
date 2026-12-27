@@ -60,6 +60,9 @@ wasn't kept.
   (measured with the loops), and Trim them… opens each one in turn with the marks already on the silence. - 1.28.0
 - The remote control has moments, soon-start, soon-more, soon-now, soon-stop, soon-change, break-start, break-more, break-text,
   break-stop and ending (see control/moments.py). - 1.28.0
+- Report a problem no longer stops the player for a moment while it makes the zip: song names are taken out in small pieces with
+  room for the player in between (the same result), a long line in a log no longer takes long, and Look inside… opens at once
+  (Windows looked for an emoji font for each file in it). - 1.28.0
 
 ### 1.27.0 (2026-12-26)
 - A Music dock inside OBS, with OBS overlay 1.13.0 (its page Docks): what plays, the buttons, the volume, Up next (drag to move,

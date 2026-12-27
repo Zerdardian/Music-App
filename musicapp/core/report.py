@@ -135,21 +135,79 @@ def _trie_pattern(words):
 
 class SongNames:
     """Takes song names out of a text: song files (any path or file name with a music extension) and the titles of the
-    library's songs (of 4 letters or more)."""
+    library's songs (of 4 letters or more).
+
+    It runs on a thread next to the window, and Python's regular expressions hold the interpreter while they search: so a
+    text is done in pieces of a few thousand letters, line by line, with a pause between them for the window and the player
+    (a song name never goes over a line, so the result is the same as in one go)."""
+
+    PIECE = 1500
 
     def __init__(self, meta, home=None):
-        titles = {t.strip() for m in meta.values() for t in [(m or {}).get("title") or ""] if len(t.strip()) >= 4}
-        self._names = _trie_pattern(sorted(titles)) if titles else None
+        """meta: {path: tags} or a list of tags (a copy, taken where the library is kept)."""
+        tags = meta.values() if isinstance(meta, dict) else meta
+        titles = {t.strip() for m in tags for t in [(m or {}).get("title") or ""] if len(t.strip()) >= 4}
+        self._lines = not any("\n" in t or "\r" in t for t in titles)     # (else: in one go, as a title goes over a line)
+        self._names = _names_pattern(titles)
         ext = "(?:" + "|".join(re.escape(e) for e in SONG_FILES) + r")\b"
         self._files = re.compile(r"[A-Za-z]:[\\/](?:[^\\/\n\"'<>|*?:]+[\\/])*[^\\/\n\"'<>|*?:]*?" + ext       # H:\Music\A b\01 c.mp3
                                  + r"|[^\s\"'<>|*?]*?[^\\/\s\"'<>|*?:]+" + ext, re.IGNORECASE)                 # song.mp3
         self._home = home or os.path.expanduser("~")
 
     def __call__(self, text):
-        text = self._files.sub(A_SONG, text)
-        if self._names is not None:
-            text = self._names.sub(A_SONG, text)
-        return without_home(text, self._home)
+        done, turn = [], time.perf_counter()
+        for piece in (_pieces(text, self.PIECE) if self._lines else [text]):
+            piece = self._song_files(piece)
+            if self._names is not None:
+                piece = self._names.sub(A_SONG, piece)
+            done.append(piece)
+            if time.perf_counter() - turn > 0.004:          # (the window's and the player's turn)
+                time.sleep(0.001)
+                turn = time.perf_counter()
+        return without_home("".join(done), self._home)
+
+
+    def _song_files(self, text):
+        """The song files out, only in the lines that have a music extension (the pattern takes long on a long line
+        without spaces, and it never goes over a line: the result is the same)."""
+        lower = text.lower()
+        if not any(ext in lower for ext in SONG_FILES):
+            return text
+        return "".join(self._files.sub(A_SONG, line) if any(ext in line.lower() for ext in SONG_FILES) else line
+                       for line in text.splitlines(True))
+
+
+_KEPT = {}
+
+
+def _names_pattern(titles):
+    """The pattern for these titles (None for none). Making it makes millions of small things: Python's clean-up of those
+    would stop the other threads for a moment each time, so it waits until it's done. The last one is kept: the next
+    report with the same library doesn't make it again."""
+    if not titles:
+        return None
+    key = hash(tuple(sorted(titles)))
+    if key not in _KEPT:
+        import gc
+        was = gc.isenabled()
+        gc.disable()
+        try:
+            _KEPT.clear()
+            _KEPT[key] = _trie_pattern(sorted(titles))
+        finally:
+            if was:
+                gc.enable()
+    return _KEPT[key]
+
+
+def _pieces(text, size):
+    """The text in pieces of about `size` letters that end at the end of a line (a longer line is a piece of its own)."""
+    start, end = 0, len(text)
+    while start < end:
+        cut = text.rfind("\n", start, start + size)
+        cut = end if start + size >= end else (cut + 1 if cut >= start else (text.find("\n", start + size) + 1 or end))
+        yield text[start:cut]
+        start = cut
 
 
 def without_home(text, home=None):
