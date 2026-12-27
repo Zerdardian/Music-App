@@ -50,6 +50,8 @@ class Requests:
         self.pictures = Pictures(plugin, self._share)
         self._share()
         self.api.share("requests", self.waiting)        # (a function: so it's right too when somebody gets blocked)
+        self.api.share("discord_request", self.ask_discord)     # (for the plugin “Discord bot”: /request)
+        self._discord_last = {}  # "discord:<id>" -> time.time() of their last request from Discord
         self._mark()
         self.api.on("library_changed", self._library_changed)
         self.api.on("song_started", self._song_started)
@@ -195,6 +197,24 @@ class Requests:
         return self.say("none_waiting")
 
     # ------------------------------------------------------------ a request from chat
+    def ask_discord(self, text, user_id, name, limits, answer):
+        """/request on Discord, with the same rules as !sr except who may (the Discord bot decides that) and the limits, which are
+        those of that person's roles on Discord: {"most": songs in Up next at once, "wait": minutes between, "longest": minutes of a
+        song; 0 = no limit}. answer(what to say, did it work?, the request or None)."""
+        key = "discord:" + str(user_id)
+        wait = int(limits.get("wait") or 0) * 60 - (time.time() - self._discord_last.get(key, 0))
+        if wait > 0:
+            answer(f"You can request a song again in {max(1, round(wait / 60))} min.", False, None)
+            return
+        message = {"user": name, "user_id": key, "roles": set(), "badges": set(), "discord": dict(limits)}
+
+        def told(said, ok):
+            if ok:
+                self._discord_last[key] = time.time()
+            request = next((r for r in reversed(self.open) if r["user_id"] == key), None) if ok else None
+            answer(str(said), ok, request)
+        self.ask(text, message, told)
+
     def ask(self, text, message, answer):
         """Look for a song and put it in Up next; then answer(what to say, did it work?)."""
         choice, number = self._choice(text, message["user_id"])
@@ -204,7 +224,7 @@ class Requests:
             answer(self.say("closed"), False)
         elif self.plugin.blocked.refuses_viewer(message["user_id"]):
             answer(self.say("viewer_blocked"), False)
-        elif not allowed(who, message.get("badges", message["roles"])):
+        elif "discord" not in message and not allowed(who, message.get("badges", message["roles"])):
             answer(self.say("not_allowed_points" if paid else "not_allowed", who=SAID[who]), False)
         elif choice is not None:
             answer(*self._choose(choice, number, message))
@@ -223,7 +243,7 @@ class Requests:
 
     def _ask_link(self, text, message, answer):
         """A link to YouTube or Spotify: the YouTube plugin finds the song, and downloads it if it isn't there yet."""
-        links, longest = self.plugin.settings["links"], self.plugin.settings["longest"]
+        links = self.plugin.settings["links"]
         ask = self.api.shared("youtube", "ask")        # (None if that plugin is off)
         if links == "off" or ask is None:
             answer(self.say("no_links"), False)
@@ -256,7 +276,7 @@ class Requests:
                 answer(self._why(value, link.get("song")) if what == "failed" else self.say("gone"), False)
         # (through after: not anymore if this plugin has been turned off meanwhile)
         request = ask(text, lambda what, value: self.api.after(0, lambda: tell(what, value)), links == "music",
-                      0 if self._free(message) else longest * 60)
+                      self._longest(message) * 60)
         if request is None:
             answer(self.say("other_link"), False)
         else:
@@ -340,9 +360,15 @@ class Requests:
         """The streamer and the mods have no limits."""
         return bool(message["roles"] & {"broadcaster", "moderator"})
 
+    def _longest(self, message):
+        """Minutes a song may last for them; 0: any length."""
+        if "discord" in message:
+            return int(message["discord"].get("longest") or 0)
+        return 0 if self._free(message) else self.plugin.settings["longest"]
+
     def _too_many(self, message):
         """What to say if this viewer has enough songs waiting, or None. (The user can have made that text empty.)"""
-        most = most_waiting(self.plugin.settings, message["roles"])
+        most = (message["discord"].get("most") or None) if "discord" in message else most_waiting(self.plugin.settings, message["roles"])
         if most is None or message.get("paid"):
             return None
         self.tidy()
@@ -444,8 +470,8 @@ class Requests:
         return self.say(key, song, place=place, number=number)
 
     def _too_long(self, song, message):
-        longest = self.plugin.settings["longest"]
-        return bool(longest and song["length"] > longest * 60 and not self._free(message))
+        longest = self._longest(message)
+        return bool(longest and song["length"] > longest * 60)
 
     def _refuse(self, song, message, waiting):
         """What to say if this song can't be added, or None."""
@@ -460,7 +486,7 @@ class Requests:
         if minutes:
             return self.say("played_lately", song, minutes=minutes)
         if self._too_long(song, message):
-            return self.say("too_long", song, minutes=self.plugin.settings["longest"])
+            return self.say("too_long", song, minutes=self._longest(message))
         return None
 
     def _put(self, song, message, downloaded=False):

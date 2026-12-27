@@ -9,6 +9,11 @@ wasn't kept.
 
 ## Music Player
 
+### 1.29.0 (2026-12-27)
+- /request on Discord, with the new outside plugin Discord bot 1.0.0 and Twitch 1.15.0: a song request from your Discord server
+  follows the same rules as !sr (open or closed, blocked songs, played lately), with limits per Discord role; it's marked
+  “(Discord)” in Up next and the history. - 1.29.0
+
 ### 1.28.0 (2026-12-26)
 - A Break & countdown dock inside OBS, with OBS overlay 1.14.0: “Starting soon…” (10 to 30 minutes or at a time, with its music),
   a break (its minutes, its text and its music) and the end of the music (one last song, fade out now), as in the menu of the moon.
@@ -813,6 +818,11 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - The song that's playing as a wide bar, a card or only text, with colours from the cover. - 0.1.0
 
 ### Twitch
+**1.15.0** (2026-12-27)
+- For /request of the plugin Discord bot 1.0.0: a request from Discord, with the rules of !sr, except who may (the bot decides) and
+  the limits, which are those of the person's roles on Discord (songs in Up next at once, minutes between, longest song).
+  No Twitch picture is looked up for them.
+
 **1.14.0** (2026-12-26)
 - For the goals of Stream helper 1.17.0: a sub that ends and isn't renewed (a new alert, "sub_end"; the permission to see subs is
   enough), and how many follow you and your subs and sub points as Twitch counts them (channel.followers() and channel.subs()).

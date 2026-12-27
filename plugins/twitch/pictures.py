@@ -28,6 +28,8 @@ class Pictures:
         """The picture, or None. If it isn't here yet, it's looked up, and found() is called later."""
         if user_id in self._pictures:
             return self._pictures[user_id]
+        if not str(user_id).isdigit():          # (a request from Discord: no Twitch picture)
+            return None
         if user_id not in self._asking and self.plugin.account.ready:
             self._asking.add(user_id)
 
