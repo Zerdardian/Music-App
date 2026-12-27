@@ -13,6 +13,8 @@ wasn't kept.
 - /request on Discord, with the new outside plugin Discord bot 1.0.0 and Twitch 1.15.0: a song request from your Discord server
   follows the same rules as !sr (open or closed, blocked songs, played lately), with limits per Discord role; it's marked
   “(Discord)” in Up next and the history. - 1.29.0
+- Settings no longer runs into an error when a plugin changes its pages while one of them is shown (such as the Discord bot
+  taking Stream helper's Discord pages). - 1.29.0
 
 ### 1.28.0 (2026-12-26)
 - A Break & countdown dock inside OBS, with OBS overlay 1.14.0: “Starting soon…” (10 to 30 minutes or at a time, with its music),

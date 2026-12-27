@@ -433,7 +433,9 @@ class SettingsWindow:
             if self.page and self.page.startswith(f"{PLUGIN}{pid}/"):
                 self.page = None
                 self.show_page("plugins")
-            self._plugin_hosts.pop(pid).destroy()
+            host = self._plugin_hosts.pop(pid, None)       # (show_page above may have taken it away already)
+            if host is not None:
+                host.destroy()
         selected = self.nav.selection()
         nav.delete(*nav.get_children("plugins"))
         self._plugin_titles, self._nav_names = wanted, {}
