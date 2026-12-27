@@ -826,6 +826,8 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
   No Twitch picture is looked up for them.
 - For the buttons under /request on Discord: the other songs that fit (discord_choices) and taking one request back out of Up next
   (discord_take_back). On Discord the “Not that one? !sr 2 …” text isn't added any more; in Twitch chat it stays as it was.
+- For the live message of Stream helper 1.19.0: how many watch now (channel.live_now()) and the saved video of a stream
+  (channel.vod()). Neither needs a new permission.
 
 **1.14.0** (2026-12-26)
 - For the goals of Stream helper 1.17.0: a sub that ends and isn't renewed (a new alert, "sub_end"; the permission to see subs is

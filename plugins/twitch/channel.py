@@ -136,6 +136,33 @@ class Channel(Moderation, Polls):
             return {"title": found.get("title") or "", "game": found.get("game_name") or "", "game_id": found.get("game_id") or ""}
         self._ask(work, done)
 
+    def live_now(self, done):
+        """The stream now: {"live", "viewers", "stream_id", "began" (time.time(), 0: not known)}. No permission needed."""
+        def work(account, channel):
+            found = account.api("GET", "streams", {"user_id": channel})["data"]
+            if not found:
+                return {"live": False, "viewers": 0, "stream_id": "", "began": 0.0}
+            one = found[0]
+            try:
+                began = moment(one["started_at"]) if one.get("started_at") else 0.0
+            except ValueError:
+                began = 0.0
+            return {"live": True, "viewers": int(one.get("viewer_count") or 0), "stream_id": str(one.get("id") or ""), "began": began}
+        self._ask(work, done)
+
+    def vod(self, done, stream_id="", began=0.0):
+        """The saved video (VOD) of a stream: {"id", "link", "title"} or None (VODs off, or Twitch hasn't got it). The one of this
+        stream_id, or else the newest one that began at most 15 minutes before `began` (time.time()). No permission needed."""
+        def work(account, channel):
+            found = account.api("GET", "videos", {"user_id": channel, "type": "archive", "first": 5})["data"]
+            match = next((one for one in found if stream_id and str(one.get("stream_id") or "") == str(stream_id)), None)
+            if match is None and began:
+                match = next((one for one in found if one.get("created_at") and moment(one["created_at"]) >= began - 900), None)
+            if match is None:
+                return None
+            return {"id": str(match["id"]), "link": match.get("url") or f"https://www.twitch.tv/videos/{match['id']}", "title": match.get("title") or ""}
+        self._ask(work, done)
+
     def clips(self, done, user_id="", days=30, featured=False, most=100):
         """Clips of a channel (user_id; "": this one), the most viewed first: [{"id" (for the player: clips.twitch.tv/embed?clip=id),
         "title", "by" (who made it), "by_id", "views", "seconds", "game_id", "made" (time.time()), "picture" (a link), "featured"}].
