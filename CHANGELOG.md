@@ -824,6 +824,8 @@ A plugin to download, with a changelog of its own: https://github.com/Zerdardian
 - For /request of the plugin Discord bot 1.0.0: a request from Discord, with the rules of !sr, except who may (the bot decides) and
   the limits, which are those of the person's roles on Discord (songs in Up next at once, minutes between, longest song).
   No Twitch picture is looked up for them.
+- For the buttons under /request on Discord: the other songs that fit (discord_choices) and taking one request back out of Up next
+  (discord_take_back). On Discord the “Not that one? !sr 2 …” text isn't added any more; in Twitch chat it stays as it was.
 
 **1.14.0** (2026-12-26)
 - For the goals of Stream helper 1.17.0: a sub that ends and isn't renewed (a new alert, "sub_end"; the permission to see subs is

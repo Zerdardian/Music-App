@@ -14,7 +14,7 @@ from . import search
 from .history import PLAYED, REMOVED
 from .logo import logo
 from .pictures import Pictures
-from .texts import TEXTS, song_values
+from .texts import TEXTS, Said, song_values
 from .viewers import SAID, allowed, most_waiting
 
 _RANDOM = re.compile(r"^\s*random\b\s*(.*)$", re.IGNORECASE | re.DOTALL)     # !sr random, !sr random kirby
@@ -51,6 +51,8 @@ class Requests:
         self._share()
         self.api.share("requests", self.waiting)        # (a function: so it's right too when somebody gets blocked)
         self.api.share("discord_request", self.ask_discord)     # (for the plugin “Discord bot”: /request)
+        self.api.share("discord_choices", self.discord_choices)     # (its buttons with the other songs)
+        self.api.share("discord_take_back", self.discord_take_back)
         self._discord_last = {}  # "discord:<id>" -> time.time() of their last request from Discord
         self._mark()
         self.api.on("library_changed", self._library_changed)
@@ -153,6 +155,27 @@ class Requests:
         self.api.remove_from_up_next(paths)
         self.tidy()
 
+    def discord_choices(self, user_id):
+        """For the Discord bot's buttons: {"songs": [{"number", "title", "artist", "album", "path"}], "added": the path of the one
+        that was put in Up next, or None}, or None when there's nothing (any more) to choose from."""
+        choice = self._choices.get("discord:" + str(user_id))
+        if choice is None or time.monotonic() - choice["time"] >= CHOOSE_FOR:
+            return None
+        return {"added": choice["path"], "left": CHOOSE_FOR - (time.monotonic() - choice["time"]),
+                "songs": [{"number": n, "title": s["title"], "artist": s["artist"], "album": s.get("album") or "", "path": s["path"]}
+                          for n, s in enumerate(choice["songs"], 1)]}
+
+    def discord_take_back(self, user_id, path):
+        """The button “Take it out” on Discord: this request of theirs out of Up next. Returns (what to say, did it work?)."""
+        self.tidy()
+        key = "discord:" + str(user_id)
+        own = next((r for r in self.open if r["user_id"] == key and r["path"] == path), None)
+        if own is None:
+            return self.say("none_waiting"), False
+        self.remove([own["path"]])
+        self._choices.pop(key, None)
+        return self.say("removed", own), True
+
     def take_back(self, message):
         """Remove this viewer's last request. Returns what to say."""
         self.tidy()
@@ -203,7 +226,7 @@ class Requests:
         song; 0 = no limit}. answer(what to say, did it work?, the request or None)."""
         key = "discord:" + str(user_id)
         wait = int(limits.get("wait") or 0) * 60 - (time.time() - self._discord_last.get(key, 0))
-        if wait > 0:
+        if wait > 0 and self._choice(text.strip(), key)[0] is None:      # (choosing another song of the list isn't a new request)
             answer(f"You can request a song again in {max(1, round(wait / 60))} min.", False, None)
             return
         message = {"user": name, "user_id": key, "roles": set(), "badges": set(), "discord": dict(limits)}
@@ -399,6 +422,8 @@ class Requests:
         self._choices = {user: c for user, c in self._choices.items() if now - c["time"] < CHOOSE_FOR}
         self._choices[message["user_id"]] = {"songs": songs, "path": songs[0]["path"] if ok else None, "time": now,
                                              "used": False}
+        if "discord" in message:           # (Discord shows the other songs as buttons: discord_choices)
+            return (said, ok) if pick else (Said.made("Which one?", "which_song"), False)
         choices = self._offer(songs, pick)
         if not pick:
             return self.say("which_song", choices=choices), False
