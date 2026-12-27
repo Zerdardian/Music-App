@@ -9,7 +9,10 @@ wasn't kept.
 
 ## Music Player
 
-### 1.29.0 (2026-12-27)
+### 1.29.1 (2026-12-27)
+- Stream Deck plugin 1.10.1: the dials and keys no longer get stuck on the old song. After a skip they show the new song at
+  once, the time and progress keep moving, and they never stop updating after a while or after the player restarts. The
+  player sends a cover only for the song it was asked for, so fast skipping shows no wrong cover. - 1.29.1
 - Shuffle in rounds: every song of the list plays once before any comes again, then a new round starts (not with the
   songs that ended the last one). A song counts once it started, also when skipped or played by hand. Each list (All music,
   a playlist, smart list, album, artist, series, folder, mood) keeps its own round, also after closing the player, in
@@ -1120,6 +1123,13 @@ https://github.com/Zerdardian/Music-App-Youtube
 - A small plugin to start from.
 
 ## Stream Deck plugin
+
+### 1.10.1 (2026-12-27)
+- Fixed: the Now Playing Dial, the Volume Dial and the keys waited for a new album cover before drawing anything, without a
+  time limit. They showed the old song after a skip, the progress froze and jumped, they only caught up when the dial was
+  touched, and a cover that never came stopped every update for good. Now the new song shows at once, its cover follows
+  (a cover that doesn't come in 2.5 s is tried again), and a check that hangs never holds up the next one. Needs player
+  1.29.1 for the right cover while skipping fast. - 1.10.1
 
 ### 1.10 (2026-12-23)
 - Reshuffle: a key that lets other songs of the list come next in shuffle. Up next (queued and requested songs) stays as it is.

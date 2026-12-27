@@ -7333,10 +7333,13 @@ class MusicApp:
         import zlib
         return f"{zlib.crc32(path.encode('utf-8', 'surrogatepass')):08x}"
 
-    def cover_png(self, size):
-        """The current song's cover as PNG bytes (called on the server's thread)."""
+    def cover_png(self, size, wanted=None):
+        """The current song's cover as PNG bytes (called on the server's thread). With wanted
+        (a cover_id from the state), None when the song playing now has another cover."""
         path = self.player.current
         key = self.track_album.get(path) if path else None
+        if wanted and (not key or wanted != f"{abs(hash(key)):x}"):
+            return None
         image = self.covers.album_image(key, size) if key else None
         return png_bytes(image) if image is not None else None
 

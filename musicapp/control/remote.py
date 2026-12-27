@@ -65,7 +65,7 @@ class Server(ThreadingHTTPServer):
 class RemoteServer:
     def __init__(self, app_api, port=DEFAULT_PORT):
         """app_api: object with handle(command, params) -> dict, run on the GUI thread,
-        and cover_png(size) -> bytes or None, safe to call from any thread."""
+        and cover_png(size, wanted) -> bytes or None, safe to call from any thread."""
         self.api = app_api
         self.port = port
         self.calls = queue.Queue()     # (command, params, reply queue), drained by the GUI
@@ -112,7 +112,8 @@ class RemoteServer:
                         size = max(16, min(512, int(params.get("size", 144))))
                     except ValueError:
                         size = 144
-                    png = server_self.api.cover_png(size)
+                    # v names the song the cover was asked for; a song that has moved on answers 204.
+                    png = server_self.api.cover_png(size, params.get("v"))
                     if png is None:
                         return self._send(204, b"", "image/png")
                     return self._send(200, png, "image/png")

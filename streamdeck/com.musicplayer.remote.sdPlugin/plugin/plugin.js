@@ -36,7 +36,8 @@ let ws = null;
 const actions = new Map();  // context -> { kind, settings, controller, image, feedback, ... }
 let state = null;           // last state from the app; null while it can't be reached
 const cover = { id: "", wanted: "", image: null };
-let pollTimer = null, polling = false;
+let pollTimer = null, polling = 0;   // polling: when the check that's under way started (0: none)
+const STUCK_MS = 5000;  // a check that takes longer than this no longer holds up the next one
 
 // ------------------------------------------------------------ Stream Deck
 function send(event, context, payload) {
@@ -112,23 +113,23 @@ async function run(context, command, params, confirm = false) {
   const r = await api(command, params);
   if (r.ok) {
     if (confirm) send("showOk", context);
-    await applyState(r.data.state);
+    applyState(r.data.state);
   } else {
     send("showAlert", context);
-    if (r.offline) await applyState(null);
+    if (r.offline) applyState(null);
     else if (r.data && r.data.error) log(command + ": " + r.data.error);
   }
   return r;
 }
 
 async function poll() {
-  if (polling) return;
-  polling = true;
+  if (polling && Date.now() - polling < STUCK_MS) return;
+  const started = polling = Date.now();
   try {
     const r = await api("state", null, "GET");
-    await applyState(r.ok ? r.data.state : null);
+    applyState(r.ok ? r.data.state : null);
   } finally {
-    polling = false;
+    if (polling === started) polling = 0;
   }
 }
 
@@ -142,27 +143,36 @@ function updatePolling() {
   }
 }
 
-async function applyState(s) {
+// Draws the new state at once; a new cover follows when it has downloaded
+// (until then the old one stays, so there's no flash of an empty cover).
+function applyState(s) {
   state = s || null;
   const id = (s && s.cover_id) || "";
   if (id !== cover.wanted) {
-    // Keep showing the old cover until the new one has downloaded.
     cover.wanted = id;
-    const image = id ? await loadCover(id) : null;
-    if (cover.wanted !== id) return;  // the song changed again meanwhile
-    cover.id = id;
-    cover.image = image;
+    if (!id) { cover.id = ""; cover.image = null; }
+    else loadCover(id).then((image) => {
+      if (cover.wanted !== id) return;  // the song changed again meanwhile
+      if (!image) cover.wanted = "";    // didn't come: try again at the next check, show no wrong cover
+      cover.id = image ? id : "";
+      cover.image = image;
+      for (const context of actions.keys()) render(context);
+    });
   }
   for (const context of actions.keys()) render(context);
 }
 
 async function loadCover(id) {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 2500);
   try {
-    const r = await fetch(`${API}cover?size=144&v=${id}`, { cache: "no-store" });
+    const r = await fetch(`${API}cover?size=144&v=${id}`, { cache: "no-store", signal: abort.signal });
     if (r.status !== 200) return null;
     return await createImageBitmap(await r.blob());
   } catch (err) {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -240,8 +250,8 @@ async function accumulate(context, a, amount, command, paramsFor) {
       a.inflight = n;
       const r = await api(command, paramsFor(n));
       a.inflight = 0;
-      if (r.ok) await applyState(r.data.state);
-      else { send("showAlert", context); if (r.offline) await applyState(null); }
+      if (r.ok) applyState(r.data.state);
+      else { send("showAlert", context); if (r.offline) applyState(null); }
     }
   } finally {
     a.busy = false;
