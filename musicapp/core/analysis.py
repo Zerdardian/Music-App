@@ -133,9 +133,10 @@ class Analyzer:
         (details None if it couldn't be read)."""
         return self._request(("quality", BACKGROUND, path))
 
-    def loop(self, path, urgent=False):
-        """Ask where a song's endless loop is (see loops.py); the answer is ("loop", path, mtime, size, result)."""
-        return self._request(("loop", URGENT if urgent else BACKGROUND, path))
+    def loop(self, path, urgent=False, again=False):
+        """Ask where a song's endless loop is (see loops.py); the answer is ("loop", path, mtime, size, result).
+        again: Listen again, more thorough (then result["again"] is True)."""
+        return self._request(("loop", URGENT if urgent else BACKGROUND, path) + ((True,) if again else ()))
 
     def whole(self, path, audio_format):
         """Ask for the whole song in the player's format (for the endless loop); the answer is ("whole", path,
@@ -350,10 +351,10 @@ def _worker():
         stat = os.stat(path)
         return stat, better.measure(np, path, lambda: decode(path, better.FORMAT))
 
-    def find_loop(path):
+    def find_loop(path, again=False):
         from . import loops
         stat = os.stat(path)
-        return stat, loops.measure(np, path, lambda: decode(path, loops.FORMAT))
+        return stat, loops.measure(np, path, lambda: decode(path, loops.FORMAT), again)
 
     def whole(path, audio_format):
         sound = decode(path, audio_format)
@@ -390,7 +391,7 @@ def _worker():
                 stat, features = moods(path)
                 result = ("mood", path, stat.st_mtime, stat.st_size, features)
             elif kind == "loop":
-                stat, found = find_loop(path)
+                stat, found = find_loop(path, len(message) > 3 and bool(message[3]))
                 result = ("loop", path, stat.st_mtime, stat.st_size, found)
             elif kind == "whole":
                 result = ("whole", path, message[3], whole(path, message[3]))

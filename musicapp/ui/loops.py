@@ -1,6 +1,6 @@
 """The loop editor (right-click a song › The loop…, or ∞ › The loop of this song…): where the endless loop of a song is
 (see core/loops.py), for when what was found is wrong. Drag the two marks on the waveform, step 10 ms, listen to the
-jump, pick one of the other loops found, or say there's no loop in this song. Saved in data/library/loops.json: the
+jump, pick one of the other loops found, Listen again (more thorough), or say there's no loop in this song. Saved in data/library/loops.json: the
 file itself never changes."""
 
 import tkinter as tk
@@ -81,6 +81,9 @@ class LoopEditor:
         self.listen_btn.pack(side="left")
         ttk.Label(listen, text=f"plays the last {BEFORE:g} seconds, then jumps back to the start", style="Muted.TLabel",
                   font=fonts.SMALL).pack(side="left", padx=10)
+        self.again_btn = ttk.Button(listen, text="Listen again", command=lambda: app.listen_again(path))
+        self.again_btn.pack(side="right")
+        self._again_wait = False
         bottom = ttk.Frame(page)
         bottom.pack(fill="x", pady=(16, 0))
         self.others_btn = ttk.Button(bottom, text="Other loops found ▾", command=self._others)
@@ -111,17 +114,25 @@ class LoopEditor:
         """What the store says (also when the listening is done)."""
         entry = self.app.loops.get(self.path) or {}
         how = entry.get("how")
-        if how in HOW:
+        again = " (listened again)" if entry.get("again") else ""
+        if self._again_wait and self.path in self.app._loop_asked:
+            self.how.configure(text="Listening again, more thorough…")
+        elif how in HOW:
             sure = f" · {entry.get('sure')}" if how == "found" else ""
-            self.how.configure(text=f"∞ {HOW[how]}{sure}")
+            self.how.configure(text=f"∞ {HOW[how]}{sure}{again}")
         elif how == "none":
             self.how.configure(text="No loop in this song (you said so)")
         elif how == "nothing":
-            self.how.configure(text="No loop found")
+            self.how.configure(text="No loop found" + (again or " · Listen again looks more thorough"))
         else:
             self.how.configure(text="Listening for a loop…")
         loop = self.app.loops.loop(self.path)
         others = entry.get("others") or []
+        if self._again_wait and self.path not in self.app._loop_asked:
+            self._again_wait = False                # (the answer of Listen again: its best one on the marks)
+            self.again_btn.state(["!disabled"])
+            if loop or others:
+                self._first = True
         if self._first and (loop or others):
             self._first = False
             start, end = loop or (others[0]["start"], others[0]["end"])
@@ -136,6 +147,12 @@ class LoopEditor:
             menu.add_command(label="None", state="disabled")
         self._others_menu = menu
         self._draw()
+
+    def listening_again(self):
+        """Listen again was asked (app.listen_again): wait for its answer."""
+        self._again_wait = True
+        self.again_btn.state(["disabled"])
+        self.refresh()
 
     def got_sound(self, fmt, pcm):
         if pcm is None:

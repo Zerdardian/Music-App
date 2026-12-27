@@ -63,6 +63,12 @@ wasn't kept.
 - Report a problem no longer stops the player for a moment while it makes the zip: song names are taken out in small pieces with
   room for the player in between (the same result), a long line in a log no longer takes long, and Look inside… opens at once
   (Windows looked for an emoji font for each file in it). - 1.28.0
+- The endless loop finds more loops: music repeats its bars and phrases too, often more alike than the loop itself, so many
+  more lengths are looked at (the longest part that repeats first), the start is where the sound is really the same, and a
+  second time that drifts a few milliseconds (a rip recorded while the game played) is fine. Listen again (in The loop…, the
+  menu of a song and of ∞ when none was found, and for all songs without a loop in Settings › Playback › Endless loop)
+  looks more thorough, also for loops from 4 seconds; what it finds is “not sure”: listen to the jump. A song that has its
+  loop only once in the file can't be heard: set it yourself in The loop…. - 1.28.0
 
 ### 1.27.0 (2026-12-26)
 - A Music dock inside OBS, with OBS overlay 1.13.0 (its page Docks): what plays, the buttons, the volume, Up next (drag to move,

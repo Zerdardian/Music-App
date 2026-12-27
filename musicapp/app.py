@@ -608,6 +608,7 @@ class MusicApp:
         self._loop_tried = None     # the song the loop was started for (or found to have none)
         self._loop_todo = None      # songs still to listen to in the background (iterator; False: done)
         self._loop_pending = {}     # path -> since
+        self._again_todo = None     # Listen again for all without a loop: songs still to do (list), None: not asked
         self.better = BetterStore(os.path.join(library_dir, "better.json"))   # Better versions (core/better.py)
         self.better_window = None
         self._better_todo = None    # songs still to look at (an iterator; False: all done)
@@ -3259,6 +3260,8 @@ class MusicApp:
             menu.add_command(label="Find a better version…", command=lambda: self.open_better(songs[0]))
         if n == 1:
             menu.add_command(label="The loop…", command=lambda: self.open_loop_editor(songs[0]))
+            if (self.loops.get(songs[0]) or {}).get("how") == "nothing":
+                menu.add_command(label="Listen again for a loop", command=lambda: self.listen_again(songs[0]))
         menu.add_command(label="Trim…", command=lambda: self.open_trim(songs))
         menu.add_separator()
         if self.view == QUEUE:
@@ -4704,6 +4707,40 @@ class MusicApp:
                     self._loop_todo = False
                 return
 
+    def listen_again(self, path):
+        """Listen again for the loop of one song, more thorough (see loops.find): right away."""
+        if path is None or path not in self.meta:
+            return
+        if self.analyzer.loop(path, urgent=True, again=True):
+            self._loop_asked.add(path)
+            self._flash("Listening again for a loop…")
+            if self.loop_editor is not None and self.loop_editor.path == path:
+                self.loop_editor.listening_again()
+
+    def listen_again_all(self):
+        """Listen again to every song without a loop, in the background, one at a time, after everything else."""
+        self._again_todo = self.loops.again_todo(self.library)
+        self._feed_again()
+        return len(self._again_todo)
+
+    def again_left(self):
+        """How many songs Listen again for all still has to do (None: not asked)."""
+        return None if self._again_todo is None else len(self._again_todo) + len(self._loop_pending)
+
+    def _feed_again(self):
+        if not self._again_todo or self.scanning or self._level_pending or self._mood_pending or self._better_pending \
+                or self._loop_asked or self._loop_pending:
+            return
+        while self._again_todo:
+            path = self._again_todo.pop(0)
+            m = self.meta.get(path)
+            if m and m.get("length", 0) <= MAX_LEVEL_SECONDS and (self.loops.get(path) or {}).get("how") == "nothing":
+                if self.analyzer.loop(path, again=True):
+                    self._loop_pending[path] = time.monotonic()
+                else:
+                    self._again_todo.insert(0, path)
+                return
+
     def show_loop(self):
         """The ∞ button: lit while songs loop, and what it does by the mouse."""
         if not hasattr(self, "loop_btn"):
@@ -4732,6 +4769,8 @@ class MusicApp:
         menu.add_separator()
         menu.add_command(label="The loop of this song…", state="normal" if self.player.current else "disabled",
                          command=lambda: self.open_loop_editor(self.player.current))
+        if self.player.current and (self.loops.get(self.player.current) or {}).get("how") == "nothing":
+            menu.add_command(label="Listen again for a loop", command=lambda: self.listen_again(self.player.current))
         fade = tk.BooleanVar(menu, self.loops.fade)
         menu.add_checkbutton(label="Then fade out after the last loop", variable=fade,
                              command=lambda: self.set_loop_fade(fade.get()))
@@ -5567,9 +5606,16 @@ class MusicApp:
                     self._tail = (path, start, pcm)
             elif result[0] == "loop":
                 _, path, mtime, size, found = result
+                asked = path in self._loop_asked
                 self._loop_asked.discard(path)
                 self._loop_pending.pop(path, None)
                 self.loops.put_found(path, mtime, size, found or {})
+                if (found or {}).get("again"):
+                    if path == self.player.current:
+                        self._loop_tried = None             # (try it again: there may be one now)
+                    if asked or self.loop_editor is not None and self.loop_editor.path == path:
+                        self._flash("Listened again: " + ("a loop found, not sure: listen to the jump" if (found or {}).get("found")
+                                                          else "still no loop found"))
                 if self.loop_editor is not None and self.loop_editor.path == path:
                     self.loop_editor.refresh()
             elif result[0] == "whole":
@@ -5593,6 +5639,7 @@ class MusicApp:
         self._feed_moods()
         self._feed_better()
         self._feed_loops()
+        self._feed_again()
         self.loops.save()
         self.loudness.save()
         self.moods.save()

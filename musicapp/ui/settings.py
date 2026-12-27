@@ -621,6 +621,14 @@ class SettingsWindow:
         self._hint(page, "∞ next to the play buttons turns it on (pressed again: how long, or off). Game music often has a "
                          "part made to repeat: the player finds it (or reads the file's loop tags) and plays it again and "
                          "again, without a gap. Reads only: songs and Steam files never change.")
+        row = ttk.Frame(page)
+        row.pack(fill="x", pady=(8, 0))
+        ttk.Label(row, text="Listen again to the songs without a loop").pack(side="left")
+        self.again_btn = ttk.Button(row, text="Listen again", command=self._listen_again_all)
+        self.again_btn.pack(side="right")
+        self.again_label = self._hint(page, "More thorough, in the background after everything else. What it finds is "
+                                            "“not sure”: listen to the jump in The loop… of a song. A song that has its loop "
+                                            "only once (no second time in the file) can't be heard: set it in The loop….")
         self._loop_counts()
 
     def _on_loop_choice(self, key):
@@ -634,6 +642,18 @@ class SettingsWindow:
         looked, found = self.app.loops.counts(self.app.library)
         self.loop_count_label.configure(text=f"Reads only; songs and Steam files never change. {looked:,} songs looked at, "
                                              f"{found:,} loop{'s' * (found != 1)}.")
+        left = self.app.again_left()
+        if left:
+            self.again_btn.state(["disabled"])
+            self.again_btn.configure(text=f"Listening again… {left:,} left")
+        else:
+            todo = len(self.app.loops.again_todo(self.app.library))
+            self.again_btn.state(["!disabled"] if todo else ["disabled"])
+            self.again_btn.configure(text=f"Listen again ({todo:,})" if todo else "Listened again to all")
+
+    def _listen_again_all(self):
+        self.app.listen_again_all()
+        self._loop_counts()
 
     def _build_games(self, page, panel, fg, track_bg):
         from .gamespage import GamesPage
