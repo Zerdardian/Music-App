@@ -10,6 +10,12 @@ wasn't kept.
 ## Music Player
 
 ### 1.29.0 (2026-12-27)
+- Shuffle in rounds: every song of the list plays once before any comes again, then a new round starts (not with the
+  songs that ended the last one). A song counts once it started, also when skipped or played by hand. Each list (All music,
+  a playlist, smart list, album, artist, series, folder, mood) keeps its own round, also after closing the player, in
+  data/library/shuffle_rounds.json (in backups). Up next shows how far the round is, with Start over; the ⤮ right-click menu
+  too. Settings › Playback › Shuffle: in rounds (the standard) or any song each time (the classic shuffle, which leaves the
+  rounds as they are), songs you've never played first in a round, and Start every round over. - 1.29.0
 - /request on Discord, with the new outside plugin Discord bot 1.0.0 and Twitch 1.15.0: a song request from your Discord server
   follows the same rules as !sr (open or closed, blocked songs, played lately), with limits per Discord role; it's marked
   “(Discord)” in Up next and the history. - 1.29.0

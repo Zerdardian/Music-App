@@ -22,7 +22,7 @@ import shutil
 
 VERSION = 1
 
-SETTINGS_KEYS = ("volume", "shuffle", "repeat", "output_device", "autoplay",
+SETTINGS_KEYS = ("volume", "shuffle", "shuffle_how", "shuffle_unplayed_first", "repeat", "output_device", "autoplay",
                  "media_keys", "remote_control", "crossfade", "crossfade_albums", "soft_start_stop", "volume_levelling", "equalizer", "starting_soon", "break",
                  "tray", "tray_popup", "mini", "close_button", "minimise_button", "autostart_hidden", "autostart_wait", "autostart_told",
                  "notifications", "theme", "theme_accent", "layout", "font", "text_size", "row_height",

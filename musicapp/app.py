@@ -4,6 +4,7 @@ import os
 import queue
 import threading
 import datetime
+import json
 import random
 import subprocess
 import sys
@@ -31,6 +32,7 @@ from .core.listens import ListenLog, fmt_duration
 from .core.artistinfo import ArtistInfo
 from .core.series import Series, is_series
 from .core.moods import MoodStore, is_mood
+from .core.rounds import Rounds
 from .gamemusic import GameMusic
 from .core.watcher import FolderWatcher, is_there
 from . import __version__
@@ -570,6 +572,8 @@ class MusicApp:
         self.favourites = Favourites(os.path.join(library_dir, "favourites.json"))
         self.loudness = LoudnessStore(os.path.join(library_dir, "loudness.json"))
         self.moods = MoodStore(os.path.join(library_dir, "moods.json"))
+        self.rounds = Rounds(os.path.join(library_dir, "shuffle_rounds.json"))     # shuffle in rounds (227)
+        self._rounds_save = None
         self.game_music = GameMusic(self, os.path.join(library_dir, "games.json"))     # Settings › Games
         self.game_music.start()
         self.listens = ListenLog(os.path.join(library_dir, "listens.jsonl"))   # for the stats
@@ -626,6 +630,8 @@ class MusicApp:
         self._unloaded_saved = []   # saved library entries not loaded yet
         self._startup_known = None  # while the saved library loads at start-up: its songs
         self.shuffle = tk.BooleanVar(value=False)
+        self.shuffle_how = "rounds"     # "rounds": every song of the list once before any comes again; "classic": any song
+        self.unplayed_first = False     # in a round, songs never played come first
         self.repeat = tk.StringVar(value="off")   # off | all | one
         self.output_var = tk.StringVar(value="")  # selected output device ("" = default)
         self.output_pref = None     # the device the user chose (kept even while unplugged)
@@ -2349,7 +2355,19 @@ class MusicApp:
         """Right-click on the shuffle button, or on the songs that come next."""
         menu = tk.Menu(self.root, tearoff=False)
         if self.shuffle.get():
+            done = self.round_progress()
+            if done is not None:
+                menu.add_command(label=f"{self.source_name()}: {done[0]:,} of {done[1]:,} played this round", state="disabled")
+                menu.add_separator()
+            how = tk.StringVar(menu, self.shuffle_how)
+            menu.add_radiobutton(label="In rounds", variable=how, value="rounds", command=lambda: self.set_shuffle_how("rounds"))
+            menu.add_radiobutton(label="Any song each time (classic)", variable=how, value="classic",
+                                 command=lambda: self.set_shuffle_how("classic"))
+            menu.add_separator()
             menu.add_command(label="Reshuffle", command=self.reshuffle)
+            if done is not None:
+                menu.add_command(label="Start the round over…", command=self.start_round_over, state="normal" if done[0] else "disabled")
+            menu.add_separator()
             menu.add_command(label="Shuffle off", command=lambda: self.shuffle.set(False))
         else:
             menu.add_command(label="Shuffle on", command=lambda: self.shuffle.set(True))
@@ -5288,6 +5306,8 @@ class MusicApp:
             there = set(songs)
             self._plan, self._plan_for = [p for p in self._plan if p in there], about
         plan = self._plan = [p for p in self._plan if p != current and p in self.meta and p not in self._broken]
+        if self.shuffle_how == "rounds":
+            return self._from_round(songs, plan, count)
         while len(plan) < min(count, max(1, len(songs) // 2)):
             avoid = {current, self._played_last, *plan}
             for _ in range(30):             # (usually the first one is fine: much faster than making a list)
@@ -5302,6 +5322,91 @@ class MusicApp:
                 pick = random.choice(fine)
             plan.append(pick)
         return plan[:count] or songs[:1]
+
+    # ---------------------------------------------------- shuffle in rounds (227)
+    def round_key(self, view=None):
+        """The name a list's round is kept under."""
+        return json.dumps(view_to_json(self.queue_src if view is None else view), sort_keys=True)
+
+    def _from_round(self, songs, plan, count):
+        """In rounds: the next songs are ones of the list that haven't played in this round. When every song has played,
+        the songs planned next are those of the next round (it starts when the first of them does: see _mark_round), not
+        with the songs that ended this one. Never more than half of the list is planned ahead."""
+        key, current = self.round_key(), self.player.current
+        done = self.rounds.played(key)
+        still = [p for p in songs if p not in done]
+        if still:                           # (planned in another list, where it played since)
+            plan[:] = [p for p in plan if p not in done]
+        want = min(count, max(1, len(songs) // 2))
+        if len(plan) >= want:
+            return plan[:count]
+        taken = {current, *plan}
+        left = [p for p in still if p not in taken and p not in self._broken]
+        if not left and not plan:           # the round is over: the next one
+            ending = set(self.rounds.last(key)) | {self._played_last}
+            left = [p for p in songs if p not in taken and p not in ending and p not in self._broken] \
+                or [p for p in songs if p not in taken and p not in self._broken] or songs[:1]
+        if self.unplayed_first:
+            never = [p for p in left if not self.history.plays(p)]
+            others = [p for p in left if self.history.plays(p)]
+            random.shuffle(never)
+            random.shuffle(others)
+            picks = never + others
+        else:
+            picks = random.sample(left, min(len(left), want - len(plan)))
+        plan.extend(picks[:max(0, want - len(plan))])
+        return plan[:count] or songs[:1]
+
+    def round_progress(self, view=None):
+        """(played in this round, songs in the list), or None when shuffle isn't in rounds."""
+        if self.shuffle_how != "rounds":
+            return None
+        songs = self._queue() if view is None else self._view_paths(view)
+        return self.rounds.progress(self.round_key(view), songs) if songs else None
+
+    def _mark_round(self, path):
+        """A song started: it counts for the round of the list it's in (also skipped, or played by hand)."""
+        if self.shuffle_how != "rounds" or self._wait_for_list():
+            return
+        songs = self._queue()
+        if path in songs:
+            key = self.round_key()
+            done, total = self.rounds.progress(key, songs)
+            if total and done >= total:     # every song has played: this one starts the next round
+                self.rounds.new_round(key, songs)
+                self._flash(f"⤮ Every song of {self.source_name()} has played: a new round starts.", 6000)
+            self.rounds.mark(key, path)
+            self._save_rounds_soon()
+
+    def _save_rounds_soon(self):
+        if self._rounds_save is None:
+            def save():
+                self._rounds_save = None
+                self.rounds.save()
+            self._rounds_save = self.root.after(5000, save)
+
+    def start_round_over(self, parent=None):
+        """Every song of the list that plays is new again (asks first)."""
+        name = self.source_name()
+        if not messagebox.askyesno("Start the round over", f"Every song of {name} is new again in shuffle: songs that played "
+                                   "in this round can come again.", parent=parent or self.root):
+            return
+        self.rounds.start_over(self.round_key())
+        self._save_rounds_soon()
+        self._plan.clear()
+        self._flash(f"A new round of {name}")
+
+    def set_shuffle_how(self, how):
+        if how != self.shuffle_how:
+            self.shuffle_how = how
+            self._plan.clear()
+            self._save_state()
+            self._flash("Shuffle: in rounds" if how == "rounds" else "Shuffle: any song each time")
+
+    def set_unplayed_first(self, on):
+        self.unplayed_first = bool(on)
+        self._plan.clear()
+        self._save_state()
 
     def _upcoming(self):
         """The song that will play after this one (None: the music will stop),
@@ -5352,6 +5457,7 @@ class MusicApp:
         self._tail = self._tail_asked = None
         if path in self._plan:
             self._plan.remove(path)
+        self._mark_round(path)
         upcoming = self._upcoming()
         READ_AHEAD.ask(upcoming)        # (so a skip to it, or the next song, starts at once)
         if self.levelling.get():
@@ -6930,6 +7036,8 @@ class MusicApp:
             "remote_control": self.remote_var.get(),
             "volume": self.player.volume,
             "shuffle": self.shuffle.get(),
+            "shuffle_how": self.shuffle_how,
+            "shuffle_unplayed_first": self.unplayed_first,
             "repeat": self.repeat.get(),
             "output_device": self.output_pref,
             "autoplay": self.autoplay.get(),
@@ -6992,6 +7100,8 @@ class MusicApp:
         self.player.volume = data.get("volume", 0.7)
         self.volume_var.set(self.player.volume * 100)
         self.shuffle.set(data.get("shuffle", False))
+        self.shuffle_how = "classic" if data.get("shuffle_how") == "classic" else "rounds"
+        self.unplayed_first = bool(data.get("shuffle_unplayed_first", False))
         self.repeat.set(data.get("repeat", "off"))
         self.autoplay.set(bool(data.get("autoplay", False)))
         crossfade = data.get("crossfade", 6)
@@ -7651,6 +7761,7 @@ class MusicApp:
         self._log_listen()
         self.loudness.save(force=True)
         self.moods.save(force=True)
+        self.rounds.save()
         self.better.save(force=True)
         self.loops.save(force=True)
         self.trims.save(force=True)

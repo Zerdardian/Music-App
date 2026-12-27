@@ -98,16 +98,17 @@ class NextBlock:
         self._take_covers()
         songs = [p for p in app.up_next if p in app.meta]
         coming, how = app.coming_up(COMING)
+        rounds = app.round_progress() if how == "shuffle" and hasattr(app, "round_progress") else None
         fonts = [tkfont.nametofont(name, canvas) for name in (LIST, SMALL)]
         lines = [font.metrics("linespace") for font in fonts]
         asked = {p: app.plugins.requested(p) for p in songs} if app.plugins.enabled else {}
 
         def state():
             return (width, height, lines, fonts[0].actual("family"), songs, coming, how, app.source_name(),
-                    dict(app._palette), asked, self.offset, self._pointed(), dict(self._drag or {}), self._details())
+                    dict(app._palette), asked, self.offset, self._pointed(), dict(self._drag or {}), self._details(), rounds)
         if state() == self._shown:
             return
-        self._lines, self._colors, self._asked_for = lines, app._palette, asked
+        self._lines, self._colors, self._asked_for, self._round, self._over_box = lines, app._palette, asked, rounds, None
         self.block.info(self._info(songs))
         canvas.delete("all")
         canvas.configure(bg=self.block.bg)
@@ -279,6 +280,21 @@ class NextBlock:
             text = "Not now: the music stops after this song"
         elif how == "shuffle":
             text = f"{first}, shuffled from {source}"
+            if self._round:             # (in rounds: how far, and a link to start over)
+                done, total = self._round
+                font = tkfont.nametofont(SMALL, canvas)
+                link = "Start over"
+                room = font.measure(link) + 10 if done else 0
+                ways = [f"{text} · {done:,} of {total:,} played this round", f"{first}, shuffled · {done:,} of {total:,} played",
+                        f"{done:,} of {total:,} played"]
+                text = next((way for way in ways if font.measure(way) <= width - room), ways[-1])
+                if done:
+                    shown = self.block.short(text, SMALL, max(1, width - room))
+                    self._text(0, y, shown, width - room, colors["MUTED"], SMALL)
+                    x = font.measure(shown) + 10
+                    canvas.create_text(x, y, anchor="nw", text=link, fill=colors["ACCENT"], font=SMALL)
+                    self._over_box = (x, y, x + font.measure(link), y + self._lines[1])
+                    return
         elif coming:
             text = f"{first}, from {source}"
         else:
@@ -387,6 +403,11 @@ class NextBlock:
         self.app.shuffle_menu(event.x_root, event.y_root)
 
     def _press(self, event):
+        if self._in(getattr(self, "_over_box", None), event.x, event.y):
+            self.app.start_round_over()
+            self._shown = None
+            self.draw()
+            return
         self._move(event)
         cell = self._at(self._mouse)
         self._pressed = (cell, event.x, event.y, self._part(cell)) if cell else None

@@ -24,7 +24,7 @@ import zipfile
 LIBRARY = {"songs.json", "folders.json", "favourites.json", "history.json", "listens.jsonl", "added.json",
            "removed.json", "hidden.json", "not_duplicates.json", "loudness.json",
            "smart_playlists.json", "artists.json", "checkup.json",
-           "series.json", "moods.json", "games.json"}
+           "series.json", "moods.json", "games.json", "shuffle_rounds.json"}
 DEFAULT_FOLDER = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "Music Player", "Backups")
 EVERY = 24 * 3600        # seconds between automatic backups
 AGAIN = 3600             # and after one that didn't work

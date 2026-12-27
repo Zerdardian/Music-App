@@ -589,6 +589,29 @@ class SettingsWindow:
         self.soft_combo.bind("<<ComboboxSelected>>", self._on_soft)
         self._hint(page, "The music starts, stops and skips to another song softly instead of all at once.")
 
+        self._section(page, "SHUFFLE")
+        ttk.Label(page, text="How shuffle picks").pack(anchor="w")
+        self.shuffle_how = tk.StringVar(value=app.shuffle_how)
+        for value, text, hint in (("rounds", "In rounds: every song of the list once before any comes again",
+                                   "Each list keeps its own round, also after closing the player."),
+                                  ("classic", "Any song each time (the classic shuffle)",
+                                   "A song can come back before others had their turn.")):
+            ttk.Radiobutton(page, text=text, variable=self.shuffle_how, value=value, takefocus=0,
+                            command=lambda: (app.set_shuffle_how(self.shuffle_how.get()), self._rounds_shown())).pack(anchor="w", pady=(4, 0))
+            self._hint(page, hint)
+        self.unplayed_var = tk.BooleanVar(value=app.unplayed_first)
+        self.unplayed_check = ttk.Checkbutton(page, text="Songs you've never played come first in a round", variable=self.unplayed_var,
+                                              takefocus=0, command=lambda: app.set_unplayed_first(self.unplayed_var.get()))
+        self.unplayed_check.pack(anchor="w", pady=(6, 0))
+        self._hint(page, "Then the rest, still shuffled. Off: every song has the same chance.")
+        row = ttk.Frame(page)
+        row.pack(fill="x", pady=(8, 0))
+        self.rounds_btn = ttk.Button(row, text="Start every round over…", takefocus=0, command=self._all_rounds_over)
+        self.rounds_btn.pack(side="left")
+        self.rounds_label = ttk.Label(row, style="Muted.TLabel")
+        self.rounds_label.pack(side="left", padx=(10, 0))
+        self._rounds_shown()
+
         self._section(page, "VOLUME")
         self.levelling_var = tk.BooleanVar(value=app.levelling.get())
         ttk.Checkbutton(page, text="Volume levelling: play every song at a similar loudness",
@@ -632,6 +655,20 @@ class SettingsWindow:
                                             "“not sure”: listen to the jump in The loop… of a song. A song that has its loop "
                                             "only once (no second time in the file) can't be heard: set it in The loop….")
         self._loop_counts()
+
+    def _rounds_shown(self):
+        app = self.app
+        lists = app.rounds.count()
+        self.rounds_label.configure(text=f"rounds of {lists:,} list{'s' * (lists != 1)} are kept" if lists else "no rounds going")
+        self.rounds_btn.state(["!disabled"] if lists else ["disabled"])
+        self.unplayed_check.state(["!disabled"] if app.shuffle_how == "rounds" else ["disabled"])
+
+    def _all_rounds_over(self):
+        if messagebox.askyesno("Start every round over", "Every song of every list is new again in shuffle.", parent=self.win):
+            self.app.rounds.start_all_over()
+            self.app.rounds.save()
+            self.app._plan.clear()
+            self._rounds_shown()
 
     def _on_loop_choice(self, key):
         self.app.loops.set_choice(**{key: self.loop_vars[key].get()})
