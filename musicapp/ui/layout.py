@@ -223,6 +223,8 @@ class Arranger:
             p["smart_head"].pack(anchor="w", before=p["playlists_head"])
             p["smart"].pack(fill="x", padx=8, before=p["playlists_head"])
         self.place_top()
+        if getattr(self.app, "opened_bar", None) is not None:
+            self.app.opened_bar.place()         # (the bar about an opened song: across the window again)
         self._place_player()
         more_wide, more_high = self.blocks.apply(layout, p["head"])
 

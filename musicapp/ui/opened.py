@@ -40,6 +40,7 @@ class OpenedBar:
         if path not in self.app.outside:
             path = None
         if path == self.path and (path is None or self.frame is not None):
+            self.place()
             return
         self.path = path
         if self.frame is not None:
@@ -60,22 +61,26 @@ class OpenedBar:
         frame = self.frame = tk.Frame(self.root, bg=bg, highlightthickness=1, highlightbackground=line)
         inner = tk.Frame(frame, bg=bg, padx=14, pady=8)
         inner.pack(fill="x")
+        wrapping = []           # (label, room taken next to it): the text wraps when the window is narrow
         top = tk.Frame(inner, bg=bg)
         top.pack(fill="x")
-        tk.Label(top, text="📂", bg=bg, fg=c["FG"], font=("Segoe UI Emoji", 14)).pack(side="left", padx=(0, 10))
+        tk.Label(top, text="📂", bg=bg, fg=c["FG"], font=("Segoe UI Emoji", 14)).pack(side="left", anchor="n", padx=(0, 10))
         words = tk.Frame(top, bg=bg)
         words.pack(side="left", fill="x", expand=True)
-        tk.Label(words, text="Opened from outside your library", bg=bg, fg=c["FG"],
-                 font=("Segoe UI Semibold", 10)).pack(anchor="w")
+        label = tk.Label(words, text="Opened from outside your library", bg=bg, fg=c["FG"], font=("Segoe UI Semibold", 10),
+                         anchor="w", justify="left")
+        label.pack(anchor="w", fill="x")
+        wrapping.append((label, 44))
         folder = os.path.dirname(path)
-        tk.Label(words, text=f"{os.path.basename(path)} · {folder} · not added, it stays where it is", bg=bg,
-                 fg=c["MUTED"], font=fonts.SMALL, anchor="w").pack(anchor="w", fill="x")
-        buttons = tk.Frame(inner, bg=bg)
+        label = tk.Label(words, text=f"{os.path.basename(path)} · {folder} · not added, it stays where it is", bg=bg,
+                         fg=c["MUTED"], font=fonts.SMALL, anchor="w", justify="left")
+        label.pack(anchor="w", fill="x")
+        wrapping.append((label, 44))
+        buttons = Flow(inner, bg)
         buttons.pack(fill="x", pady=(8, 0))
-        ttk.Button(buttons, text="Move into library…", style="Accent.TButton",
-                   command=lambda: self.bring_in(path)).pack(side="left")
-        ttk.Button(buttons, text="Copy into library", command=lambda: self.bring_in(path, copy=True)).pack(side="left", padx=(8, 0))
-        ttk.Button(buttons, text="Show in Explorer", command=lambda: show_in_explorer(path)).pack(side="left", padx=(8, 0))
+        buttons.add(ttk.Button(buttons, text="Move into library…", style="Accent.TButton", command=lambda: self.bring_in(path)))
+        buttons.add(ttk.Button(buttons, text="Copy into library", command=lambda: self.bring_in(path, copy=True)))
+        buttons.add(ttk.Button(buttons, text="Show in Explorer", command=lambda: show_in_explorer(path)))
         if same is not None:
             kind, theirs = same
             m = app.meta.get(theirs, {})
@@ -83,16 +88,40 @@ class OpenedBar:
             text = (f"You have this very file already: {name}, in {os.path.dirname(theirs)}" if kind == "file" else
                     f"You may have this already: {name} ({_kind(theirs)}, in {os.path.dirname(theirs)}). "
                     f"This one is {_kind(path)}.")
-            tk.Label(inner, text=text, bg=bg, fg=WARN, font=fonts.SMALL, anchor="w", justify="left",
-                     wraplength=900).pack(anchor="w", fill="x", pady=(8, 0))
-            row = tk.Frame(inner, bg=bg)
+            label = tk.Label(inner, text=text, bg=bg, fg=WARN, font=fonts.SMALL, anchor="w", justify="left")
+            label.pack(anchor="w", fill="x", pady=(8, 0))
+            wrapping.append((label, 0))
+            row = Flow(inner, bg)
             row.pack(fill="x", pady=(6, 0))
-            ttk.Button(row, text="Play the one you have", command=lambda: self._play_theirs(theirs)).pack(side="left")
+            row.add(ttk.Button(row, text="Play the one you have", command=lambda: self._play_theirs(theirs)))
             if kind == "song" and not is_steam(theirs):
-                ttk.Button(row, text="Replace the one you have…",
-                           command=lambda: self.bring_in(path, replace=theirs)).pack(side="left", padx=(8, 0))
-            ttk.Button(row, text="Remove this file…", command=lambda: self.remove(path)).pack(side="left", padx=(8, 0))
-        frame.pack(side="bottom", fill="x", after=self.below)
+                row.add(ttk.Button(row, text="Replace the one you have…", command=lambda: self.bring_in(path, replace=theirs)))
+            row.add(ttk.Button(row, text="Remove this file…", command=lambda: self.remove(path)))
+
+        def wrap(event):
+            for widget, taken in wrapping:
+                widget.configure(wraplength=max(80, event.width - 28 - taken))
+        inner.bind("<Configure>", wrap, add="+")
+        self.place()
+
+    def place(self):
+        """Across the whole window, between the songs and the player, whatever the layout: above the player at the
+        bottom, under it at the top; with the player in a column of its own (or under the sidebar), along the
+        bottom of the window. Again after the layout changed."""
+        if self.frame is None:
+            return
+        arranger = getattr(self.app, "arranger", None)
+        where = arranger.layout.get("player", "bottom") if arranger is not None else "bottom"
+        parts = arranger.parts if arranger is not None else {}
+        player, body = parts.get("player", self.below), parts.get("body")
+        self.frame.pack_forget()
+        if where in ("bottom", "top") and player is not None and player.winfo_manager() == "pack" \
+                and str(player.pack_info().get("in")) == str(self.root):
+            self.frame.pack(in_=self.root, side=where, fill="x", after=player)
+        elif body is not None and body.winfo_manager() == "pack":
+            self.frame.pack(in_=self.root, side="bottom", fill="x", before=body)
+        else:
+            self.frame.pack(in_=self.root, side="bottom", fill="x")
 
     def _play_theirs(self, theirs):
         self.app.play_path(theirs, self.app.queue_src, queued=True)
@@ -119,6 +148,36 @@ class OpenedBar:
         self.app._flash(f"“{name}” is in the Recycle Bin")
         if same and position is not None:
             self._play_theirs(same[1])
+
+
+class Flow(tk.Frame):
+    """Buttons side by side; the ones that don't fit any more go on the next line (a narrow window, a large font)."""
+
+    def __init__(self, parent, bg, gap=8, line_gap=6):
+        super().__init__(parent, bg=bg, height=1)
+        self.gap, self.line_gap, self.items = gap, line_gap, []
+        self.bind("<Configure>", lambda e: self._fit())
+
+    def add(self, widget):
+        self.items.append(widget)
+        self._fit()
+        return widget
+
+    def _fit(self):
+        width = self.winfo_width()
+        if width <= 1:
+            width = 10_000              # (not shown yet: one line)
+        x = y = line = 0
+        for widget in self.items:
+            w, h = widget.winfo_reqwidth(), widget.winfo_reqheight()
+            if x and x + w > width:
+                x, y, line = 0, y + line + self.line_gap, 0
+            widget.place(x=x, y=y)
+            x += w + self.gap
+            line = max(line, h)
+        height = max(1, y + line)
+        if int(self.cget("height")) != height:
+            self.configure(height=height)
 
 
 def show_in_explorer(path):

@@ -20,7 +20,8 @@ wasn't kept.
   Explorer. When the library has it already (the very same file, also under another name, or the same song in another file;
   remixes and live versions are other songs), the bar says so, with Play the one you have, Replace the one you have… (it goes
   into that one's folder; playlists, Up next, Favourites and plays go over, the old file to the Recycle Bin if ticked) and
-  Remove this file… (to the Recycle Bin). - 1.30.0
+  Remove this file… (to the Recycle Bin). The bar goes across the whole window in every layout (also with the player in a
+  column of its own or under the sidebar), and its text and buttons go onto more lines when there's little room. - 1.30.0
 - Settings: every page that's higher than the window scrolls, with a scroll bar and the wheel (before, only plugins' pages did;
   the end of Playback, such as Endless loop, and of Window couldn't be reached). - 1.30.0
 - Stream Deck plugin 1.10.2: the time on the Now Playing Dial and key keeps up with the song: every second shows when it
