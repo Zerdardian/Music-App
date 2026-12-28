@@ -664,6 +664,7 @@ class MusicApp:
         self.outside = set()        # songs opened from outside the library (Open with): they play, but aren't in it
         self._opening = []          # files opened just now, played together once they've all come in
         self._opening_job = None
+        self._resume_library = None     # what to resume: the last library song, while an opened file plays
         self.autostart_wait = tk.BooleanVar(value=False)    # Settings: and no music until the user presses play
         self._autostart_told = False    # the message about starting with Windows was shown
         self._question = None       # the open question about that
@@ -7240,9 +7241,13 @@ class MusicApp:
         path = self.player.current
         if path is None:
             return self._resume  # closed before last time's song loaded: keep it
-        return {"path": path, "position": round(self.player.position, 1),
-                "source": view_to_json(self.queue_src), "queued": self._playing_queued,
-                "queue_pos": self._queue_pos}
+        if path in self.outside:
+            # An opened file can't be resumed (it isn't in the library): the song from before it, as it was then.
+            return self._resume_library or self._resume
+        self._resume_library = {"path": path, "position": round(self.player.position, 1),
+                                "source": view_to_json(self.queue_src), "queued": self._playing_queued,
+                                "queue_pos": self._queue_pos}
+        return self._resume_library
 
     def _load_state(self):
         data, self._saved = self._saved, None

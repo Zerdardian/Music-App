@@ -23,7 +23,7 @@ wasn't kept.
   Remove this file… (to the Recycle Bin). The bar goes across the whole window in every layout (also with the player in a
   column of its own or under the sidebar), and its text and buttons go onto more lines when there's little room. In Open with it has the player's own
   icon and name: a small launcher, made on your PC with the C# compiler that comes with Windows, in data/openwith (it only starts
-  the player with the file). - 1.30.0
+  the player with the file). Restarting the player while an opened file plays goes on with the song from before it. - 1.30.0
 - Settings: every page that's higher than the window scrolls, with a scroll bar and the wheel (before, only plugins' pages did;
   the end of Playback, such as Endless loop, and of Window couldn't be reached). - 1.30.0
 - Stream Deck plugin 1.10.2: the time on the Now Playing Dial and key keeps up with the song: every second shows when it
