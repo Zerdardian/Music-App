@@ -9,7 +9,7 @@ wasn't kept.
 
 ## Music Player
 
-### 1.30.0 (2026-12-28)
+### 1.29.3 (2026-12-28)
 - Open with… Music Player: right-click a music file in Explorer › Open with (MP3, FLAC, OGG, Opus and WAV), also when another
   app stays the standard one. Only for your Windows account, no admin; Settings › Window › Opening files has the tick (on), play
   it now or put it in Up next while music plays, files stay where they are or ask each time, and Make it the standard app… (Windows'
@@ -23,9 +23,9 @@ wasn't kept.
   Remove this file… (to the Recycle Bin). The bar goes across the whole window in every layout (also with the player in a
   column of its own or under the sidebar), and its text and buttons go onto more lines when there's little room. In Open with it has the player's own
   icon and name: a small launcher, made on your PC with the C# compiler that comes with Windows, in data/openwith (it only starts
-  the player with the file). Restarting the player while an opened file plays goes on with the song from before it. - 1.30.0
+  the player with the file). Restarting the player while an opened file plays goes on with the song from before it. - 1.29.3
 - Settings: every page that's higher than the window scrolls, with a scroll bar and the wheel (before, only plugins' pages did;
-  the end of Playback, such as Endless loop, and of Window couldn't be reached). - 1.30.0
+  the end of Playback, such as Endless loop, and of Window couldn't be reached). - 1.29.3
 - Stream Deck plugin 1.10.2: the time on the Now Playing Dial and key keeps up with the song: every second shows when it
   starts, without lagging behind or jumping two at once. - 1.29.2
 
