@@ -6,6 +6,7 @@ import threading
 import datetime
 import json
 import random
+import shutil
 import subprocess
 import sys
 import time
@@ -24,6 +25,7 @@ from .core.better import BetterStore
 from .core.loops import MOST as LOOP_MOST, LoopStore
 from .core.trims import CUT_FADE, TrimStore, silent_songs
 from .core.filenames import is_steam
+from .core import opened
 from .core.formats import Doubles, find_pairs
 from .core import renaming
 from .core.plfolders import LIST as FOLDER_LIST, SMART as FOLDER_SMART, Folders
@@ -51,6 +53,7 @@ from .core.artists import UNKNOWN as UNKNOWN_ARTIST, WHOLE, artist_keys, display
 from .core.albumgroups import VARIOUS, AlbumGroups
 from .core.covers import CoverStore
 from .ui.dragdrop import FilesFromOutside, SongDrag
+from .ui.opened import OpenedBar
 from .ui.closing import ASK, CHOICES, CLOSE, MINI, MINIMISE, QUIT, TASKBAR, TRAY, ButtonQuestion
 from .ui.hover import CellHover
 from .ui.mini import MiniPlayer, TrayPopup
@@ -65,7 +68,7 @@ from .ui.modal import asking, wait_over
 from .control.instance import InstanceGuard
 from .control.tray import PAUSED, PLAYING, Tray
 from .control.filedrop import FileDrop
-from .control import autostart, moments, streamdeck
+from .control import autostart, moments, openwith, streamdeck
 from .ui.better import BetterWindow
 from .ui.loops import LoopEditor
 from .ui.trim import TrimEditor, TrimMany
@@ -143,6 +146,7 @@ GRID_SORTS = {"album_sort": {"artist": ("Artist", False), "title": ("A to Z", Fa
               "series_sort": {"songs": ("Number of songs", True), "title": ("A to Z", False)}}
 SLEEP_MINUTES = (15, 30, 45, 60, 90)   # the sleep timer's choices
 MOST_SKIPPED = 100    # songs in a row that can't be played, before the music stops
+OPEN_WAIT = 500       # ms to wait for the other files of a selection opened from Explorer
 SLEEP_FADE = 10       # seconds the music fades out before the sleep timer pauses it
 TAIL_LEAD = 45   # seconds before a crossfade: get the end of the song ready (decoding a
                  # long song being measured in the background can hold it up a few seconds)
@@ -654,6 +658,12 @@ class MusicApp:
         self.more_menu = self.row_window = None
         self._options_job = None
         self.autostart_hidden = tk.BooleanVar(value=False)  # Settings: in the tray when Windows started it
+        self.open_with = tk.BooleanVar(value=True)          # Settings: in Explorer's "Open with" for music files
+        self.open_how = tk.StringVar(value="now")           # a file opened while music plays: "now" or "next" (Up next)
+        self.open_keep = tk.StringVar(value="stay")         # opened files: "stay" where they are, or "ask" each time
+        self.outside = set()        # songs opened from outside the library (Open with): they play, but aren't in it
+        self._opening = []          # files opened just now, played together once they've all come in
+        self._opening_job = None
         self.autostart_wait = tk.BooleanVar(value=False)    # Settings: and no music until the user presses play
         self._autostart_told = False    # the message about starting with Windows was shown
         self._question = None       # the open question about that
@@ -683,6 +693,7 @@ class MusicApp:
         self._cover_results = queue.Queue()
         self.tray = None            # the system tray icon, while it's on
         self.instance_guard = None  # set by main(): another start-up asks this one to show itself
+        self.opened_bar = None      # the bar about a song opened from outside the library (ui/opened.py)
         self._told_about_tray = False
         # Sleep timer: None, or {"mode": "time", "end": monotonic time} / {"mode": "song"} / {"mode": "album"}
         self.sleep = None
@@ -1062,6 +1073,7 @@ class MusicApp:
         bottom_area = ttk.Frame(self.root)
         bottom_area.pack(side="bottom", fill="x")
         self._build_player_area(bottom_area)
+        self.opened_bar = OpenedBar(self, self.root, bottom_area)     # (above it, while an opened song plays)
         parts = self.arranger.parts
 
         body = ttk.Frame(self.root)
@@ -2122,6 +2134,8 @@ class MusicApp:
                                    for n in names if n and n.strip()}.values())
         set_whole(self.whole_artists)
         for path, meta in self.meta.items():        # every song's artists again
+            if path in self.outside:
+                continue
             self._drop_artist(path)
             self._add_artist(path, meta)
         self._artist_infos.clear()
@@ -2405,6 +2419,125 @@ class MusicApp:
             if path in self.meta:
                 return path
         return None
+
+    # ------------------------------------------------ files opened from Explorer ("Open with": control/openwith.py)
+    def open_files(self, paths):
+        """Files opened from Explorer. Each file of a selection may come on its own: they're collected for a moment,
+        then played together."""
+        self._opening += [p for p in map(os.path.normpath, paths) if p not in self._opening]
+        if self._opening_job is not None:
+            self.root.after_cancel(self._opening_job)
+        self._opening_job = self.root.after(OPEN_WAIT, self._open_now)
+
+    def _open_now(self):
+        self._opening_job = None
+        paths, self._opening = self._opening, []
+        if len(paths) > 1:
+            paths.sort(key=lambda p: os.path.basename(p).casefold())     # (as Explorer shows them)
+        songs = list(dict.fromkeys(filter(None, map(self._opened_song, paths))))
+        self.show_window()
+        if not songs:
+            self._flash("This file can't be played" if len(paths) == 1 else "These files can't be played", 6000)
+            return
+        if self.open_how.get() == "next" and self.player.current is not None and self.player.is_playing:
+            self.play_next(songs)
+        else:
+            first, rest = songs[0], [p for p in songs[1:] if p != songs[0]]
+            if rest:
+                waiting = set(rest)
+                self.up_next[:] = rest + [p for p in self.up_next if p not in waiting]
+            self.play_path(first, self.queue_src, queued=True)      # (what was playing goes on after them)
+            self._queue_changed()
+        first_outside = next((p for p in songs if p in self.outside), None)
+        if first_outside is not None and self.open_keep.get() == "ask" and self.opened_bar is not None:
+            self.opened_bar.bring_in(first_outside, asking=True)
+
+    def _opened_song(self, path):
+        """The song for an opened file: from the library when it's in there, else read now (it stays outside the
+        library). None: it can't be played."""
+        best = self.doubles.best(path)
+        if best in self._known:
+            return best
+        if path in self.outside:
+            return path
+        if os.path.splitext(path)[1].lower() not in SUPPORTED_EXTENSIONS or not os.path.isfile(path):
+            return None
+        row = self.loader.read(path)
+        if row is None:
+            return None
+        _path, self.meta[path], key, thumb = row
+        self.track_album[path] = key
+        if thumb is not None:
+            self.covers.add_thumb(key, thumb)
+        self.outside.add(path)
+        return path
+
+    def set_open_with(self, on):
+        """Settings › Window: the player in Explorer's "Open with" for music files, or not."""
+        self.open_with.set(on)
+        try:
+            openwith.turn_on() if on else openwith.turn_off()
+        except OSError as exc:
+            self._flash(f"Windows didn't allow that: {exc.strerror or exc}", 8000)
+        self._save_state()
+
+    def own_music_folders(self):
+        """The music folders a song can be moved into: not Steam's (those files belong to Steam)."""
+        return [f for f in self.folders if not is_steam(f) and os.path.isdir(f)]
+
+    def same_in_library(self, path):
+        """("file" or "song", the song in the library) when the library may have this opened song already, else None."""
+        return opened.find_same(path, self.meta.get(path, {}), self.library, self.meta)
+
+    def bring_in(self, path, target, copy=False, replace=None, recycle=False):
+        """An opened song into the library, at target (a free name is found). copy: the original stays where it was.
+        replace: the song in the library it takes the place of (playlists, Up next, Favourites and plays go over to it;
+        recycle: the old file to the Recycle Bin). Returns the new path; raises OSError when the file can't go there."""
+        target = opened.free_name(os.path.normpath(target))
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        self.meta[target] = dict(self.meta[path])
+        self.track_album[target] = self.track_album.get(path)
+        if copy:
+            shutil.copy2(path, target)
+        else:
+            state = self.player.release() if self.player.current == path else None
+            try:
+                shutil.move(path, target)
+            finally:
+                if state is not None:       # it keeps playing, from where it is now
+                    self.player.restore(((target if os.path.exists(target) else path),) + tuple(state[1:]))
+            self.outside.discard(path)
+            self.meta.pop(path, None)
+            self.track_album.pop(path, None)
+            self.up_next[:] = [target if p == path else p for p in self.up_next]
+            self.plugins.emit("songs_moved", {path: target})
+        self._bring_back([target])
+        if replace is not None:
+            self._after_scan.append(lambda: self._replace_with(replace, target, recycle))
+        self.scan(iter([target]))
+        self._queue_changed()
+        self._update_now_playing()
+        return target
+
+    def _replace_with(self, old, new, recycle):
+        title = self.meta.get(new, {}).get("title") or os.path.basename(new)
+        if new in self._known and self.use_better(old, new, recycle):
+            self._flash(f"“{title}” took the place of the one you had", 6000)
+        else:
+            self._flash(f"“{title}” is in your library, but the one you had couldn't be replaced", 8000)
+
+    def remove_opened(self, path):
+        """An opened song's file to the Recycle Bin. True if it's gone."""
+        if self.player.current == path:
+            self.player.release()       # close the file, so it can be moved
+            self.stop()
+        if not to_recycle_bin([path]) and os.path.exists(path):
+            return False
+        self.outside.discard(path)
+        self.up_next[:] = [p for p in self.up_next if p != path]
+        self._queue_changed()
+        self._update_now_playing()
+        return True
 
     def play_queued(self, path):
         """Play a song from Up next now, and take it out of there."""
@@ -3440,6 +3573,7 @@ class MusicApp:
                 self._apply_album_cover(key)
             if path in self._known:
                 continue
+            self.outside.discard(path)      # (an opened file that's in a music folder after all)
             self.library.append(path)
             self._known.add(path)
             self.meta[path] = meta
@@ -4197,7 +4331,10 @@ class MusicApp:
         self._show_lost_copies()
         waiting, self._after_scan = self._after_scan, []
         for dropped in waiting:
-            self._place_songs(*dropped)
+            if callable(dropped):
+                dropped()           # (something to do once a song is in the library, such as Replace)
+            else:
+                self._place_songs(*dropped)
 
     def _resume_early(self):
         """Last time's song first: in a large library it takes seconds before it's its turn. Until then the
@@ -5446,7 +5583,8 @@ class MusicApp:
             self.plugins.emit("song_skipped", {"path": leaving[0], "title": m.get("title", ""),
                                                "artist": m.get("artist", ""), "album": m.get("album", ""),
                                                "length": m.get("length", 0), "heard": leaving[1]})
-        self._listen = [path, 0.0, False, False, time.time()]
+        # (a song opened from outside the library isn't counted: not in the history, Most played or the stats)
+        self._listen = None if path in self.outside else [path, 0.0, False, False, time.time()]
         if self._doubles_later:
             self._doubles_later, self._doubles_due = False, True
         if self.plugins.enabled:
@@ -5657,6 +5795,9 @@ class MusicApp:
             songs = (self._selected_paths() if focused else []) or \
                 ([self.player.current] if self.player.current else [])
         if not songs:
+            return
+        if any(p in self.outside for p in songs):
+            self._flash("Move it into your library first: it was opened from outside it")
             return
         if all(p in self.favourites for p in songs):
             self.remove_favourites(songs)
@@ -6423,6 +6564,9 @@ class MusicApp:
                 return
             if request == "show":
                 self.show_window()
+            opened = self.instance_guard.opened()
+            if opened:
+                self.open_files(opened)
 
         # Commands from the Stream Deck plugin.
         if self.remote is not None:
@@ -6944,6 +7088,8 @@ class MusicApp:
         self.play_btn.configure(text=PAUSE if self.player.is_playing else PLAY)
 
     def _update_now_playing(self):
+        if self.opened_bar is not None:
+            self.opened_bar.refresh()
         self._update_heart()
         self._update_cover_accent()
         path = self.player.current
@@ -7030,7 +7176,7 @@ class MusicApp:
             "playlists": self.playlists,
             "smart_playlists": self.smart,
             "playlist_folders": self.pl_folders.to_json(),
-            "up_next": self.up_next,
+            "up_next": [p for p in self.up_next if p not in self.outside],     # (opened files are for now only)
             "view": view_to_json(self.view),
             "media_keys": self.media_var.get(),
             "remote_control": self.remote_var.get(),
@@ -7056,6 +7202,9 @@ class MusicApp:
             "mini": self.mini_place,
             **self.window_buttons,
             "autostart_hidden": self.autostart_hidden.get(),
+            "open_with": self.open_with.get(),
+            "open_how": self.open_how.get(),
+            "open_keep": self.open_keep.get(),
             "autostart_wait": self.autostart_wait.get(),
             "autostart_told": self._autostart_told,
             "notifications": self.notify_var.get(),
@@ -7127,6 +7276,9 @@ class MusicApp:
         self.popup_var.set(bool(data.get("tray_popup", True)))
         self.mini_place = dict(data["mini"]) if isinstance(data.get("mini"), dict) else {}
         self.autostart_hidden.set(bool(data.get("autostart_hidden", False)))
+        self.open_with.set(data.get("open_with", True) is not False)
+        self.open_how.set("next" if data.get("open_how") == "next" else "now")
+        self.open_keep.set("ask" if data.get("open_keep") == "ask" else "stay")
         self.autostart_wait.set(bool(data.get("autostart_wait", False)))
         self._autostart_told = bool(data.get("autostart_told", False))
         # (Before version 1.10.0, ✕ stopped the player if the tray icon was turned off.)
@@ -7816,7 +7968,7 @@ def app_log():
 
 def main():
     log = _log_errors_to_file()
-    guard = InstanceGuard()
+    guard = InstanceGuard(files=openwith.files_in(sys.argv[1:]))
     if not guard.claim():
         return      # already running: that one shows itself
     for folder, name in (("app", "errors.log"), ("plugins", "plugins.log")):    # from before 1.2.5
@@ -7847,6 +7999,9 @@ def main():
     try:
         app = MusicApp(root, with_windows, without_plugins)
         app.instance_guard = guard
+        if guard.files:
+            root.after(300, lambda: app.open_files(guard.files))
+        threading.Thread(target=openwith.repair, args=(app.open_with.get(),), daemon=True).start()
         if with_windows and not (app.autostart_hidden.get() and app.tray is not None):
             root.deiconify()
     except Exception:

@@ -21,6 +21,7 @@ from ..core.themes import ACCENTS, THEMES, palette
 
 from ..control import autostart, streamdeck
 from ..control.filedrop import FileDrop
+from ..control.openwith import DEFAULT_APPS
 from ..control.remote import DEFAULT_PORT
 from ..core.addplugin import AddError
 from ..core.logs import errors_today
@@ -199,7 +200,7 @@ class SettingsWindow:
         self.title_label.pack(anchor="w", side="left")
         holder = self.holder = ttk.Frame(right, padding=(26, 6, 22, 0))
         holder.pack(fill="both", expand=True)
-        # A plugin's page that is higher than the window scrolls (see _fit).
+        # A page that is higher than the window scrolls (see _fit).
         self.page_bar = ttk.Scrollbar(holder, orient="vertical", command=self._bar_moved)
         self._page_top = 0
         win.bind("<MouseWheel>", self._page_wheel, add="+")
@@ -274,6 +275,7 @@ class SettingsWindow:
             if not self.bottom.winfo_manager():
                 self.bottom.pack(side="bottom", fill="x", before=self._top)
             frame.pack(fill="both", expand=True)
+            self._fit()
         if self.nav.selection() != (page_id,):
             self.nav.selection_set(page_id)
         for row in self.nav.get_children("plugins"):    # one plugin with more pages open at a time
@@ -342,11 +344,12 @@ class SettingsWindow:
         pid, _, index = page_id[len(PLUGIN):].partition("/")
         return pid, int(index) if index.isdigit() else 0
 
-    # ------------------------------------------------------------ a high plugin page scrolls
+    # ------------------------------------------------------------ a page higher than the window scrolls
     def _fit(self):
-        """Packed as before when the page fits; otherwise placed at its full height and moved by the scroll bar."""
+        """Packed as before when the page fits; otherwise placed at its full height and moved by the scroll bar
+        (the wheel works too). For every page: the player's own ones and plugins' pages."""
         page = self.page
-        frame = self._page_frame(page) if isinstance(page, str) and page.startswith(PLUGIN) else None
+        frame = self._page_frame(page) if isinstance(page, str) else None
         if frame is None or not frame.winfo_exists():
             return
         holder = self.holder
@@ -359,7 +362,7 @@ class SettingsWindow:
                 frame.place_forget()
                 self.page_bar.place_forget()
                 self._page_top = 0
-                frame.pack(fill="both", expand=True, pady=(0, 18))
+                frame.pack(fill="both", expand=True, pady=(0, 18) if page.startswith(PLUGIN) else 0)
             return
         if frame.winfo_manager() == "pack":
             frame.pack_forget()
@@ -743,6 +746,25 @@ class SettingsWindow:
                                           variable=app.autostart_wait, command=self._save_and_refresh)
         self.wait_check.pack(anchor="w", padx=(22, 0), pady=(4, 0))
         self.autostart_hint = self._hint(page)
+
+        self._section(page, "OPENING FILES")
+        ttk.Checkbutton(page, text="Show Music Player in “Open with” for music files", variable=app.open_with,
+                        command=lambda: app.set_open_with(app.open_with.get())).pack(anchor="w")
+        self._hint(page, "Right-click a music file in Explorer › Open with. MP3, FLAC, OGG, Opus and WAV, the kinds the "
+                         "player plays. The app you have as the standard one stays it. Only for you, no admin needed; "
+                         "untick to take it out again.")
+        ttk.Label(page, text="When I open a file while music plays").pack(anchor="w", pady=(10, 2))
+        for value, text in (("now", "Play it now (what was playing goes on after it)"), ("next", "Put it in Up next")):
+            ttk.Radiobutton(page, text=text, variable=app.open_how, value=value, takefocus=0,
+                            command=app._save_state).pack(anchor="w", padx=(22, 0))
+        ttk.Label(page, text="Opened files").pack(anchor="w", pady=(10, 2))
+        for value, text in (("stay", "Stay where they are, not in the library (move or copy them in from the bar while they play)"),
+                            ("ask", "Ask each time: play it only, or move it into the library")):
+            ttk.Radiobutton(page, text=text, variable=app.open_keep, value=value, takefocus=0,
+                            command=app._save_state).pack(anchor="w", padx=(22, 0))
+        ttk.Button(page, text="Make it the standard app… ↗", takefocus=0,
+                   command=lambda: os.startfile(DEFAULT_APPS)).pack(anchor="w", pady=(10, 0))
+        self._hint(page, "Opens Windows' Default apps: Windows lets only you choose the standard app.", indent=False)
 
         self._section(page, "SYSTEM TRAY")
         ttk.Checkbutton(page, text="Show an icon by the clock",

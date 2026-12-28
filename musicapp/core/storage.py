@@ -24,7 +24,7 @@ VERSION = 1
 
 SETTINGS_KEYS = ("volume", "shuffle", "shuffle_how", "shuffle_unplayed_first", "repeat", "output_device", "autoplay",
                  "media_keys", "remote_control", "crossfade", "crossfade_albums", "soft_start_stop", "volume_levelling", "equalizer", "starting_soon", "break",
-                 "tray", "tray_popup", "mini", "close_button", "minimise_button", "autostart_hidden", "autostart_wait", "autostart_told",
+                 "tray", "tray_popup", "mini", "close_button", "minimise_button", "autostart_hidden", "autostart_wait", "autostart_told", "open_with", "open_how", "open_keep",
                  "notifications", "theme", "theme_accent", "layout", "font", "text_size", "row_height",
                  "albums", "album_covers", "artists", "album_sort", "artist_sort", "accent", "cover_accent", "plugins",
                  "trusted_plugins", "auto_plugins", "hidden_plugins", "plugins_in_sidebar", "tools_width", "tool_windows", "playlist_files", "rename_files", "layout_looks", "whole_artists", "watch_folders", "best_format", "check_updates", "backup", "playlist_folders")
