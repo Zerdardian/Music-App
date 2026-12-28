@@ -9,6 +9,10 @@ wasn't kept.
 
 ## Music Player
 
+### 1.29.2 (2026-12-28)
+- Stream Deck plugin 1.10.2: the time on the Now Playing Dial and key keeps up with the song: every second shows when it
+  starts, without lagging behind or jumping two at once. - 1.29.2
+
 ### 1.29.1 (2026-12-27)
 - Stream Deck plugin 1.10.1: the dials and keys no longer get stuck on the old song. After a skip they show the new song at
   once, the time and progress keep moving, and they never stop updating after a while or after the player restarts. The
@@ -1123,6 +1127,12 @@ https://github.com/Zerdardian/Music-App-Youtube
 - A small plugin to start from.
 
 ## Stream Deck plugin
+
+### 1.10.2 (2026-12-28)
+- The time on the Now Playing Dial and key no longer lags behind. The Stream Deck app keeps the plugin in a hidden page, where
+  timers run at most once a second, so the time came about a second late and sometimes jumped two. Now the dial counts along
+  from the player's last answer and redraws the moment the second changes, with a timer in a worker that isn't slowed down
+  (a normal timer where a worker can't start). The player is still asked twice a second for pauses, seeks and skips. - 1.10.2
 
 ### 1.10.1 (2026-12-27)
 - Fixed: the Now Playing Dial, the Volume Dial and the keys waited for a new album cover before drawing anything, without a

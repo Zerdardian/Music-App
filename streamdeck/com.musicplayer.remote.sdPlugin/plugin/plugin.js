@@ -5,6 +5,7 @@
 const API = "http://127.0.0.1:8765/api/";
 const PREFIX = "com.musicplayer.remote.";
 const POLL_MS = 500;
+const TICK_MS = 125;   // how often the time on the dial is looked at (it's redrawn only when the second changes)
 
 const ACCENT = "#1db954", BG = "#181a20", PANEL = "#22252d", FG = "#ffffff",
       MUTED = "#8a8f9c", DIM = "#555a66", RED = "#ff6b6b";
@@ -36,7 +37,8 @@ let ws = null;
 const actions = new Map();  // context -> { kind, settings, controller, image, feedback, ... }
 let state = null;           // last state from the app; null while it can't be reached
 const cover = { id: "", wanted: "", image: null };
-let pollTimer = null, polling = 0;   // polling: when the check that's under way started (0: none)
+let ticker = null, polling = 0;      // polling: when the check that's under way started (0: none)
+let polledAt = 0, stateAt = 0, shownSecond = -1;  // stateAt: when the state came in (performance.now())
 const STUCK_MS = 5000;  // a check that takes longer than this no longer holds up the next one
 
 // ------------------------------------------------------------ Stream Deck
@@ -134,19 +136,68 @@ async function poll() {
 }
 
 function updatePolling() {
-  if (actions.size && !pollTimer) {
-    pollTimer = setInterval(poll, POLL_MS);
-    poll();
-  } else if (!actions.size && pollTimer) {
-    clearInterval(pollTimer);
-    pollTimer = null;
+  if (actions.size && !ticker) {
+    ticker = startTicker(tick, TICK_MS);
+    tick();
+  } else if (!actions.size && ticker) {
+    ticker();
+    ticker = null;
   }
+}
+
+// The Stream Deck app keeps the plugin in a hidden page, where timers run at most once a second.
+// A timer in a worker isn't slowed down; where a worker can't start, a normal timer does it.
+function startTicker(fn, ms) {
+  let fallback = null;
+  const useTimer = () => { if (!fallback) fallback = setInterval(fn, ms); };
+  try {
+    const url = URL.createObjectURL(new Blob([`setInterval(() => postMessage(0), ${ms});`],
+                                             { type: "text/javascript" }));
+    const worker = new Worker(url);
+    worker.onmessage = () => fn();
+    worker.onerror = () => { worker.terminate(); useTimer(); };
+    return () => { worker.terminate(); clearInterval(fallback); };
+  } catch (err) {
+    useTimer();
+    return () => clearInterval(fallback);
+  }
+}
+
+function tick() {
+  const now = performance.now();
+  if (now - polledAt >= POLL_MS) { polledAt = now; poll(); }
+  // Redraw what shows the time as soon as its second changes, not only when the app answers.
+  if (state && state.loaded && state.playing) {
+    const second = Math.floor(livePosition());
+    if (second !== shownSecond) {
+      shownSecond = second;
+      for (const [context, a] of actions) if (TIMED.has(a.kind)) render(context);
+    }
+  }
+}
+const TIMED = new Set(["nowplayingdial", "nowplaying"]);
+
+// Where the song is now: the app's last answer plus the time since it came in, while it plays.
+function livePosition() {
+  if (!state) return 0;
+  let pos = state.position || 0;
+  if (state.playing) pos += (performance.now() - stateAt) / 1000;
+  return state.length ? Math.min(state.length, pos) : pos;
 }
 
 // Draws the new state at once; a new cover follows when it has downloaded
 // (until then the old one stays, so there's no flash of an empty cover).
 function applyState(s) {
+  const before = state && state.playing ? livePosition() : null;
+  const same = state && s && state.title === s.title && state.length === s.length;
   state = s || null;
+  stateAt = performance.now();
+  // An answer that is a moment older than what's shown doesn't turn the time back by a second.
+  if (same && before !== null && s.playing) {
+    const behind = before - livePosition();
+    if (behind > 0 && behind < 0.6) stateAt -= behind * 1000;
+  }
+  if (state) shownSecond = Math.floor(livePosition());
   const id = (s && s.cover_id) || "";
   if (id !== cover.wanted) {
     cover.wanted = id;
@@ -651,7 +702,7 @@ const DRAW = {
       g.fillStyle = "rgba(255,255,255,0.25)";
       g.fillRect(0, 140, 144, 4);
       g.fillStyle = ACCENT;
-      g.fillRect(0, 140, Math.round(144 * Math.min(1, state.position / state.length)), 4);
+      g.fillRect(0, 140, Math.round(144 * Math.min(1, livePosition() / state.length)), 4);
     }
     setImage(ctx, a, c.toDataURL("image/png"));
   },
@@ -697,7 +748,7 @@ const DRAW = {
       g.fillText(ellipsize(g, state.artist || "", w), x, 16 + lines.length * 19 + 1);
       // Time and progress; while the dial is turning, show where it will seek to.
       const pending = a.queued + a.inflight;
-      const pos = Math.max(0, Math.min(state.length || 0, state.position + pending));
+      const pos = Math.max(0, Math.min(state.length || 0, livePosition() + pending));
       g.fillStyle = pending ? ACCENT : MUTED;
       g.font = `12px ${TEXT_FONT}`;
       g.fillText(fmtTime(pos), x, 76);
