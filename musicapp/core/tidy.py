@@ -58,6 +58,7 @@ class Move:
 
     def __init__(self, kind, src, dst=None, songs=0, group="names", note="", look=False, series=None, opened=None):
         self.kind, self.src, self.dst, self.songs = kind, src, dst, songs
+        self.own_name = False                   # (the user gave it its name)
         self.group, self.note, self.look = group, note, look
         self.series = series        # the series folder's name, when it goes into one (can be changed)
         self.opened = opened        # the publisher folder it came out of
@@ -224,10 +225,12 @@ def _is_out(path, left_out):
     return False
 
 
-def plan(root, exts, left_out=(), games=None, remove_empty=True, is_steam=lambda p: False, series_names=None):
+def plan(root, exts, left_out=(), games=None, remove_empty=True, is_steam=lambda p: False, series_names=None,
+         own_names=None):
     """What tidying root would do: a list of Move (moves first, A to Z by where they go; then empty folders).
     games: the games folder (None: the one named like "Video Games", if there is one). series_names: {key: name}
-    for series whose name was changed in the window (key: the guessed name, folded)."""
+    for series whose name was changed in the window (key: the guessed name, folded). own_names: {folder: name}
+    the user gave a folder (Rename…): its new place gets that name."""
     exts = {e.lower() for e in exts}
     skip = lambda p: _is_out(p, left_out) or is_steam(p)
     tree = _Tree(root, exts, skip)
@@ -286,6 +289,10 @@ def plan(root, exts, left_out=(), games=None, remove_empty=True, is_steam=lambda
             move = Move(MOVE, folder, dst, tree.songs[folder], group, note, look,
                         series=s[0] if s else None, opened=opened_from.get(folder))
             move.renames = _inner_names(tree, folder, name)
+            own = (own_names or {}).get(folder)
+            if own:
+                move.dst = os.path.join(os.path.dirname(move.dst), own)
+                move.own_name = True
             if os.path.normcase(dst) != os.path.normcase(folder) or move.renames:
                 if folder not in entry_set and not note:
                     move.note = "Was outside " + os.path.basename(games)

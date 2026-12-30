@@ -19,6 +19,10 @@ wasn't kept.
   along with their folder. Playlists, Favourites, stats, the history, Up next, hidden doubles, removed songs and plugins follow,
   and the song that plays goes on. Steam's soundtrack folder is never tidied, and the YouTube plugin's download folder and
   folders you leave out are never touched. Undo puts everything back, also after closing the player. - 1.31.0
+- Tidy up folders: Rename… on every row (and right-click) gives a folder your own name, kept for next time; what you
+  untick stays unticked next time; Tick all · Untick all for what the filter and the search show; Find a game… searches the
+  list; right-click a row for Show in Explorer, Rename… and Tick/Untick; Show in Explorer after a tidy-up opens the games
+  folder. The library check-up has a new line, Folders to tidy up, with what a tidy-up would move now. - 1.31.0
 - Thousands of files moving or disappearing at once in a music folder no longer make the player stall while it works
   out which songs are gone. - 1.31.0
 - Stream Deck plugin 1.11.0: three new keys. Stop. Endless Loop turns ∞ on or off (green while on, “Game” when Music for a

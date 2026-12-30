@@ -24,6 +24,7 @@ CHECKS = {
     "better": ("Songs that could sound better", "Opens Better versions: a better one in your library or elsewhere"),
     "silence_end": ("Long silence at the end", "Often a hidden track after it"),
     "silence_start": ("Long silence at the start", "Before the music starts"),
+    "folders": ("Folders to tidy up", "New downloads or copies outside their game's folder"),
 }
 SONGS = ("broken", "artist", "album", "track", "year", "cover")
 _NOT_WORD = re.compile(r"[\W_]+")

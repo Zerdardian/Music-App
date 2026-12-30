@@ -625,7 +625,12 @@ class MusicApp:
         # Tidy up folders (core/tidy.py): the folders left out, and the last tidy-up (to undo it, also later)
         self._tidy_file = os.path.join(library_dir, "tidy.json")
         saved = load_json(self._tidy_file, {})
-        self.tidy_choices = {"left_out": [p for p in saved.get("left_out", []) if isinstance(p, str)]}
+        self.tidy_choices = {"left_out": [p for p in saved.get("left_out", []) if isinstance(p, str)],
+                             "names": {k: v for k, v in (saved.get("names") or {}).items()
+                                       if isinstance(k, str) and isinstance(v, str)},
+                             "series": {k: v for k, v in (saved.get("series") or {}).items()
+                                        if isinstance(k, str) and isinstance(v, str)},
+                             "unticked": [p for p in saved.get("unticked", []) if isinstance(p, str)]}
         self._tidy_last = saved.get("last") if isinstance(saved.get("last"), dict) else None
         self.tidy_window = None
         self.tidy_job = None
@@ -4636,8 +4641,24 @@ class MusicApp:
         return [p for p in dict.fromkeys(out) if is_inside(p, root)]
 
     def save_tidy_choices(self):
-        write_json(self._tidy_file, {"version": 1, "left_out": self.tidy_choices.get("left_out", []),
-                                     "last": self._tidy_last})
+        write_json(self._tidy_file, {"version": 1, **self.tidy_choices, "last": self._tidy_last})
+
+    def tidy_plan(self, root, series_names=None):
+        """What a tidy-up of root would do now, with the user's names and unticks (see core/tidy.py)."""
+        choices = self.tidy_choices
+        moves = tidy.plan(root, SUPPORTED_EXTENSIONS, left_out=self.tidy_left_out(root), is_steam=is_steam,
+                          series_names={**choices["series"], **(series_names or {})}, own_names=choices["names"])
+        unticked = set(choices["unticked"])
+        for m in moves:
+            m.on = m.src not in unticked
+            m.unticked_before = not m.on
+        return moves
+
+    def tidy_pending(self):
+        """How many folders a tidy-up would move now (not the ones the user unticked): for the library check-up."""
+        if self.scanning:
+            return 0
+        return sum(m.on and m.kind == tidy.MOVE for root in self.own_music_folders() for m in self.tidy_plan(root))
 
     def tidy_log(self):
         """The last tidy-up (to undo it), or None."""

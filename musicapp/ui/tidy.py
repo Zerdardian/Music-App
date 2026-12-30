@@ -9,8 +9,6 @@ from tkinter import filedialog, messagebox
 from tkinter import ttk
 
 from ..core import tidy
-from ..core.filenames import is_steam
-from ..core.player import SUPPORTED_EXTENSIONS
 from . import fonts
 
 GOLD = "#e0b354"
@@ -30,6 +28,9 @@ class TidyWindow:
         c = self.colors = app._palette
         self.moves = []
         self._rows = {}
+        self._vars = {}             # id(move) -> its tick
+        self._shown = []            # the moves the filter and the search show now
+        self._search_job = None
         self.series_names = {}
         self.filter = "all"
         self._job = None
@@ -44,6 +45,8 @@ class TidyWindow:
         self.page = ttk.Frame(win, padding=(22, 18, 22, 14))
         self.page.pack(fill="both", expand=True)
         self.folder = tk.StringVar(win, folders[0] if folders else "")
+        self.search = tk.StringVar(win)
+        self.search.trace_add("write", lambda *a: self._search_later())
         self.remove_empty = tk.BooleanVar(win, True)
         self._build_choose(folders)
         win.update_idletasks()
@@ -99,6 +102,15 @@ class TidyWindow:
         self.summary = tk.Label(page, text="Looking…", bg="#233049", fg=c["FG"], anchor="w", justify="left",
                                 padx=10, pady=7, font=fonts.SMALL, highlightthickness=1, highlightbackground="#3d5488")
         self.summary.pack(fill="x", pady=(10, 8))
+        find = tk.Frame(page, bg=c["PANEL"], highlightthickness=1, highlightbackground=c["TRACK_BG"])
+        find.pack(fill="x", pady=(0, 6))
+        tk.Label(find, text="🔍", bg=c["PANEL"], fg=c["MUTED"], font=fonts.SMALL).pack(side="left", padx=(8, 2))
+        self.search_entry = tk.Entry(find, textvariable=self.search, bg=c["PANEL"], fg=c["FG"],
+                                     insertbackground=c["FG"], relief="flat", font=fonts.SMALL)
+        self.search_entry.pack(side="left", fill="x", expand=True, ipady=4, padx=(0, 8))
+        self._hint_search = tk.Label(find, text="Find a game…", bg=c["PANEL"], fg=c["MUTED"], font=fonts.SMALL)
+        self._hint_search.place(x=28, rely=0.5, anchor="w")
+        self._hint_search.bind("<Button-1>", lambda e: self.search_entry.focus_set())
         bar = ttk.Frame(page)
         bar.pack(fill="x", pady=(0, 4))
         self.filter_buttons = {}
@@ -106,6 +118,11 @@ class TidyWindow:
             b = ttk.Button(bar, text=text, style="Eq.TButton", command=lambda k=key: self._set_filter(k))
             b.pack(side="left", padx=(0, 6))
             self.filter_buttons[key] = b
+        for text, on in (("Untick all", False), ("Tick all", True)):
+            link = tk.Label(bar, text=text, bg=c["BG"], fg=c["ACCENT"], font=fonts.SMALL, cursor="hand2")
+            link.pack(side="right", padx=(6, 0))
+            link.bind("<Button-1>", lambda e, on=on: self._set_all(on))
+        tk.Label(bar, text="·", bg=c["BG"], fg=c["MUTED"], font=fonts.SMALL).pack(side="right", before=link)
 
         foot = ttk.Frame(page)
         foot.pack(side="bottom", fill="x", pady=(10, 0))
@@ -192,13 +209,13 @@ class TidyWindow:
         self.summary.configure(text="Looking…")
         self.win.update_idletasks()
         ticks = {(m.kind, m.src): m.on for m in self.moves}
-        self.moves = tidy.plan(root, SUPPORTED_EXTENSIONS, left_out=app.tidy_left_out(root), is_steam=is_steam,
-                               series_names=self.series_names)
+        self.moves = app.tidy_plan(root, self.series_names)
         for m in self.moves:
-            m.on = ticks.get((m.kind, m.src), True)
+            m.on = ticks.get((m.kind, m.src), m.on)
         if self._rows:
             self.win.tk.call("destroy", *[row._w for row in self._rows.values()])
             self._rows = {}
+        self._vars = {}
         self._apply_filter()
 
     def _visible(self):
@@ -222,8 +239,28 @@ class TidyWindow:
         pick = {"all": lambda m: True, "look": lambda m: m.look, "series": lambda m: m.group == "series",
                 "names": lambda m: m.kind == tidy.MOVE and m.group != "series",
                 "empty": lambda m: m.kind == tidy.EMPTY}[self.filter]
-        self._fill([m for m in moves if pick(m)])
+        wanted = tidy._fold(self.search.get()).split()
+        root = os.path.dirname(self.folder.get())
+        found = lambda m: all(w in tidy._fold(os.path.relpath(m.src, root) + " " + os.path.relpath(m.dst or m.src, root))
+                              for w in wanted)
+        self._shown = [m for m in moves if pick(m) and found(m)]
+        self._fill(self._shown)
         self._summarise()
+
+    def _search_later(self):
+        if self._hint_search.winfo_exists():
+            if self.search.get():
+                self._hint_search.place_forget()
+            else:
+                self._hint_search.place(x=28, rely=0.5, anchor="w")
+        if self._search_job is not None:
+            self.win.after_cancel(self._search_job)
+        self._search_job = self.win.after(150, self._searched)
+
+    def _searched(self):
+        self._search_job = None
+        if self.moves:
+            self._apply_filter()
 
     def _summarise(self):
         moves = [m for m in self._visible() if m.on]
@@ -237,6 +274,9 @@ class TidyWindow:
             text = (f"{n:,} folder{'s' if n != 1 else ''} move · {songs:,} songs, their covers come along"
                     + (f" · {empty} empty folder{'s' if empty != 1 else ''} go" if empty else "")
                     + (f" · {look} to look at" if look else ""))
+            before = sum(m.unticked_before and not m.on for m in self._visible())
+            if before:
+                text += f" · {before} unticked last time"
         lists = tidy.smart_lists_in(self.app.smart, [m.src for m in moves if m.kind == tidy.MOVE])
         if lists:
             text += ("\nSmart playlist" + ("s " if len(lists) > 1 else " ") + ", ".join(f"“{x}”" for x in lists)
@@ -269,7 +309,7 @@ class TidyWindow:
         box = tk.Frame(self.list, bg=c["BG"])
         line = tk.Frame(box, bg=c["BG"])
         line.pack(fill="x")
-        var = tk.BooleanVar(self.win, m.on)
+        var = self._vars[id(m)] = tk.BooleanVar(self.win, m.on)
         ttk.Checkbutton(line, variable=var, command=lambda m=m, v=var: self._tick(m, v)).pack(
             side="left", anchor="n", pady=(6, 0))
         text = tk.Frame(line, bg=c["BG"])
@@ -285,18 +325,31 @@ class TidyWindow:
         if m.renames:
             n = len(m.renames)
             after += f"   ·  {n} name{'s' if n > 1 else ''} inside cleaned"
+        if m.own_name:
+            after += "   (your name)"
         tk.Label(text, text="→ " + after, bg=c["BG"], fg=c["FG"], font=fonts.SMALL, anchor="w",
                  justify="left", wraplength=wrap).pack(anchor="w")
-        if m.note or m.look:
-            note = tk.Frame(text, bg=c["BG"])
-            note.pack(anchor="w")
-            tk.Label(note, text=("Look at: " if m.look else "") + (m.note[:1].lower() + m.note[1:] if m.look
-                     else m.note), bg=c["BG"], fg=GOLD, font=fonts.SMALL).pack(side="left")
-            if m.look and m.series:
-                link = tk.Label(note, text="   Change name…", bg=c["BG"], fg=c["ACCENT"], font=fonts.SMALL,
-                                cursor="hand2")
-                link.pack(side="left")
-                link.bind("<Button-1>", lambda e, m=m: self._rename_series(m))
+        note = tk.Frame(text, bg=c["BG"])
+        note.pack(anchor="w")
+        said = []
+        if m.look:
+            said.append("Look at: " + m.note[:1].lower() + m.note[1:])
+        elif m.note:
+            said.append(m.note)
+        if m.unticked_before:
+            said.append("Unticked last time: stays unticked")
+        if said:
+            tk.Label(note, text=" · ".join(said), bg=c["BG"], fg=GOLD, font=fonts.SMALL).pack(side="left",
+                                                                                             padx=(0, 10))
+        links = []
+        if m.look and m.series:
+            links.append(("Change name…", lambda m=m: self._rename_series(m)))
+        if m.kind == tidy.MOVE:
+            links.append(("Rename…", lambda m=m: self._rename(m)))
+        for i, (label, do) in enumerate(links):
+            link = tk.Label(note, text=label, bg=c["BG"], fg=c["ACCENT"], font=fonts.SMALL, cursor="hand2")
+            link.pack(side="left", padx=(0, 10))
+            link.bind("<Button-1>", lambda e, do=do: do())
         if m.renames:
             tip = "\n".join(f"{os.path.basename(k)}  →  {v}" for k, v in list(m.renames.items())[:12])
             if len(m.renames) > 12:
@@ -304,18 +357,83 @@ class TidyWindow:
             tk.Label(text, text=tip, bg=c["BG"], fg=c["MUTED"], font=fonts.SMALL, anchor="w", justify="left",
                      wraplength=wrap, padx=14).pack(anchor="w")
         tk.Frame(box, bg=c["TRACK_BG"], height=1).pack(fill="x")
+        stack = [box]
+        while stack:
+            w = stack.pop()
+            w.bind("<Button-3>", lambda e, m=m: self._menu(e, m), add="+")
+            stack += w.winfo_children()
         return box
+
+    def _menu(self, event, m):
+        c = self.colors
+        menu = tk.Menu(self.win, tearoff=0, bg=c["PANEL"], fg=c["FG"], activebackground=c["ACCENT"],
+                       activeforeground=c["ON_ACCENT"], bd=0)
+        menu.add_command(label="Show in Explorer", command=lambda: _explorer(m.src))
+        if m.kind == tidy.MOVE:
+            menu.add_command(label="Rename…", command=lambda: self._rename(m))
+        menu.add_separator()
+        menu.add_command(label="Untick" if m.on else "Tick", command=lambda: self._set(m, not m.on))
+        menu.tk_popup(event.x_root, event.y_root)
+
+    def _set(self, move, on, save=True):
+        move.on = on
+        var = self._vars.get(id(move))
+        if var is not None:
+            var.set(on)
+        if save:
+            self._remember([move])
+            self._summarise()
+
+    def _set_all(self, on):
+        """Tick all · Untick all: the moves shown now (this filter, this search)."""
+        for m in self._shown:
+            self._set(m, on, save=False)
+        self._remember(self._shown)
+        self._summarise()
+
+    def _remember(self, moves):
+        """What the user unticked is unticked next time too."""
+        unticked = self.app.tidy_choices["unticked"]
+        for m in moves:
+            if not m.on and m.src not in unticked:
+                unticked.append(m.src)
+            elif m.on and m.src in unticked:
+                unticked.remove(m.src)
+        self.app.save_tidy_choices()
+
+    def _rename(self, move):
+        """Rename…: the user's own name for where this folder goes (used every next time too)."""
+        from ..app import ask_name
+        name = ask_name(self.win, "Rename", "The folder's new name (empty: the suggested name again):",
+                        os.path.basename(move.dst))
+        if name is None:
+            return
+        name = name.strip().rstrip(". ")
+        names = self.app.tidy_choices["names"]
+        if not name:
+            names.pop(move.src, None)
+        elif any(ch in name for ch in '<>:"/\\|?*'):
+            messagebox.showinfo("Rename", 'A folder name can\'t have any of these: < > : " / \\ | ? *',
+                                parent=self.win)
+            return
+        else:
+            names[move.src] = name
+        self.app.save_tidy_choices()
+        self.look()
 
     def _tick(self, move, var):
         move.on = var.get()
+        self._remember([move])
         self._summarise()
 
     def _rename_series(self, move):
         from ..app import ask_name
         name = ask_name(self.win, "Series name", "The series folder's name:",
-                        self.series_names.get(tidy._fold(move.series), move.series))
+                        {**self.app.tidy_choices["series"], **self.series_names}.get(tidy._fold(move.series), move.series))
         if name and name.strip():
             self.series_names[tidy._fold(move.series)] = name.strip().rstrip(". ")
+            self.app.tidy_choices["series"][tidy._fold(move.series)] = name.strip().rstrip(". ")
+            self.app.save_tidy_choices()
             self.look()
 
     # ------------------------------------------------------------ doing it
@@ -390,10 +508,10 @@ class TidyWindow:
                                      "Playlists, Favourites and stats followed along."], result["failed"], False)
 
     def _explorer(self):
-        try:
-            subprocess.Popen(["explorer", os.path.normpath(self.folder.get())])
-        except OSError:
-            pass
+        """The games folder, where the games went (the music folder when there's none)."""
+        root = self.folder.get()
+        games = tidy.find_games_folder(root, self.app.tidy_left_out(root)) if os.path.isdir(root) else None
+        _explorer(games or root)
 
     # ------------------------------------------------------------ the window
     def lift(self):
@@ -413,3 +531,10 @@ class TidyWindow:
 def _inside(path, root):
     path, root = os.path.normcase(os.path.normpath(path)), os.path.normcase(os.path.normpath(root))
     return path == root or path.startswith(root.rstrip("\\/") + os.sep)
+
+
+def _explorer(folder):
+    try:
+        subprocess.Popen(["explorer", os.path.normpath(folder)])
+    except OSError:
+        pass
