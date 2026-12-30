@@ -28,6 +28,7 @@ from .core.filenames import is_steam
 from .core import opened
 from .core.formats import Doubles, find_pairs
 from .core import renaming
+from .core import tidy
 from .core.plfolders import LIST as FOLDER_LIST, SMART as FOLDER_SMART, Folders
 from .core.analysis import MAX_LEVEL_SECONDS, MAX_TAIL_SECONDS, Analyzer
 from .core.listens import ListenLog, fmt_duration
@@ -74,6 +75,7 @@ from .ui.loops import LoopEditor
 from .ui.trim import TrimEditor, TrimMany
 from .ui.report import AfterCrash, ReportWindow
 from .ui.checkup import CheckupWindow
+from .ui.tidy import TidyWindow
 from .ui.copystick import CopyWindow
 from .ui.duplicates import DuplicatesWindow
 from .ui.equalizer import EqualizerPanel
@@ -620,6 +622,13 @@ class MusicApp:
         self._again_todo = None     # Listen again for all without a loop: songs still to do (list), None: not asked
         self.better = BetterStore(os.path.join(library_dir, "better.json"))   # Better versions (core/better.py)
         self.better_window = None
+        # Tidy up folders (core/tidy.py): the folders left out, and the last tidy-up (to undo it, also later)
+        self._tidy_file = os.path.join(library_dir, "tidy.json")
+        saved = load_json(self._tidy_file, {})
+        self.tidy_choices = {"left_out": [p for p in saved.get("left_out", []) if isinstance(p, str)]}
+        self._tidy_last = saved.get("last") if isinstance(saved.get("last"), dict) else None
+        self.tidy_window = None
+        self.tidy_job = None
         self._better_todo = None    # songs still to look at (an iterator; False: all done)
         self._better_pending = {}   # path -> since (time.monotonic())
         self.copy_window = None
@@ -3326,6 +3335,8 @@ class MusicApp:
                 menu.add_command(label="Find duplicates…", command=self.open_duplicates)
                 menu.add_command(label="Library check-up…", command=self.open_checkup)
                 menu.add_command(label="Find better versions…", command=self.open_better)
+                menu.add_command(label="Tidy up folders…", command=self.open_tidy,
+                                 state="normal" if self.own_music_folders() else "disabled")
                 menu.add_command(label="Copy to a USB stick or phone…", command=self.open_copy)
             if view == FAVOURITES:
                 menu.add_command(label="Copy to a USB stick or phone…", command=lambda: self.open_copy(["favourites"]))
@@ -4447,6 +4458,10 @@ class MusicApp:
 
     def _check_folders(self):
         """Called by _tick: what the folder watcher found since the last time."""
+        if self.tidy_job is not None:
+            if self.tidy_job.result is None:
+                return                      # (files are moving: what the watcher sees waits until they're done)
+            self._tidy_finished()
         self.watcher.set_folders(self.folders if self.watch_var.get() else ())
         new, gone = [], self._gone_playing
         while True:
@@ -4581,6 +4596,112 @@ class MusicApp:
             self.better_window.lift(path)
         else:
             self.better_window = BetterWindow(self, path)
+
+    # ---------------------------------------------------------- tidy up folders
+    def open_tidy(self):
+        """Tidy up folders (ui/tidy.py, core/tidy.py): sorts a music folder of the user's own."""
+        if self.tidy_window is not None:
+            self.tidy_window.lift()
+        else:
+            self.tidy_window = TidyWindow(self)
+
+    def tidy_left_out(self, root):
+        """The folders a tidy-up of root leaves alone: where the YouTube plugin downloads, and the user's own."""
+        out = []
+        settings = load_json(os.path.join(DATA_DIR, "plugins", "youtube", "settings.json"), {})
+        folder = settings.get("folder") if isinstance(settings, dict) else None
+        if isinstance(folder, str) and folder.strip():
+            out.append(os.path.normpath(folder))
+        out += [os.path.normpath(p) for p in self.tidy_choices.get("left_out", [])]
+        return [p for p in dict.fromkeys(out) if is_inside(p, root)]
+
+    def save_tidy_choices(self):
+        write_json(self._tidy_file, {"version": 1, "left_out": self.tidy_choices.get("left_out", []),
+                                     "last": self._tidy_last})
+
+    def tidy_log(self):
+        """The last tidy-up (to undo it), or None."""
+        return self._tidy_last if self._tidy_last and self._tidy_last.get("moved") else None
+
+    def tidy_up(self, root, moves, done):
+        """Move the ticked folders (in a thread); done(result) on the GUI thread when it's finished."""
+        if self.tidy_job is not None:
+            return
+        mapping = tidy.file_moves(moves)
+        sources = [m.src for m in moves if m.kind == tidy.MOVE]
+        empties = [m.src for m in moves if m.kind == tidy.EMPTY]
+        job = self.tidy_job = tidy.Job("tidy", len(mapping))
+        job.root, job.when_done = root, done
+        job.resume = self.player.release() if self.player.current in mapping else None
+
+        def work():
+            try:
+                trees = {e: tidy.empty_tree(e) for e in empties}     # (first: some are in folders that move)
+                gone = set(to_recycle_bin(empties)) if empties else set()
+                gone = [e for e in empties if os.path.abspath(e) in gone or not os.path.exists(e)]
+                moved, made, failed = tidy.do_moves(mapping, job)
+                removed = tidy.remove_empty_dirs(sources, stop=[root])
+                for src in sources:                 # (and the folders they were in, once they're empty)
+                    parent = os.path.dirname(src)
+                    while is_inside(parent, root) and os.path.normcase(parent) != os.path.normcase(root):
+                        try:
+                            os.rmdir(parent)
+                            removed.append(parent)
+                        except OSError:
+                            break
+                        parent = os.path.dirname(parent)
+                job.result = {"moved": moved, "made": made, "failed": failed, "removed": removed,
+                              "emptied": [trees[e] for e in gone], "recycled": len(gone),
+                              "folders": sum(any(is_inside(o, s) for o in moved) for s in sources)}
+            except Exception as exc:                # (never leaves the player waiting)
+                job.result = {"moved": {}, "made": [], "failed": [("", str(exc))], "removed": [], "emptied": [],
+                              "recycled": 0, "folders": 0}
+        threading.Thread(target=work, daemon=True).start()
+
+    def undo_tidy(self, done):
+        """Put the last tidy-up back (in a thread)."""
+        log = self.tidy_log()
+        if self.tidy_job is not None or log is None:
+            return
+        back = {new: old for old, new in log["moved"].items()}
+        job = self.tidy_job = tidy.Job("undo", len(back))
+        job.root, job.when_done = log.get("root"), done
+        job.resume = self.player.release() if self.player.current in back else None
+
+        def work():
+            try:
+                went, failed = tidy.undo_moves(log, job)
+            except Exception as exc:
+                went, failed = {}, [("", str(exc))]
+            job.result = {"moved": went, "failed": failed}
+        threading.Thread(target=work, daemon=True).start()
+
+    def _tidy_finished(self):
+        """GUI thread: the files moved; everything that knows them follows."""
+        job, self.tidy_job = self.tidy_job, None
+        result, moved = job.result, job.result["moved"]
+        if job.kind == "tidy":
+            if moved:
+                self._tidy_last = {"when": time.time(), "root": job.root, "moved": moved, "made": result["made"],
+                                   "removed": result["removed"], "emptied": result["emptied"]}
+        elif not result["failed"]:
+            self._tidy_last = None
+        else:                                   # (what couldn't go back can still be tried again)
+            left = {o: n for o, n in self._tidy_last["moved"].items() if n not in moved}
+            self._tidy_last = dict(self._tidy_last, moved=left)
+        self.save_tidy_choices()
+        self.covers.files_moved(moved)
+        songs = {old: new for old, new in moved.items() if old in self._known}
+        if job.resume is not None:
+            self.player.restore((moved.get(job.resume[0], job.resume[0]),) + tuple(job.resume[1:]))
+        if any(p in moved for p in self.excluded):
+            self.excluded = {moved.get(p, p) for p in self.excluded}
+            self._save_excluded()
+        self._broken -= set(moved)
+        self.files_renamed(songs)
+        self._flash(f"{plural(len(songs))} moved" if job.kind == "tidy" else f"{plural(len(songs))} put back")
+        if job.when_done is not None:
+            job.when_done(result)
 
     # ---------------------------------------------------------- report a problem
     def open_report(self, about=None, when=None):
@@ -6525,7 +6646,7 @@ class MusicApp:
         if self._broken and self.player.is_playing and self.player.position > 1:
             self._broken.clear()        # the music goes on
         self._trim_step()
-        if self.player.finished():
+        if self.player.finished() and self.tidy_job is None:    # (a tidy-up let go of the song)
             self._song_end()
 
         if self.player.current and self.player.length:

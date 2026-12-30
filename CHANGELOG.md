@@ -9,7 +9,16 @@ wasn't kept.
 
 ## Music Player
 
-### 1.30.0 (2026-12-30)
+### 1.31.0 (2026-12-30)
+- Tidy up folders… (right-click All music): sorts a music folder of your own. The games folder (like “Video Games”) gets one
+  folder per game or series, A–Z: publisher folders (Nintendo, Ubisoft, Other games, …) are opened up, games whose names start
+  the same go into one series folder (Destiny 2 › Forsaken, The Witch Queen), and game folders elsewhere that belong to such a
+  series move in. Folder names lose platforms, “gamerip”, years, “(MP3)” and “Original Soundtrack”; folders without a single
+  file go to the Recycle Bin. Every move is listed first, ticked, with what to look at (a guessed series name, which you can
+  change); nothing moves before you press Tidy up. Song files, their names and tags stay as they are; covers and other files go
+  along with their folder. Playlists, Favourites, stats, the history, Up next, hidden doubles, removed songs and plugins follow,
+  and the song that plays goes on. Steam's soundtrack folder is never tidied, and the YouTube plugin's download folder and
+  folders you leave out are never touched. Undo puts everything back, also after closing the player. - 1.31.0
 - Stream Deck plugin 1.11.0: three new keys. Stop. Endless Loop turns ∞ on or off (green while on, “Game” when Music for a
   game loops, and the loop count while a song loops). Mini Player shows the mini player for a few seconds (8, or what you set
   on the key), on top but without taking the keyboard from your game; it stays while the mouse is on it, and a second press

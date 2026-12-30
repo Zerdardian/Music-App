@@ -344,6 +344,18 @@ class CoverStore:
         with self._lock:
             return self._source.get(key)
 
+    def files_moved(self, moved):
+        """Files that moved ({old: new}, songs and cover images: Tidy up folders): covers keep coming from them."""
+        with self._lock:
+            for key, source in list(self._source.items()):
+                if source and source[1] in moved:
+                    self._source[key] = (source[0], moved[source[1]])
+            for entry in self._thumb_cache.values():
+                src = entry.get("source")
+                if isinstance(src, list) and len(src) > 1 and src[1] in moved:
+                    entry["source"] = [src[0], moved[src[1]]]
+            self._folder_cache.clear()
+
     def forget(self, key):
         with self._lock:
             self._source.pop(key, None)
