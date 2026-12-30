@@ -261,8 +261,32 @@ class FolderWatcher:
     def _gone(self, vanished, check, known):
         if not vanished and not check:
             return []
-        prefixes = tuple(os.path.join(p, "") for p in vanished | check)
-        gone = [p for p in known if (p in vanished or p.startswith(prefixes)) and not is_there(p)]
+        # A song is gone when it, or a folder it's in, vanished, and it isn't there any more. (By looking up each
+        # song's folders: thousands of files moving at once, like Tidy up folders does, stay quick.)
+        marks = vanished | check
+        listed = {}
+
+        def there(path):
+            folder, name = os.path.split(path)
+            names = listed.get(folder)
+            if names is None:
+                try:
+                    names = listed[folder] = set(os.listdir(folder))
+                except OSError:
+                    names = listed[folder] = set()
+            return name in names
+
+        gone = []
+        for p in known:
+            hit, q = p in vanished, p
+            while not hit:
+                parent = os.path.dirname(q)
+                if parent == q:
+                    break
+                q = parent
+                hit = q in marks
+            if hit and not there(p):
+                gone.append(p)
         # A music folder that's missing as a whole: an unplugged drive, not deleted songs.
         missing = tuple(os.path.join(f, "") for f in self.folders if not os.path.isdir(f))
         return sorted(p for p in gone if not missing or not p.startswith(missing))

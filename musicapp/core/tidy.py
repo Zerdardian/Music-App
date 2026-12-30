@@ -508,6 +508,16 @@ def undo_moves(log, job=None):
     return went, failed
 
 
+def folders_with(folders, moved):
+    """How many of these folders had a file that moved (quick, also with thousands of files)."""
+    dirs = {os.path.normcase(os.path.dirname(old)) for old in moved}
+    count = 0
+    for folder in folders:
+        f = os.path.normcase(folder)
+        count += any(d == f or d.startswith(f + os.sep) for d in dirs)
+    return count
+
+
 def smart_lists_in(smart, folders):
     """The smart playlists with a Folder rule about one of these folders (that rule won't find the songs after
     the move)."""

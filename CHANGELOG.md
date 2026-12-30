@@ -19,6 +19,8 @@ wasn't kept.
   along with their folder. Playlists, Favourites, stats, the history, Up next, hidden doubles, removed songs and plugins follow,
   and the song that plays goes on. Steam's soundtrack folder is never tidied, and the YouTube plugin's download folder and
   folders you leave out are never touched. Undo puts everything back, also after closing the player. - 1.31.0
+- Thousands of files moving or disappearing at once in a music folder no longer make the player stall while it works
+  out which songs are gone. - 1.31.0
 - Stream Deck plugin 1.11.0: three new keys. Stop. Endless Loop turns ∞ on or off (green while on, “Game” when Music for a
   game loops, and the loop count while a song loops). Mini Player shows the mini player for a few seconds (8, or what you set
   on the key), on top but without taking the keyboard from your game; it stays while the mouse is on it, and a second press

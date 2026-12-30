@@ -3901,7 +3901,7 @@ class MusicApp:
         get = lambda p: moved.get(p, p)
         selected = [get(p) for p in self.tree.selection()]
         top = self.tree.yview()[0]
-        touched = set()
+        touched, adopted = set(), set()
         for old, new in moved.items():
             meta = self.meta.pop(old, None)
             if meta is None:
@@ -3918,6 +3918,9 @@ class MusicApp:
                     rows.discard(old)
                     rows.add(new)
             key, new_key = self.track_album.pop(old, None), self.groups.key(new, meta)
+            if key != new_key and key is not None and new_key not in self.album_rows \
+                    and self.covers.adopt(new_key, key):
+                adopted.add(new_key)                # (its cover stays: nothing to look up again)
             rows = self.album_rows.get(key)
             if rows is not None:
                 rows.discard(old)
@@ -3974,10 +3977,7 @@ class MusicApp:
         self.better.move(moved)
         self.loops.move(moved)
         self.trims.move(moved)
-        for key in touched:
-            for grid in (self.album_grid, self.artist_grid, self.series_grid):
-                grid.forget_cover(key)
-            self.covers.reload(key, sorted(self.album_rows[key]))
+        self._reload_covers(touched - adopted)
         self._regroup_albums()
 
         self._rebuild_rows()
@@ -3990,6 +3990,26 @@ class MusicApp:
         self._save_state()
         self.plugins.emit("songs_moved", dict(moved))
         self.plugins.emit("library_changed")
+
+    def _reload_covers(self, keys, batch=40):
+        """Look for these albums' covers again: a batch at a time, so the player keeps going (after a tidy-up it
+        can be thousands)."""
+        keys = list(keys)
+
+        def step():
+            for key in keys[:batch]:
+                if key in self.album_rows:
+                    for grid in (self.album_grid, self.artist_grid, self.series_grid):
+                        grid.forget_cover(key)
+                    self.covers.reload(key, sorted(self.album_rows[key]))
+            del keys[:batch]
+            if keys:
+                self.root.after(15, step)
+            elif len_all > batch:
+                self._covers_changed()
+        len_all = len(keys)
+        if keys:
+            step()
 
     def _flash_undo(self, text, undo, ms=15000):
         """A message with "Undo" under it, for a while."""
@@ -4627,15 +4647,17 @@ class MusicApp:
         """Move the ticked folders (in a thread); done(result) on the GUI thread when it's finished."""
         if self.tidy_job is not None:
             return
-        mapping = tidy.file_moves(moves)
         sources = [m.src for m in moves if m.kind == tidy.MOVE]
         empties = [m.src for m in moves if m.kind == tidy.EMPTY]
-        job = self.tidy_job = tidy.Job("tidy", len(mapping))
+        job = self.tidy_job = tidy.Job("tidy", 0)
         job.root, job.when_done = root, done
-        job.resume = self.player.release() if self.player.current in mapping else None
+        playing = self.player.current
+        job.resume = self.player.release() if playing and any(is_inside(playing, s) for s in sources) else None
 
         def work():
             try:
+                mapping = tidy.file_moves(moves)            # (in here too: going through every file takes a while)
+                job.total = len(mapping)
                 trees = {e: tidy.empty_tree(e) for e in empties}     # (first: some are in folders that move)
                 gone = set(to_recycle_bin(empties)) if empties else set()
                 gone = [e for e in empties if os.path.abspath(e) in gone or not os.path.exists(e)]
@@ -4652,7 +4674,7 @@ class MusicApp:
                         parent = os.path.dirname(parent)
                 job.result = {"moved": moved, "made": made, "failed": failed, "removed": removed,
                               "emptied": [trees[e] for e in gone], "recycled": len(gone),
-                              "folders": sum(any(is_inside(o, s) for o in moved) for s in sources)}
+                              "folders": tidy.folders_with(sources, moved)}
             except Exception as exc:                # (never leaves the player waiting)
                 job.result = {"moved": {}, "made": [], "failed": [("", str(exc))], "removed": [], "emptied": [],
                               "recycled": 0, "folders": 0}

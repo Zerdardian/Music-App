@@ -29,6 +29,7 @@ class TidyWindow:
         self.app = app
         c = self.colors = app._palette
         self.moves = []
+        self._rows = {}
         self.series_names = {}
         self.filter = "all"
         self._job = None
@@ -56,9 +57,14 @@ class TidyWindow:
 
     # ------------------------------------------------------------ the page with the moves
     def _clear(self):
-        for w in self.page.winfo_children():
-            w.destroy()
+        """A new, empty page. (The old one goes in one go: one by one, hundreds of rows take a while.)"""
+        old = self.page
+        self.page = ttk.Frame(self.win, padding=(22, 18, 22, 14))
+        old.pack_forget()
+        self.page.pack(fill="both", expand=True)
+        self.win.tk.call("destroy", old._w)
         self.win.unbind("<MouseWheel>")
+        self._rows = {}
 
     def _build_choose(self, folders):
         c = self.colors
@@ -190,6 +196,9 @@ class TidyWindow:
                                series_names=self.series_names)
         for m in self.moves:
             m.on = ticks.get((m.kind, m.src), True)
+        if self._rows:
+            self.win.tk.call("destroy", *[row._w for row in self._rows.values()])
+            self._rows = {}
         self._apply_filter()
 
     def _visible(self):
@@ -237,53 +246,65 @@ class TidyWindow:
         self.go.state(["!disabled" if moves else "disabled"])
 
     def _fill(self, moves):
-        c = self.colors
-        for w in self.list.winfo_children():
-            w.destroy()
+        """Show these moves (their rows are made once per plan: switching filters only shows or hides them)."""
+        for row in self.list.pack_slaves():
+            row.pack_forget()
         self.canvas.yview_moveto(0)
+        for m in moves[:SHOWN]:
+            row = self._rows.get(id(m))
+            if row is None:
+                row = self._rows[id(m)] = self._row(m)
+            row.pack(fill="x")
+        if len(moves) > SHOWN:
+            more = self._rows.get("more")
+            if more is None:
+                more = self._rows["more"] = ttk.Label(self.list, style="Muted.TLabel")
+            more.configure(text=f"… and {len(moves) - SHOWN:,} more")
+            more.pack(anchor="w", pady=6)
+
+    def _row(self, m):
+        c = self.colors
         root = self.folder.get()
         wrap = WIDTH - 60
-        for m in moves[:SHOWN]:
-            line = tk.Frame(self.list, bg=c["BG"])
-            line.pack(fill="x")
-            var = tk.BooleanVar(self.win, m.on)
-            ttk.Checkbutton(line, variable=var, command=lambda m=m, v=var: self._tick(m, v)).pack(
-                side="left", anchor="n", pady=(6, 0))
-            text = tk.Frame(line, bg=c["BG"])
-            text.pack(side="left", fill="x", expand=True, pady=5)
-            tk.Label(text, text=_path(m.src, root), bg=c["BG"], fg=c["MUTED"], font=fonts.SMALL, anchor="w",
-                     justify="left", wraplength=wrap).pack(anchor="w")
-            if m.kind == tidy.EMPTY:
-                after = "to the Recycle Bin (empty)"
-            elif os.path.normcase(m.dst) == os.path.normcase(m.src):
-                after = "stays here"
-            else:
-                after = _path(m.dst, root)
-            if m.renames:
-                n = len(m.renames)
-                after += f"   ·  {n} name{'s' if n > 1 else ''} inside cleaned"
-            tk.Label(text, text="→ " + after, bg=c["BG"], fg=c["FG"], font=fonts.SMALL, anchor="w",
-                     justify="left", wraplength=wrap).pack(anchor="w")
-            if m.note or m.look:
-                note = tk.Frame(text, bg=c["BG"])
-                note.pack(anchor="w")
-                tk.Label(note, text=("Look at: " if m.look else "") + (m.note[:1].lower() + m.note[1:] if m.look
-                         else m.note), bg=c["BG"], fg=GOLD, font=fonts.SMALL).pack(side="left")
-                if m.look and m.series:
-                    link = tk.Label(note, text="   Change name…", bg=c["BG"], fg=c["ACCENT"], font=fonts.SMALL,
-                                    cursor="hand2")
-                    link.pack(side="left")
-                    link.bind("<Button-1>", lambda e, m=m: self._rename_series(m))
-            if m.renames:
-                tip = "\n".join(f"{os.path.basename(k)}  →  {v}" for k, v in list(m.renames.items())[:12])
-                if len(m.renames) > 12:
-                    tip += f"\n… and {len(m.renames) - 12} more"
-                tk.Label(text, text=tip, bg=c["BG"], fg=c["MUTED"], font=fonts.SMALL, anchor="w", justify="left",
-                         wraplength=wrap, padx=14).pack(anchor="w")
-            tk.Frame(self.list, bg=c["TRACK_BG"], height=1).pack(fill="x")
-        if len(moves) > SHOWN:
-            ttk.Label(self.list, text=f"… and {len(moves) - SHOWN:,} more", style="Muted.TLabel").pack(
-                anchor="w", pady=6)
+        box = tk.Frame(self.list, bg=c["BG"])
+        line = tk.Frame(box, bg=c["BG"])
+        line.pack(fill="x")
+        var = tk.BooleanVar(self.win, m.on)
+        ttk.Checkbutton(line, variable=var, command=lambda m=m, v=var: self._tick(m, v)).pack(
+            side="left", anchor="n", pady=(6, 0))
+        text = tk.Frame(line, bg=c["BG"])
+        text.pack(side="left", fill="x", expand=True, pady=5)
+        tk.Label(text, text=_path(m.src, root), bg=c["BG"], fg=c["MUTED"], font=fonts.SMALL, anchor="w",
+                 justify="left", wraplength=wrap).pack(anchor="w")
+        if m.kind == tidy.EMPTY:
+            after = "to the Recycle Bin (empty)"
+        elif os.path.normcase(m.dst) == os.path.normcase(m.src):
+            after = "stays here"
+        else:
+            after = _path(m.dst, root)
+        if m.renames:
+            n = len(m.renames)
+            after += f"   ·  {n} name{'s' if n > 1 else ''} inside cleaned"
+        tk.Label(text, text="→ " + after, bg=c["BG"], fg=c["FG"], font=fonts.SMALL, anchor="w",
+                 justify="left", wraplength=wrap).pack(anchor="w")
+        if m.note or m.look:
+            note = tk.Frame(text, bg=c["BG"])
+            note.pack(anchor="w")
+            tk.Label(note, text=("Look at: " if m.look else "") + (m.note[:1].lower() + m.note[1:] if m.look
+                     else m.note), bg=c["BG"], fg=GOLD, font=fonts.SMALL).pack(side="left")
+            if m.look and m.series:
+                link = tk.Label(note, text="   Change name…", bg=c["BG"], fg=c["ACCENT"], font=fonts.SMALL,
+                                cursor="hand2")
+                link.pack(side="left")
+                link.bind("<Button-1>", lambda e, m=m: self._rename_series(m))
+        if m.renames:
+            tip = "\n".join(f"{os.path.basename(k)}  →  {v}" for k, v in list(m.renames.items())[:12])
+            if len(m.renames) > 12:
+                tip += f"\n… and {len(m.renames) - 12} more"
+            tk.Label(text, text=tip, bg=c["BG"], fg=c["MUTED"], font=fonts.SMALL, anchor="w", justify="left",
+                     wraplength=wrap, padx=14).pack(anchor="w")
+        tk.Frame(box, bg=c["TRACK_BG"], height=1).pack(fill="x")
+        return box
 
     def _tick(self, move, var):
         move.on = var.get()
@@ -325,8 +346,9 @@ class TidyWindow:
         job = self.app.tidy_job
         if job is not None and self.win.winfo_exists():
             self.bar.configure(maximum=max(1, job.total), value=job.done)
-            self.progress_text.configure(text=f"{'Moving' if job.kind == 'tidy' else 'Putting back'} "
-                                              f"{job.done:,} of {job.total:,} files…")
+            self.progress_text.configure(text="Getting ready…" if not job.total else
+                                         f"{'Moving' if job.kind == 'tidy' else 'Putting back'} "
+                                         f"{job.done:,} of {job.total:,} files…")
             self.win.after(150, self._follow)
 
     def _done_page(self, title, lines, failed, undo):
