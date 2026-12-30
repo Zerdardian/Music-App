@@ -18,6 +18,7 @@ SNAP = 14                           # pixels from the edge of the screen where a
 MARGIN = 8
 VOLUME_SECONDS = 1.5                # how long the volume shows after scrolling
 SHOW_AFTER, HIDE_AFTER = 0.3, 0.4   # seconds, for the pop-up
+PEEK_GRACE = 1.0                    # seconds the peeking mini player stays after the mouse has left it
 
 _user32 = ctypes.WinDLL("user32")
 _shell32 = ctypes.WinDLL("shell32")
@@ -348,20 +349,27 @@ class MiniPlayer(SmallPlayer):
         self.canvas.bind("<Double-Button-1>", self._double)
         self.canvas.bind("<Button-3>", self._menu)
         self._in_taskbar = False
+        self.peeking = False            # shown for a while by the Stream Deck key (see peek)
+        self._peek_until = 0.0
+        self._peek_job = None
 
     def _like(self):
         if self.app.player.current:
             self.app.toggle_favourite([self.app.player.current])
 
-    def show(self):
+    def _place(self):
+        """Where it goes: where it was left, always completely on a screen (the one it was on may be gone)."""
         place = self.app.mini_place
         left, top, right, bottom = work_area(0, 0)
         x, y = place.get("x"), place.get("y")
         if not (isinstance(x, int) and isinstance(y, int)):
             x, y = right - self.WIDTH - MARGIN, bottom - self.HEIGHT - MARGIN
-        # Always completely on a screen: the one it was on may be gone.
         left, top, right, bottom = work_area(x + self.WIDTH // 2, y + self.HEIGHT // 2)
-        x, y = max(left, min(x, right - self.WIDTH)), max(top, min(y, bottom - self.HEIGHT))
+        return max(left, min(x, right - self.WIDTH)), max(top, min(y, bottom - self.HEIGHT))
+
+    def show(self):
+        self._stop_peek()
+        x, y = self._place()
         self.win.attributes("-topmost", self.on_top)
         self.show_at(x, y)
         if not self._in_taskbar:
@@ -373,6 +381,49 @@ class MiniPlayer(SmallPlayer):
             _user32.SetWindowLongW(window, -20, style & ~0x80 | 0x40000)
             self.win.deiconify()
         self.win.focus_force()
+
+    # ------------------------------------------------------------ peeking (the Stream Deck key)
+    def peek(self, seconds):
+        """Show it for a while, on top but without taking the keyboard from what you're doing, and
+        hide it again then, unless the mouse is on it: it stays while you use it."""
+        self.peeking = True
+        self._peek_until = time.monotonic() + seconds
+        self.win.attributes("-topmost", True)
+        self.show_at(*self._place())
+        if self._peek_job is None:
+            self._peek_job = self.win.after(REFRESH, self._peek_step)
+
+    def _peek_step(self):
+        self._peek_job = None
+        if not (self.peeking and self.visible):
+            self.peeking = False
+            return
+        now, spot = time.monotonic(), mouse()
+        x, y = self.win.winfo_x(), self.win.winfo_y()
+        if x <= spot[0] < x + self.WIDTH and y <= spot[1] < y + self.HEIGHT or self._pressed is not None:
+            self._peek_until = max(self._peek_until, now + PEEK_GRACE)
+        if now >= self._peek_until:
+            self.end_peek()
+            return
+        self._peek_job = self.win.after(REFRESH, self._peek_step)
+
+    def end_peek(self):
+        """Gone again (only when it was peeking: the mini player that's open as the player stays)."""
+        if self.peeking:
+            self._stop_peek()
+            self.hide()
+
+    def _stop_peek(self):
+        self.peeking = False
+        if self._peek_job is not None:
+            self.win.after_cancel(self._peek_job)
+            self._peek_job = None
+        self.win.attributes("-topmost", self.on_top)
+
+    def hide(self):
+        if self.peeking:
+            self._stop_peek()
+        super().hide()
 
     @property
     def on_top(self):
@@ -440,7 +491,13 @@ class MiniPlayer(SmallPlayer):
         menu.add_checkbutton(label="Pin in this place", variable=self._pin_var, command=self.toggle_pinned)
         menu.add_separator()
         menu.add_command(label="Quit", command=self.app.on_close)
-        menu.tk_popup(event.x_root, event.y_root)
+        if self.peeking:
+            self._peek_until = float("inf")     # (not gone while its menu is open)
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            if self.peeking:
+                self._peek_until = time.monotonic() + PEEK_GRACE
 
 
 class TrayPopup(SmallPlayer):

@@ -18,6 +18,9 @@ const HELP = {
   addtoplaylist: "Adds the song that's playing to the playlist. A check mark means it's already in it.",
   nextalbum: "Skips to the next album: in a list, the next song from another album; playing an album, the album after it (with shuffle on, a random album).",
   sleep: "Press to start the sleep timer, press again to turn it off. The music fades out and pauses; Play carries on from there.",
+  stop: "Stops the music. Play starts the song again from the beginning.",
+  loop: "Turns the endless loop (∞) on or off: songs with a loop play it again and again, as long as chosen in the player. Green while it's on; “Game” when Music for a game loops.",
+  mini: "Shows the mini player for a few seconds, without taking the keyboard from your game. It stays while the mouse is on it. Press again to hide it at once.",
   playlistdial: "Turn to scroll through your playlists, Favourites and smart lists. Press or tap: play it. Hold the screen: a random song from it.",
   favourite: "Adds the song that's playing to your Favourites, or takes it out again. A green heart means it's a favourite.",
   output: "Moves the music to this speaker or headset. Green means it's playing there.",
@@ -57,6 +60,9 @@ const FIELDS = {
     { key: "timer", label: "Pause after", def: "30",
       options: [["15", "15 minutes"], ["30", "30 minutes"], ["45", "45 minutes"], ["60", "1 hour"],
                 ["90", "1 hour 30 minutes"], ["song", "The end of the song"], ["album", "The end of the album"]] },
+  ],
+  mini: [
+    { key: "seconds", label: "Shows for (s)", def: 8, number: [2, 60] },
   ],
   playlistdial: [
     { key: "show", label: "Scroll through", def: "all",

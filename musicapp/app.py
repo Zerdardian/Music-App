@@ -148,6 +148,7 @@ SLEEP_MINUTES = (15, 30, 45, 60, 90)   # the sleep timer's choices
 MOST_SKIPPED = 100    # songs in a row that can't be played, before the music stops
 OPEN_WAIT = 500       # ms to wait for the other files of a selection opened from Explorer
 SLEEP_FADE = 10       # seconds the music fades out before the sleep timer pauses it
+PEEK_SECONDS = 8   # how long the mini player shows for the Stream Deck key, unless it says otherwise
 TAIL_LEAD = 45   # seconds before a crossfade: get the end of the song ready (decoding a
                  # long song being measured in the background can hold it up a few seconds)
 
@@ -7478,6 +7479,11 @@ class MusicApp:
             "favourite": bool(path) and path in self.favourites,
             "sleep": self.sleep["mode"] if self.sleep else "off",
             "sleep_left": round(self.sleep_left() or 0),
+            # The endless loop: ∞ is on (loop), or only because Music for a game loops (loop_game).
+            "loop": bool(self.loop_on),
+            "loop_game": not self.loop_on and bool(self.loop_wanted()),
+            "loop_pass": self.loop_info()["pass"],
+            "mini": "off" if self.mini is None or not self.mini.visible else "peek" if self.mini.peeking else "open",
             "starting_soon": round(self.soon.left) if self.soon is not None else None,
             "break": round(self.breaks.left) if self.breaks.on else None,
             "break_minutes": self.breaks.choice["minutes"],
@@ -7589,6 +7595,14 @@ class MusicApp:
                     return {"ok": False, "error": "not now" if not self.scanning else "the library is still loading"}
         elif command == "stop":
             self.stop()
+        elif command == "loop":
+            want = on("on")
+            self.set_loop(not self.loop_on if want is None else want)
+        elif command == "mini":
+            seconds = number("seconds", PEEK_SECONDS)
+            if not 1 <= seconds <= 120:
+                return {"ok": False, "error": "seconds: 1 to 120"}
+            self.peek_mini(seconds)
         elif command == "shuffle":
             want = on("on")
             self.shuffle.set(not self.shuffle.get() if want is None else want)
@@ -7804,6 +7818,18 @@ class MusicApp:
         self._save_state()
         self.root.withdraw()
         self.mini.show()
+
+    def peek_mini(self, seconds=None):
+        """The Stream Deck key: the mini player for a while, then gone again (unless the mouse is on it).
+        Pressed while it peeks: gone now. While the mini player is open as the player, it just comes forward."""
+        if self.mini is None:
+            self.mini = MiniPlayer(self)
+        if self.mini.visible and not self.mini.peeking:
+            self.mini.win.lift()
+        elif self.mini.peeking:
+            self.mini.end_peek()
+        else:
+            self.mini.peek(seconds or PEEK_SECONDS)
 
     def set_mini_on_top(self, on):
         """Settings: the mini player stays on top of other windows."""

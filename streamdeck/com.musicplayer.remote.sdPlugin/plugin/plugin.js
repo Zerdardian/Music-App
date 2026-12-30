@@ -31,6 +31,7 @@ const G = {
   heart: "\uEB51", heartFill: "\uEB52", album: "\uE93C", moon: "\uE708",
   recent: "\uE81C", smart: "\u2726", star: "\uE734", playOutline: "\uE768", refresh: "\uE72C",
   add: "", check: "",
+  stop: "\uE71A", mini: "\uEE49",
 };
 
 let ws = null;
@@ -268,6 +269,11 @@ function keyDown(context, a) {
       if (!state || !state.loaded) return send("showAlert", context);
       return run(context, "favourite");
     case "nextalbum": return run(context, "next-album");
+    case "stop":
+      if (!(state && state.loaded)) return send("showAlert", context);
+      return run(context, "stop");
+    case "loop": return run(context, "loop");
+    case "mini": return run(context, "mini", { seconds: step(s.seconds, 8) });
     case "sleep": {
       if (state && state.sleep && state.sleep !== "off") return run(context, "sleep", { mode: "off" });
       const timer = String(s.timer || "30");
@@ -460,16 +466,22 @@ function wrap(g, text, maxWidth, maxLines) {
 }
 
 // A standard key: one big icon, with an optional label underneath.
-function drawKey({ glyph, color = FG, label, labelColor = MUTED, badge, badgeColor = ACCENT, bg = BG }) {
+// text: a sign in the text font instead of an icon (∞, which the icon font doesn't have).
+function drawKey({ glyph, text, color = FG, label, labelColor = MUTED, badge, badgeColor = ACCENT, bg = BG }) {
   const [c, g] = canvas(144);
   g.fillStyle = bg;
   g.fillRect(0, 0, 144, 144);
   const offline = !state;
   if (offline) { color = DIM; label = "App closed"; labelColor = MUTED; badge = null; }
   g.fillStyle = color;
-  g.font = `${label ? 62 : 70}px ${ICON_FONT}`;
   const y = label ? 58 : 72;
-  g.fillText(glyph, 72, y);
+  if (text) {
+    g.font = `${label ? 80 : 90}px ${TEXT_FONT}`;
+    g.fillText(text, 72, y + 2);
+  } else {
+    g.font = `${label ? 62 : 70}px ${ICON_FONT}`;
+    g.fillText(glyph, 72, y);
+  }
   if (badge) {  // a small round badge at the icon's lower right
     g.beginPath();
     g.arc(102, y + 26, 19, 0, Math.PI * 2);
@@ -595,6 +607,26 @@ const DRAW = {
 
   nextalbum: (ctx, a) => setImage(ctx, a, drawKey({ glyph: G.album, badge: G.next, badgeColor: FG,
                                                       label: "Next album" })),
+
+  stop: (ctx, a) => {
+    const loaded = state && state.loaded;
+    setImage(ctx, a, drawKey({ glyph: G.stop, color: loaded ? FG : DIM, label: loaded ? "Stop" : "Stopped",
+                               labelColor: MUTED }));
+  },
+
+  loop: (ctx, a) => {
+    const on = state && state.loop, game = state && state.loop_game;
+    const label = !state ? "" : state.loop_pass > 0 ? `Loop ${state.loop_pass}` : on ? "On" : game ? "Game" : "Off";
+    setImage(ctx, a, drawKey({ text: "\u221E", color: on || game ? ACCENT : FG, label,
+                               labelColor: on || game ? ACCENT : MUTED }));
+  },
+
+  mini: (ctx, a) => {
+    const shown = state && state.mini && state.mini !== "off";
+    setImage(ctx, a, drawKey({ glyph: G.mini, color: shown ? ACCENT : FG,
+                               label: state && state.mini === "open" ? "Open" : "Mini player",
+                               labelColor: shown ? ACCENT : MUTED }));
+  },
 
   sleep: (ctx, a) => {
     const mode = state ? state.sleep || "off" : "off";

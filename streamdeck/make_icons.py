@@ -23,13 +23,16 @@ GLYPHS = {
     "playlist": "\uE142", "random": "\uF158", "speaker": "\uE7F5", "add": "\uE710",
     "heart": "\uEB51", "album": "\uE93C", "moon": "\uE708", "cup": "\uEC32",
     "refresh": "\uE72C", "bell": "\uEA8F", "stop": "\uE71A", "shield": "\uEA18", "bolt": "\uE945", "talk": "\uE8BD",
+    "mini": "\uEE49",
 }
+TEXT_FONT = os.path.join(FONTS, "segoeui.ttf")
+TEXT_SIGNS = {"loop": "\u221E"}   # drawn with the text font: the icon font has no ∞
 
 
-def glyph_image(size, glyph, color, bg=None, scale=0.6, badge=None):
+def glyph_image(size, glyph, color, bg=None, scale=0.6, badge=None, text=False):
     image = Image.new("RGBA", (size, size), bg or (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
-    font = ImageFont.truetype(ICON_FONT, max(8, round(size * scale)))
+    font = ImageFont.truetype(TEXT_FONT if text else ICON_FONT, max(8, round(size * scale * (1.3 if text else 1))))
     draw.text((size / 2, size / 2), glyph, font=font, fill=color, anchor="mm")
     if badge:
         r = size * 0.16
@@ -55,14 +58,16 @@ def main():
         "volume": ("volume", None), "random": ("random", None), "playlist": ("playlist", None),
         "addtoplaylist": ("playlist", "add"), "output": ("speaker", None),
         "favourite": ("heart", None), "nextalbum": ("album", "next"), "sleep": ("moon", None),
+        "stop": ("stop", None), "loop": ("loop", None), "mini": ("mini", None),
     }
     for action, (glyph, badge) in actions.items():
-        g, b = GLYPHS[glyph], GLYPHS[badge] if badge else None
+        t = glyph in TEXT_SIGNS
+        g, b = TEXT_SIGNS.get(glyph) or GLYPHS[glyph], GLYPHS[badge] if badge else None
         # Action list icon: 20 px (40 px @2x), light grey on transparent.
-        save_pair(f"action-{action}", lambda s, g=g, b=b: glyph_image(s, g, LIST_GREY, scale=0.8, badge=b), 20)
+        save_pair(f"action-{action}", lambda s, g=g, b=b, t=t: glyph_image(s, g, LIST_GREY, scale=0.8, badge=b, text=t), 20)
         # Key image shown before the plugin draws its live version: 72 px (144 px @2x).
         key = "play" if action == "playpause" else action
-        save_pair(f"key-{key}", lambda s, g=g, b=b: glyph_image(s, g, FG, BG, scale=0.48, badge=b), 72)
+        save_pair(f"key-{key}", lambda s, g=g, b=b, t=t: glyph_image(s, g, FG, BG, scale=0.48, badge=b, text=t), 72)
 
     # Plugin icon (Stream Deck's plugin list) and category icon (action list header).
     def plugin_icon(size):

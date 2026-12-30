@@ -9,6 +9,13 @@ wasn't kept.
 
 ## Music Player
 
+### 1.30.0 (2026-12-30)
+- Stream Deck plugin 1.11.0: three new keys. Stop. Endless Loop turns ∞ on or off (green while on, “Game” when Music for a
+  game loops, and the loop count while a song loops). Mini Player shows the mini player for a few seconds (8, or what you set
+  on the key), on top but without taking the keyboard from your game; it stays while the mouse is on it, and a second press
+  hides it at once. While the mini player is open as your player, it just comes forward. The local control server has
+  `loop` and `mini?seconds=` for them, and the state says whether the loop is on and if the mini player shows. - 1.30.0
+
 ### 1.29.3 (2026-12-28)
 - Open with… Music Player: right-click a music file in Explorer › Open with (MP3, FLAC, OGG, Opus and WAV), also when another
   app stays the standard one. Only for your Windows account, no admin; Settings › Window › Opening files has the tick (on), play
@@ -1143,6 +1150,11 @@ https://github.com/Zerdardian/Music-App-Youtube
 - A small plugin to start from.
 
 ## Stream Deck plugin
+
+### 1.11.0 (2026-12-30)
+- New keys: Stop (shows “Stopped” when nothing is loaded), Endless Loop (∞ on or off; green while on, “Game” while Music for
+  a game loops, “Loop 2” and so on while a song loops) and Mini Player (shows the mini player for a few seconds, set on the
+  key from 2 to 60; it stays while the mouse is on it; press again to hide it). Needs player 1.30.0. - 1.11.0
 
 ### 1.10.2 (2026-12-28)
 - The time on the Now Playing Dial and key no longer lags behind. The Stream Deck app keeps the plugin in a hidden page, where
