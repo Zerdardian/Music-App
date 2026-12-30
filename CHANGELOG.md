@@ -10,6 +10,9 @@ wasn't kept.
 ## Music Player
 
 ### 1.31.0 (2026-12-30)
+- Right-click a song › Show in Explorer: its folder opens with the file selected. Click the title of the playing song (or
+  press Ctrl+G) to go to it in the list it plays from. The mouse's back button and Alt+← go back to the page you were on
+  before, like in a browser (the last 50; pages that are gone are skipped). - 1.31.0
 - Tidy up folders… (right-click All music): sorts a music folder of your own. The games folder (like “Video Games”) gets one
   folder per game or series, A–Z: publisher folders (Nintendo, Ubisoft, Other games, …) are opened up, games whose names start
   the same go into one series folder (Destiny 2 › Forsaken, The Witch Queen), and game folders elsewhere that belong to such a

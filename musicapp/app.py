@@ -212,6 +212,9 @@ def is_folder(view):
     return isinstance(view, tuple) and len(view) == 2 and view[0] == "folder"
 
 
+PAGES_BACK = 50     # how many pages Back remembers
+
+
 def on_grid(view):
     """Is this shown as covers, instead of a list of songs?"""
     return view in GRIDS or is_series(view)
@@ -588,6 +591,10 @@ class MusicApp:
         self.series = Series(os.path.join(library_dir, "series.json"))
         self._series_cache = {}     # SERIES -> {id: album keys}, ("series", id) -> songs (until something changes)
         self._back_to = None        # the series an album was opened from
+        self._pages = []            # the pages seen before this one, for Back (newest last)
+        self._going_back = False
+        self._title_font = None     # the title, underlined (it's a link to the playing song)
+        self._title_was = None
         self._stats_refreshed = 0.0
         self.analyzer = Analyzer()  # helper process: loudness + the ends of songs for crossfades
         # Songs removed from the library that sit in a music folder: the folder
@@ -1309,6 +1316,10 @@ class MusicApp:
         title_row.pack(anchor="w", fill="x")
         self.title_label = ShortLabel(title_row, text="Nothing playing", style="Title.TLabel")
         self.title_label.pack(side="left")
+        # Click the title: go to the playing song (board 237). Underlined under the mouse, while there's one.
+        self.title_label.bind("<Button-1>", lambda e: self.go_to_playing())
+        self.title_label.bind("<Enter>", lambda e: self._title_hover(True))
+        self.title_label.bind("<Leave>", lambda e: self._title_hover(False))
         # ♡ / ♥: the playing song in or out of Favourites (shown while a song is loaded).
         self.heart = tk.Label(title_row, text="♡", bg=BG, fg=MUTED, cursor="hand2",
                               font=("Segoe UI Symbol", 16))
@@ -1415,6 +1426,13 @@ class MusicApp:
         r.bind("<Control-l>", lambda e: self.toggle_favourite())
         r.bind("<Control-m>", lambda e: self.show_mini())
         r.bind("<Control-f>", lambda e: self.focus_search())
+        r.bind("<Control-g>", lambda e: self.go_to_playing())
+        r.bind("<Alt-Left>", lambda e: self.go_back_page())
+        for button in ("<Button-8>", "<Button-4>"):     # the mouse's back button (Tk 9: 8; before: 4)
+            try:
+                r.bind(button, lambda e: self.go_back_page())
+            except tk.TclError:
+                pass
         for shift in ("<KeyPress-Shift_L>", "<KeyPress-Shift_R>"):     # it can be hidden, so this always works
             r.bind(shift, key(lambda: self.arranger.peek("settings", 6000)))
         self.tree.bind("<Delete>", lambda e: self.remove_selected())
@@ -1575,6 +1593,9 @@ class MusicApp:
             self.query = []
         if view != self.view:
             self._back_to = self.view if is_series(self.view) and is_album(view) else None
+            if not self._going_back:                # (the pages Back goes through: mouse back button, Alt+←)
+                self._pages.append(self.view)
+                del self._pages[:-PAGES_BACK]
         self.view = view
         if is_list(view) and view != self.queue_src:
             # Opening the list shows it as it is now. (Not while playing from it:
@@ -1951,6 +1972,56 @@ class MusicApp:
             if is_series(self.view):
                 self._show_series_head()
             self._refresh_album_grid()
+
+    def go_back_page(self):
+        """Back to the page that was shown before (the mouse's back button, Alt+←). Skips pages that are gone."""
+        while self._pages:
+            view = self._pages.pop()
+            if view != self.view and self._valid_view(view):
+                self._going_back = True
+                try:
+                    self.show_view(view)
+                finally:
+                    self._going_back = False
+                return True
+        return False
+
+    def go_to_playing(self):
+        """Show the playing song in the list it plays from (click its title, Ctrl+G)."""
+        path = self.player.current
+        if not path:
+            return
+        if path not in self._known:
+            self._flash("The song that plays isn't in your library")
+            return
+        view = self.queue_src
+        if not self._valid_view(view) or on_grid(view) or view in (STATS, MOODS):
+            key = self.track_album.get(path)
+            view = key if is_album(key) and self._valid_view(key) else LIBRARY
+        if view != self.view:
+            self.show_view(view)
+        if not self.tree.exists(path) and (self.query or self.search_var.get()):
+            self.clear_search()
+        if not self.tree.exists(path) and self.view is not LIBRARY:
+            self.show_view(LIBRARY)
+        if self.tree.exists(path):
+            self._select_song(path)
+            self.tree.focus_set()
+
+    def _title_hover(self, on):
+        """The title is a link to the playing song: underlined under the mouse."""
+        label = self.title_label
+        if on and self.player.current in self._known:
+            base = tkfont.nametofont(str(label.cget("font")) or fonts.TITLE, root=self.root)
+            if self._title_font is None:
+                self._title_font = tkfont.Font(root=self.root)
+            self._title_font.configure(**{**base.actual(), "underline": 1})
+            if self._title_was is None:
+                self._title_was = str(label.cget("font"))
+            label.configure(font=self._title_font, cursor="hand2")
+        elif self._title_was is not None:
+            label.configure(font=self._title_was, cursor="")
+            self._title_was = None
 
     def _go_back(self):
         if is_check(self.view):
@@ -3412,6 +3483,7 @@ class MusicApp:
                 if artist != self.view and artist != UNKNOWN_ARTIST:
                     menu.add_command(label=f"Go to artist “{self._artist_name(artist)}”",
                                      command=lambda a=artist: self.show_view(a))
+        menu.add_command(label="Show in Explorer", command=lambda: self.show_in_explorer(songs[0]))
 
         menu.add_separator()
         if all(p in self.favourites for p in songs):
@@ -4015,6 +4087,16 @@ class MusicApp:
         len_all = len(keys)
         if keys:
             step()
+
+    def show_in_explorer(self, path):
+        """Explorer with the song's folder open and its file selected."""
+        if not os.path.exists(path):
+            self._flash("The file isn't there any more")
+            return
+        try:
+            subprocess.Popen(f'explorer /select,"{os.path.normpath(path)}"')
+        except OSError as exc:
+            self._flash(f"Couldn't open Explorer: {exc.strerror or exc}")
 
     def _flash_undo(self, text, undo, ms=15000):
         """A message with "Undo" under it, for a while."""
